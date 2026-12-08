@@ -99,22 +99,71 @@ jobs:
         name: Name the upstream tag
         run: echo "upstream_tag=$(node scripts/fork/select-upstream-tag.ts < "$RUNNER_TEMP/upstream-tags.txt")" >> "$GITHUB_OUTPUT"
 
+      - id: newest
+        name: Find the newest fork release
+        shell: bash
+        run: |
+          set -euo pipefail
+          tag="$(node scripts/fork/select-upstream-tag.ts < "$RUNNER_TEMP/fork-tags.txt")"
+          [[ -n "$tag" ]] || exit 0
+          sha="$(git ls-remote origin "refs/tags/$tag" "refs/tags/$tag^{}" | tail -n 1 | cut -f1)"
+          echo "tag=$tag" >> "$GITHUB_OUTPUT"
+          echo "sha=$sha" >> "$GITHUB_OUTPUT"
+
       # A dispatch always builds; a scheduled run with nothing new on main would only republish.
       - id: unchanged
         name: Skip an unchanged day
-        if: github.event_name == 'schedule'
-        shell: bash
+        if: github.event_name == 'schedule' && steps.newest.outputs.sha == steps.sha.outputs.sha
         env:
+          TAG: ${{ steps.newest.outputs.tag }}
           SHA: ${{ steps.sha.outputs.sha }}
         run: |
+          echo "$TAG already ships $SHA, the head of main. Nothing to release today."
+          echo "skip=true" >> "$GITHUB_OUTPUT"
+
+      # The notes follow upstream's layout so the update popover reads them the same way.
+      # Without them, publish falls back to naming the commit and upstream tag.
+      - name: Write release notes
+        if: steps.unchanged.outputs.skip != 'true'
+        continue-on-error: true
+        timeout-minutes: 3
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SHA: ${{ steps.sha.outputs.sha }}
+          PREVIOUS_TAG: ${{ steps.newest.outputs.tag }}
+          PREVIOUS_SHA: ${{ steps.newest.outputs.sha }}
+          VERSION: ${{ steps.version.outputs.version }}
+          UPSTREAM_TAG: ${{ steps.upstream_tag.outputs.upstream_tag }}
+        run: |
           set -euo pipefail
-          newest="$(node scripts/fork/select-upstream-tag.ts < "$RUNNER_TEMP/fork-tags.txt")"
-          [[ -n "$newest" ]] || exit 0
-          released="$(git ls-remote origin "refs/tags/$newest" "refs/tags/$newest^{}" | tail -n 1 | cut -f1)"
-          if [[ "$released" == "$SHA" ]]; then
-            echo "$newest already ships $SHA, the head of main. Nothing to release today."
-            echo "skip=true" >> "$GITHUB_OUTPUT"
+          notes="$RUNNER_TEMP/release-notes"
+          mkdir -p "$notes"
+          if [[ -n "$PREVIOUS_SHA" ]]; then
+            git log --first-parent --format=%s "$PREVIOUS_SHA..$SHA" | grep -v '^Merge upstream ' > "$notes/fork-commits.txt" || true
+            git for-each-ref --merged "$SHA" --no-merged "$PREVIOUS_SHA" --format='%(refname:lstrip=2)' refs/upstream-tags > "$notes/upstream-tags.txt"
+          else
+            : > "$notes/fork-commits.txt"
+            echo "$UPSTREAM_TAG" > "$notes/upstream-tags.txt"
           fi
+          node scripts/fork/write-release-notes.ts \
+            --version "$VERSION" \
+            --sha "$SHA" \
+            --upstream-tag "$UPSTREAM_TAG" \
+            --previous-tag "$PREVIOUS_TAG" \
+            --fork-commits-file "$notes/fork-commits.txt" \
+            --upstream-tags-file "$notes/upstream-tags.txt" \
+            --output "$notes/release-notes.md"
+          cat "$notes/release-notes.md" >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Upload release notes
+        if: steps.unchanged.outputs.skip != 'true'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: release-notes
+          path: ${{ runner.temp }}/release-notes/release-notes.md
+          if-no-files-found: ignore
+          retention-days: 1
 
       - id: public_config
         name: Read relay public config
@@ -293,6 +342,13 @@ jobs:
           grep -qx "version: ${RELEASE_VERSION}" nightly-mac.yml ||
             fail "nightly-mac.yml does not declare version ${RELEASE_VERSION}."
 
+      - name: Download release notes
+        continue-on-error: true
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: release-notes
+          path: release-notes
+
       - name: Write SHA256SUMS
         shell: bash
         run: |
@@ -316,10 +372,13 @@ jobs:
             draft=""
           fi
           if [ -z "$draft" ]; then
+            if [ ! -s release-notes/release-notes.md ]; then
+              mkdir -p release-notes
+              printf 'Built from commit %s.\nContains upstream %s.\n' "$SHA" "$UPSTREAM_TAG" > release-notes/release-notes.md
+            fi
             gh release create "$RELEASE_TAG" --draft --prerelease --latest=false \
               --target "$SHA" --title "$RELEASE_NAME" \
-              --notes "Built from commit $SHA.
-          Contains upstream $UPSTREAM_TAG."
+              --notes-file release-notes/release-notes.md
           fi
           cd release-assets
           gh release upload "$RELEASE_TAG" ./*.dmg ./*.zip ./*.blockmap nightly-mac.yml \
