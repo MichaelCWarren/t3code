@@ -1415,7 +1415,9 @@ const runModeBenchmark = Effect.fn("wireBench.runModeBenchmark")(function* (
         Layer.mock(TaskFolders.TaskFolders)({}),
         Layer.mock(ThreadWorktreeRestore)({}),
         Layer.mock(LayoutCommandApprovalWrites.LayoutCommandApprovalWrites)({}),
-        Layer.mock(RuntimeStartApprovalWrites.RuntimeStartApprovalWrites)({}),
+        Layer.mock(RuntimeStartApprovalWrites.RuntimeStartApprovalWrites)({
+          approveForClientCommand: () => Effect.void,
+        }),
         Layer.mock(WorkspaceFileSystem.WorkspaceFileSystem)({}),
         Layer.mock(WorktreeSetupTracker.WorktreeSetupTracker)({}),
         Layer.mock(ThreadWorkspaceService.ThreadWorkspaceService)({}),

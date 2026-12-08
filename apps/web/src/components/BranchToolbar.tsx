@@ -91,6 +91,8 @@ import { cn } from "~/lib/utils";
 
 import { observeResize } from "~/lib/observeResize";
 import { SharedTooltipTrigger } from "./ui/shared-tooltip";
+import { RuntimeControl } from "./runtime/RuntimeControl";
+import { useProjectRuntime } from "./runtime/useProjectRuntime";
 
 const isClipboardApiUnavailableError = Schema.is(ClipboardApiUnavailableError);
 const isClipboardWriteError = Schema.is(ClipboardWriteError);
@@ -718,6 +720,7 @@ export const BranchToolbar = memo(function BranchToolbar({
   // The composer retains resolved thread details while bootstrap cleanup can remove its shell.
   const activeProjectRef = scopeProjectRef(environmentId, projectId);
   const activeProject = useProject(activeProjectRef);
+  const runtime = useProjectRuntime(activeProjectRef);
   const activeWorktreePath = forceNewWorktree ? null : worktreePath;
   const effectiveEnvMode = forceNewWorktree ? "worktree" : envMode;
   const envModeLocked = envLocked || (isServerThread && activeWorktreePath !== null);
@@ -913,6 +916,14 @@ export const BranchToolbar = memo(function BranchToolbar({
           ) : null}
         </div>
       ) : null}
+      {runtime === null ? null : (
+        <RuntimeControl
+          projectRef={activeProjectRef}
+          threadId={threadId}
+          runtime={runtime}
+          display="composer"
+        />
+      )}
 
       {offersRepositoryChoice ? (
         <WorktreeRepositoriesControl

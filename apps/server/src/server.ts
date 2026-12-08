@@ -858,7 +858,7 @@ const layerRuntimeCoreDependenciesBase = Layer.mergeAll(
     Layer.mergeAll(
       layerTaskFolders,
       LayoutCommandApprovalWrites.layer,
-      RuntimeStartApprovalWrites.layer,
+      RuntimeStartApprovalWrites.layer.pipe(Layer.provide(ProjectionStoreV2.layer)),
     ),
   ),
   Layer.provideMerge(RuntimeLayer.layerEventInfrastructure),

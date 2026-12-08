@@ -31,7 +31,7 @@ import {
   type ThreadDetailsUsageInput,
 } from "./ThreadDetailsUsage";
 import { ThreadDetailsTasks } from "./ThreadDetailsTasks";
-import { RuntimeDetailsControl } from "../runtime/RuntimeDetailsControl";
+import { RuntimeControl } from "../runtime/RuntimeControl";
 import { useProjectRuntime } from "../runtime/useProjectRuntime";
 import type { TaskListPlan } from "../../session-logic";
 import { ThreadDetailsItemsMenuItems } from "./ThreadDetailsItemsMenu";
@@ -225,10 +225,11 @@ export function ThreadDetailsPanel(props: ThreadDetailsPanelProps) {
           ) : null,
           runtime:
             visible.runtime && density !== "essential" && runtime !== null ? (
-              <RuntimeDetailsControl
+              <RuntimeControl
                 projectRef={projectRef}
                 threadId={props.threadId}
                 runtime={runtime}
+                display="details"
               />
             ) : null,
           openIn: show.openIn ? (
