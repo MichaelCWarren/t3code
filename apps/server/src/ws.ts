@@ -2682,6 +2682,8 @@ export const layerWsRpc = (
               ? { "orchestration_v2.source_thread_id": command.sourceThreadId }
               : {}),
           }).pipe(
+            // Before the command queues, so the turn it starts finds the runtime approved.
+            Effect.andThen(runtimeStartApprovalWrites.approveForClientCommand(command)),
             Effect.andThen(
               startup
                 .enqueueCommand(

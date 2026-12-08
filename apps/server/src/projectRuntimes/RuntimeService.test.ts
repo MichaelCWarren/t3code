@@ -8,6 +8,7 @@ import {
   RuntimeMissingError,
   RuntimeStartNotApprovedError,
   RuntimeUnavailableError,
+  type OrchestrationV2Command,
   type ProjectRuntimeConfig,
   type ProjectRuntimeId,
   type ServerSettings,
@@ -26,6 +27,7 @@ import * as TestClock from "effect/testing/TestClock";
 import * as ServerConfig from "../config.ts";
 import * as SqlitePersistence from "../persistence/Sqlite.ts";
 import { ProjectStoreV2 } from "../orchestration-v2/ProjectStore.ts";
+import { ProjectionStoreV2 } from "../orchestration-v2/ProjectionStore.ts";
 import { layer as processRunnerLayer } from "../processRunner.ts";
 import * as T3ProjectFileLoaderModule from "../project/T3ProjectFileLoader.ts";
 import { ServerSettingsService } from "../serverSettings.ts";
@@ -145,7 +147,13 @@ const scenario = <A, E>(
     const approvalWrites =
       options.approvals === undefined
         ? Layer.mock(RuntimeStartApprovalWrites.RuntimeStartApprovalWrites)({})
-        : RuntimeStartApprovalWrites.layer;
+        : RuntimeStartApprovalWrites.layer.pipe(
+            Layer.provide(
+              Layer.mock(ProjectionStoreV2)({
+                getThreadShell: () => Effect.succeed({ projectId } as never),
+              }),
+            ),
+          );
     const layer = approvalWrites.pipe(
       Layer.provideMerge(runtimeServiceLayer),
       Layer.provideMerge(
@@ -369,6 +377,28 @@ it.live("once a person starts a runtime, ensureReady starts it again on its own"
       yield* service.stop(projectId);
       assert.equal((yield* service.ensureReady({ projectId }))?.runtimeId, runtimeId);
       assert.equal(yield* count("starts"), 2);
+    }),
+  ),
+);
+
+it.live("a person's message approves the runtime, and a guest's message does not", () =>
+  scenario({ approvals: {} }, ({ service, count }) =>
+    Effect.gen(function* () {
+      const writes = yield* RuntimeStartApprovalWrites.RuntimeStartApprovalWrites;
+      const message = {
+        type: "message.dispatch",
+        threadId: "thread-a",
+        text: "hello",
+        attachments: [],
+      } as unknown as OrchestrationV2Command;
+      yield* writes.approveForClientCommand({ ...message, guestMessageId: "guest-1" } as never);
+      assert.instanceOf(
+        yield* Effect.flip(service.ensureReady({ projectId })),
+        RuntimeStartNotApprovedError,
+      );
+      yield* writes.approveForClientCommand(message);
+      assert.equal((yield* service.ensureReady({ projectId }))?.runtimeId, runtimeId);
+      assert.equal(yield* count("starts"), 1);
     }),
   ),
 );

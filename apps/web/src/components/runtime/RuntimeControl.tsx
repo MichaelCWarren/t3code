@@ -17,6 +17,7 @@ import { Radio, RadioGroup } from "../ui/radio-group";
 import { useProject } from "../../state/entities";
 import { runtimePanelEnvironment } from "../../state/runtimePanels";
 import { SharedTooltipTrigger } from "../ui/shared-tooltip";
+import { ComposerControl } from "../chat/ComposerControl";
 import { ThreadDetailsControl } from "../chat/ThreadDetailsControl";
 import { useProjectRunIn } from "../settings/useProjectRunIn";
 import { RuntimeIcon, runtimeStateLabel } from "./RuntimeIcon";
@@ -117,11 +118,15 @@ function RunInChoices(props: { readonly projectRef: ScopedProjectRef }) {
   );
 }
 
-/** The thread details row for a project that runs in a runtime. */
-export function RuntimeDetailsControl(props: {
+/**
+ * The runtime a project runs in, with its Run in choices and Start. `details` is the thread details
+ * row; `composer` is the chip under the composer, where only the icon color shows the state.
+ */
+export function RuntimeControl(props: {
   readonly projectRef: ScopedProjectRef;
   readonly threadId: ThreadId;
   readonly runtime: ProjectRuntimeView;
+  readonly display: "details" | "composer";
 }) {
   const gt = useGT();
   const messages = useMessages();
@@ -130,32 +135,42 @@ export function RuntimeDetailsControl(props: {
   const state = props.runtime.config === undefined ? "error" : props.runtime.state;
   const stateLabel = runtimeStateLabel(state, messages);
   const countsPanel = props.runtime.config?.panels?.find((panel) => panel.showInThreadDetails);
+  const ariaLabel = gt`Runtime: ${{ name: props.runtime.displayName }}, ${{ state: stateLabel }}. Open Run in`;
   return (
     <Popover open={open} onOpenChange={setOpen}>
-      <PopoverTrigger
-        render={<ThreadDetailsControl part="select" />}
-        aria-label={gt`Runtime: ${{ name: props.runtime.displayName }}, ${{ state: stateLabel }}. Open Run in`}
-      >
-        <RuntimeIcon state={state} className="size-4 shrink-0" />
-        <span className="flex min-w-0 flex-1 items-baseline gap-1.5">
-          <span className="min-w-0 truncate">{props.runtime.displayName}</span>
-          <span className="ml-auto flex shrink-0 items-baseline gap-2 ps-2">
-            {countsPanel !== undefined && state === "running" ? (
-              <PanelCounts
-                projectRef={props.projectRef}
-                runtimeId={props.runtime.runtimeId}
-                threadId={props.threadId}
-                panel={countsPanel}
-              />
-            ) : null}
-            {state === "running" ? null : (
-              <span className="font-normal text-muted-foreground">{stateLabel}</span>
-            )}
+      {props.display === "composer" ? (
+        <PopoverTrigger
+          render={<ComposerControl size="xs" className="min-w-0" data-composer-context-control />}
+          aria-label={ariaLabel}
+        >
+          <RuntimeIcon state={state} className="size-3.5 shrink-0" />
+          <span data-composer-control-label className="min-w-0 truncate">
+            {props.runtime.displayName}
           </span>
-        </span>
-      </PopoverTrigger>
+        </PopoverTrigger>
+      ) : (
+        <PopoverTrigger render={<ThreadDetailsControl part="select" />} aria-label={ariaLabel}>
+          <RuntimeIcon state={state} className="size-4 shrink-0" />
+          <span className="flex min-w-0 flex-1 items-baseline gap-1.5">
+            <span className="min-w-0 truncate">{props.runtime.displayName}</span>
+            <span className="ml-auto flex shrink-0 items-baseline gap-2 ps-2">
+              {countsPanel !== undefined && state === "running" ? (
+                <PanelCounts
+                  projectRef={props.projectRef}
+                  runtimeId={props.runtime.runtimeId}
+                  threadId={props.threadId}
+                  panel={countsPanel}
+                />
+              ) : null}
+              {state === "running" ? null : (
+                <span className="font-normal text-muted-foreground">{stateLabel}</span>
+              )}
+            </span>
+          </span>
+        </PopoverTrigger>
+      )}
       <PopoverPopup align="start" padding="compact">
-        <div className="flex flex-col gap-2 px-1">
+        <div className="flex min-w-52 flex-col gap-2 px-1">
           <span className="text-2xs font-medium text-muted-foreground">
             <T>Run in</T>
           </span>
@@ -166,7 +181,7 @@ export function RuntimeDetailsControl(props: {
                 size="xs"
                 disabled={!controls.canStart}
                 onClick={() => {
-                  // The row turns amber and reads "Starting…", so the popup has nothing left to show.
+                  // The trigger turns amber and reads "Starting…", so the popup has nothing left to show.
                   setOpen(false);
                   void controls.start();
                 }}
