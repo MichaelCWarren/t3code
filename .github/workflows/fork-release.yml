@@ -1,8 +1,10 @@
 name: Fork release
 
 on:
-  push:
-    branches: [main]
+  # Daily, so each merge doesn't ship its own build. GitHub has dropped most scheduled runs
+  # on this fork, so a missed day needs a manual dispatch.
+  schedule:
+    - cron: "7 9 * * *"
   workflow_dispatch:
     inputs:
       ref:
@@ -12,7 +14,7 @@ on:
         default: ""
 
 # Releases are serialized, and queue: max keeps every pending run so a queued
-# rollback dispatch is never dropped by a later push.
+# rollback dispatch is never dropped by a later scheduled run.
 concurrency:
   group: fork-release
   cancel-in-progress: false
@@ -25,7 +27,7 @@ permissions:
 jobs:
   resolve:
     name: Resolve version
-    # FORK_MAC_SELF_SIGNED marks setup as done, so a merge before then never ships an unsigned build.
+    # FORK_MAC_SELF_SIGNED marks setup as done, so a run before then never ships an unsigned build.
     if: ${{ github.repository == 'MichaelCWarren/t3code' && vars.FORK_MAC_SELF_SIGNED == 'true' && (github.event_name == 'workflow_dispatch' || vars.FORK_PAUSE != 'true') }}
     runs-on: ubuntu-24.04
     timeout-minutes: 10
@@ -39,6 +41,7 @@ jobs:
       clerk_jwt_template: ${{ steps.public_config.outputs.clerk_jwt_template }}
       clerk_cli_oauth_client_id: ${{ steps.public_config.outputs.clerk_cli_oauth_client_id }}
       relay_url: ${{ steps.public_config.outputs.relay_url }}
+      skip: ${{ steps.unchanged.outputs.skip }}
     steps:
       - name: Checkout
         uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
@@ -96,6 +99,23 @@ jobs:
         name: Name the upstream tag
         run: echo "upstream_tag=$(node scripts/fork/select-upstream-tag.ts < "$RUNNER_TEMP/upstream-tags.txt")" >> "$GITHUB_OUTPUT"
 
+      # A dispatch always builds; a scheduled run with nothing new on main would only republish.
+      - id: unchanged
+        name: Skip an unchanged day
+        if: github.event_name == 'schedule'
+        shell: bash
+        env:
+          SHA: ${{ steps.sha.outputs.sha }}
+        run: |
+          set -euo pipefail
+          newest="$(node scripts/fork/select-upstream-tag.ts < "$RUNNER_TEMP/fork-tags.txt")"
+          [[ -n "$newest" ]] || exit 0
+          released="$(git ls-remote origin "refs/tags/$newest" "refs/tags/$newest^{}" | tail -n 1 | cut -f1)"
+          if [[ "$released" == "$SHA" ]]; then
+            echo "$newest already ships $SHA, the head of main. Nothing to release today."
+            echo "skip=true" >> "$GITHUB_OUTPUT"
+          fi
+
       - id: public_config
         name: Read relay public config
         shell: bash
@@ -117,6 +137,7 @@ jobs:
   build_bundle:
     name: Build JS bundle
     needs: [resolve]
+    if: ${{ needs.resolve.outputs.skip != 'true' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     env:
