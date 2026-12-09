@@ -16968,7 +16968,6 @@
   ],
   "8e7a65e6c7b04411": [["panel"], ": polecenie panelu nie powiodło się"],
   "b6c1f67f31a8c111": ["uruchomione: ", ["running"], ", w kolejce: ", ["queued"]],
-  "a7b5526677a20ae6": "Uruchom w",
   "f4b3551756f27483": [
     [
       "count",
@@ -16981,12 +16980,10 @@
       }
     ]
   ],
-  "2bb3968e88f45660": ["Runtime: ", ["name"], ", ", ["state"], ". Otwórz „Uruchom w”"],
-  "adbec3d0fb4d5626": "Ustawione w pliku t3.json tego projektu.",
+  "7bf07c3937225bbe": ["Runtime: ", ["name"], ", ", ["state"]],
   "5a209a7b25fa4ad0": "Zatrzymane przez osobę. T3 Code nie uruchomi go samodzielnie, dopóki ktoś go nie uruchomi lub nie wyśle wiadomości w tym projekcie.",
   "66ec6f07c11c23b7": "Zatrzymane przez agenta. T3 Code nie uruchomi go samodzielnie, dopóki ktoś go nie uruchomi lub nie wyśle wiadomości w tym projekcie.",
   "bd2529dcc47b49a5": "Serwery",
-  "aa770d5b7add2838": "Uruchom w",
   "d8f870dc7abb9d6f": "Uruchom runtime",
   "0be6b2546df12f66": "Zatrzymaj",
   "57ebf73ab6c55a26": "Otwórz kartę Runtime",
@@ -20557,6 +20554,7 @@
   "080160002915c666": "Wymagaj zatwierdzenia nowych urządzeń",
   "73dd0f86f5363431": "Urządzenie musi zostać tu zatwierdzone, zanim będzie mogło połączyć się ponownie.",
   "d409f55f179916cf": "Gdzie działają agenci, terminale, skrypty i git tego projektu.",
+  "a7b5526677a20ae6": "Uruchom w",
   "c416a2de6aa2716d": "Otwórz Runtimes",
   "7df42b68a7c35187": ["Ponowne łączenie: ", ["error"]],
   "03c0131f9b8891fe": ["Połączenie nie powiodło się: ", ["error"]],

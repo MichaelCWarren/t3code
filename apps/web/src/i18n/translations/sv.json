@@ -15563,7 +15563,6 @@
   ],
   "8e7a65e6c7b04411": [["panel"], ": panelkommandot misslyckades"],
   "b6c1f67f31a8c111": [["running"], " körs, ", ["queued"], " köade"],
-  "a7b5526677a20ae6": "Kör i",
   "f4b3551756f27483": [
     [
       "count",
@@ -15574,12 +15573,10 @@
       }
     ]
   ],
-  "2bb3968e88f45660": ["Runtime: ", ["name"], ", ", ["state"], ". Öppna Kör i"],
-  "adbec3d0fb4d5626": "Anges av projektets t3.json.",
+  "7bf07c3937225bbe": ["Runtime: ", ["name"], ", ", ["state"]],
   "5a209a7b25fa4ad0": "Stoppad av en person. T3 Code startar den inte på egen hand förrän någon startar den eller skickar ett meddelande i det här projektet.",
   "66ec6f07c11c23b7": "Stoppad av en agent. T3 Code startar den inte på egen hand förrän någon startar den eller skickar ett meddelande i det här projektet.",
   "bd2529dcc47b49a5": "Servrar",
-  "aa770d5b7add2838": "Kör i",
   "d8f870dc7abb9d6f": "Starta runtime",
   "0be6b2546df12f66": "Stoppa",
   "57ebf73ab6c55a26": "Öppna fliken Runtime",
@@ -19001,6 +18998,7 @@
   "080160002915c666": "Kräv godkännande för nya enheter",
   "73dd0f86f5363431": "Enheten måste godkännas här innan den kan ansluta igen.",
   "d409f55f179916cf": "Var det här projektets agenter, terminaler, skript och git körs.",
+  "a7b5526677a20ae6": "Kör i",
   "c416a2de6aa2716d": "Öppna Runtimes",
   "7df42b68a7c35187": ["Återansluter: ", ["error"]],
   "03c0131f9b8891fe": ["Anslutningen misslyckades: ", ["error"]],

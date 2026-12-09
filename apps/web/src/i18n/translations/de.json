@@ -15694,7 +15694,6 @@
   ],
   "8e7a65e6c7b04411": [["panel"], ": Panel-Befehl fehlgeschlagen"],
   "b6c1f67f31a8c111": [["running"], " laufend, ", ["queued"], " in der Warteschlange"],
-  "a7b5526677a20ae6": "Ausführen in",
   "f4b3551756f27483": [
     [
       "count",
@@ -15705,12 +15704,10 @@
       }
     ]
   ],
-  "2bb3968e88f45660": ["Runtime: ", ["name"], ", ", ["state"], ". „Ausführen in“ öffnen"],
-  "adbec3d0fb4d5626": "Durch die t3.json dieses Projekts festgelegt.",
+  "7bf07c3937225bbe": ["Runtime: ", ["name"], ", ", ["state"]],
   "5a209a7b25fa4ad0": "Von einer Person gestoppt. T3 Code startet sie nicht von selbst, bis jemand sie startet oder in diesem Projekt eine Nachricht sendet.",
   "66ec6f07c11c23b7": "Von einem Agent gestoppt. T3 Code startet sie nicht von selbst, bis jemand sie startet oder in diesem Projekt eine Nachricht sendet.",
   "bd2529dcc47b49a5": "Server",
-  "aa770d5b7add2838": "Ausführen in",
   "d8f870dc7abb9d6f": "Runtime starten",
   "0be6b2546df12f66": "Stoppen",
   "57ebf73ab6c55a26": "Runtime-Tab öffnen",
@@ -19182,6 +19179,7 @@
   "080160002915c666": "Genehmigung für neue Geräte verlangen",
   "73dd0f86f5363431": "Das Gerät muss hier genehmigt werden, bevor es sich erneut verbinden kann.",
   "d409f55f179916cf": "Wo die Agents, Terminals, Skripte und Git dieses Projekts laufen.",
+  "a7b5526677a20ae6": "Ausführen in",
   "c416a2de6aa2716d": "Runtimes öffnen",
   "7df42b68a7c35187": ["Verbindung wird wiederhergestellt: ", ["error"]],
   "03c0131f9b8891fe": ["Verbindung fehlgeschlagen: ", ["error"]],

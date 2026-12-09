@@ -15703,7 +15703,6 @@
   ],
   "8e7a65e6c7b04411": [["panel"], " : échec de la commande du panneau"],
   "b6c1f67f31a8c111": [["running"], " en cours, ", ["queued"], " en file d’attente"],
-  "a7b5526677a20ae6": "Exécuter dans",
   "f4b3551756f27483": [
     [
       "count",
@@ -15714,12 +15713,10 @@
       }
     ]
   ],
-  "2bb3968e88f45660": ["Runtime : ", ["name"], ", ", ["state"], ". Ouvrir « Exécuter dans »"],
-  "adbec3d0fb4d5626": "Défini par le t3.json de ce projet.",
+  "7bf07c3937225bbe": ["Runtime: ", ["name"], ", ", ["state"]],
   "5a209a7b25fa4ad0": "Arrêté par une personne. T3 Code ne le redémarrera pas de lui-même tant que quelqu’un ne l’aura pas démarré ou n’aura pas envoyé un message dans ce projet.",
   "66ec6f07c11c23b7": "Arrêté par un agent. T3 Code ne le redémarrera pas de lui-même tant que quelqu’un ne l’aura pas démarré ou n’aura pas envoyé un message dans ce projet.",
   "bd2529dcc47b49a5": "Serveurs",
-  "aa770d5b7add2838": "Exécuter dans",
   "d8f870dc7abb9d6f": "Démarrer le runtime",
   "0be6b2546df12f66": "Arrêter",
   "57ebf73ab6c55a26": "Ouvrir l’onglet Runtime",
@@ -19216,6 +19213,7 @@
   "080160002915c666": "Exiger l’approbation des nouveaux appareils",
   "73dd0f86f5363431": "L’appareil doit être approuvé ici avant de pouvoir se reconnecter.",
   "d409f55f179916cf": "Où s’exécutent les agents, terminaux, scripts et git de ce projet.",
+  "a7b5526677a20ae6": "Exécuter dans",
   "c416a2de6aa2716d": "Ouvrir les runtimes",
   "7df42b68a7c35187": ["Reconnexion : ", ["error"]],
   "03c0131f9b8891fe": ["Échec de la connexion : ", ["error"]],

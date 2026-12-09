@@ -39,7 +39,7 @@ T3 Code also forwards its own `CLAUDE_`, `T3CODE_` and `MCP_` variables, such as
 
 ## Runtime tab
 
-A project that runs in a runtime shows a box icon in the sidebar, under the composer, and as a **Runtime** row in thread details. The color is the state: green is running, grey is stopped, amber is starting, and red is an error. Open the row to change **Run in**, and to **Start**, **Retry** or **Stop** the runtime. The row also shows who stopped a stopped runtime, and has **Open Runtime tab**. **Stop** asks first, and agents, terminals and turns running in the runtime end, including ones started on other devices.
+A project that runs in a runtime shows a box icon in the sidebar, under the composer, and as a **Runtime** row in thread details. The color is the state: green is running, grey is stopped, amber is starting, and red is an error. Open the row to **Start**, **Retry** or **Stop** the runtime. To change where the project runs, set **Run in** in the project's settings; it applies to every thread in the project. The row also shows who stopped a stopped runtime, and has **Open Runtime tab**. **Stop** asks first, and agents, terminals and turns running in the runtime end, including ones started on other devices.
 
 The row lists the runtime's listening servers (see below). A globe with a count shows on the row while there are any, and the links are in the row's menu. On the machine T3 Code runs on, a link opens the runtime's own address, such as a `.test` name. From anywhere else it opens T3 Code's preview, because those names only resolve on that machine.
 

@@ -15666,7 +15666,6 @@
   ],
   "8e7a65e6c7b04411": [["panel"], ": o comando do painel falhou"],
   "b6c1f67f31a8c111": [["running"], " em execução, ", ["queued"], " na fila"],
-  "a7b5526677a20ae6": "Executar em",
   "f4b3551756f27483": [
     [
       "count",
@@ -15677,12 +15676,10 @@
       }
     ]
   ],
-  "2bb3968e88f45660": ["Runtime: ", ["name"], ", ", ["state"], ". Abrir «Executar em»"],
-  "adbec3d0fb4d5626": "Definido pelo t3.json deste projeto.",
+  "7bf07c3937225bbe": ["Runtime: ", ["name"], ", ", ["state"]],
   "5a209a7b25fa4ad0": "Parado por uma pessoa. O T3 Code não o iniciará por conta própria até que alguém o inicie ou envie uma mensagem neste projeto.",
   "66ec6f07c11c23b7": "Parado por um agente. O T3 Code não o iniciará por conta própria até que alguém o inicie ou envie uma mensagem neste projeto.",
   "bd2529dcc47b49a5": "Servidores",
-  "aa770d5b7add2838": "Executar em",
   "d8f870dc7abb9d6f": "Iniciar runtime",
   "0be6b2546df12f66": "Parar",
   "57ebf73ab6c55a26": "Abrir aba Runtime",
@@ -19139,6 +19136,7 @@
   "080160002915c666": "Exigir aprovação para novos dispositivos",
   "73dd0f86f5363431": "O dispositivo precisa ser aprovado aqui antes de poder se conectar novamente.",
   "d409f55f179916cf": "Onde os agentes, terminais, scripts e git deste projeto são executados.",
+  "a7b5526677a20ae6": "Executar em",
   "c416a2de6aa2716d": "Abrir Runtimes",
   "7df42b68a7c35187": ["Reconectando: ", ["error"]],
   "03c0131f9b8891fe": ["Falha na conexão: ", ["error"]],
