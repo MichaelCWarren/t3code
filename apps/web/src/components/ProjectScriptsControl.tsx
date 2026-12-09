@@ -125,6 +125,9 @@ export default function ProjectScriptsControl({
   const primaryScript =
     (preferredScriptId ? scripts.find((script) => script.id === preferredScriptId) : undefined) ??
     primaryProjectScript(scripts);
+  const primaryScriptName = primaryScript?.runOnHost
+    ? projectScriptMenuLabel(primaryScript, messages)
+    : primaryScript?.name;
   const importableScripts = fileScripts.filter(
     (fileScript) =>
       !scripts.some(
@@ -288,7 +291,7 @@ export default function ProjectScriptsControl({
               <ScriptIcon icon={primaryScript.icon} className="size-4" />
               <MenuItemLabel>
                 <T>
-                  Run <Var>{primaryScript.name}</Var>
+                  Run <Var>{primaryScriptName}</Var>
                 </T>
               </MenuItemLabel>
               <MenuShortcut>
@@ -360,7 +363,7 @@ export default function ProjectScriptsControl({
                 isPanel && cn("not-sr-only ml-0 truncate", THREAD_DETAILS_PANEL_LABEL_CLASS),
               )}
             >
-              {primaryScript.name}
+              {primaryScriptName}
             </span>
           </SharedTooltipTrigger>
           {isPanel ? (

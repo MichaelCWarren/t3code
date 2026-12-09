@@ -21,6 +21,24 @@ describe("findReusableProjectScriptTerminal", () => {
       expected: null,
     },
     {
+      name: "a host script skips the active runtime terminal for an idle host one",
+      drawerTerminalIds: ["term-1", "term-2-host"],
+      activeTerminalId: "term-1",
+      host: true,
+      panelTerminalIds: [],
+      runningTerminalIds: [],
+      expected: "term-2-host",
+    },
+    {
+      name: "a host script finds nothing when only runtime terminals exist",
+      drawerTerminalIds: ["term-1"],
+      activeTerminalId: "term-1",
+      host: true,
+      panelTerminalIds: [],
+      runningTerminalIds: [],
+      expected: null,
+    },
+    {
       name: "never reuses a right-panel terminal, even when stale in drawer state",
       drawerTerminalIds: ["term-1"],
       activeTerminalId: "term-1",
@@ -77,10 +95,11 @@ describe("findReusableProjectScriptTerminal", () => {
       runningTerminalIds: [],
       expected: "term-2",
     },
-  ])("$name", ({ panelTerminalIds, closingTerminalIds = [], expected, ...input }) => {
+  ])("$name", ({ panelTerminalIds, closingTerminalIds = [], host = false, expected, ...input }) => {
     expect(
       findReusableProjectScriptTerminal({
         ...input,
+        host,
         panelTerminalIds: new Set(panelTerminalIds),
         closingTerminalIds,
       }),

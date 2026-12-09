@@ -10086,6 +10086,7 @@
   "b6696b946a92478c": [["name"], " (setup, ao concluir)"],
   "28876a1af0f91aaf": [["name"], " (setup)"],
   "88cabe9d3d76aa3c": [["name"], " (ao concluir)"],
+  "b0bd287961feaded": [["name"], " (no host)"],
   "1d532ae8b2574e59": [
     "Este prompt tem mais de ",
     ["maxLength"],
@@ -12733,6 +12734,7 @@
   "7635dd64bbbe10ec": "Abrir automação",
   "36e611becc48c0fc": "Nenhum script do projeto",
   "e4cc0c9d2dab4b7a": "Este projeto ainda não tem scripts salvos",
+  "17630a85cda3089e": "Roda no host. Inicie pelo app web ou desktop.",
   "ff14af278ec777a8": ["Dispensar a mensagem de ", ["guestName"]],
   "8f08cbfce09b2162": ["Enviar a mensagem de ", ["guestName"]],
   "fc276e57fc0e5c99": "Não foi possível compartilhar o link",

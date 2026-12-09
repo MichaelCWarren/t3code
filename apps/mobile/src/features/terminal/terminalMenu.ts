@@ -217,8 +217,11 @@ export function buildThreadTerminalMenu(
           id: `script-${script.id}`,
           title: projectScriptMenuLabel(script, resolve),
           icon: projectScriptMenuIcon(script.icon),
-          subtitle: script.command,
-          disabled: !props.canOperateTerminal,
+          subtitle: script.runOnHost
+            ? resolve(msg("Runs on the host. Start it from the web or desktop app."))
+            : script.command,
+          // Mobile opens no host terminals, and a host script must not fall back to the runtime.
+          disabled: !props.canOperateTerminal || script.runOnHost === true,
           onPress: () => void props.onRunProjectScript(script),
         }))
       : [

@@ -10025,6 +10025,7 @@
   "b6696b946a92478c": [["name"], " (installation, när klar)"],
   "28876a1af0f91aaf": [["name"], " (installation)"],
   "88cabe9d3d76aa3c": [["name"], " (när klar)"],
+  "b0bd287961feaded": [["name"], " (på värden)"],
   "1d532ae8b2574e59": [
     "Den här prompten är längre än ",
     ["maxLength"],
@@ -12639,6 +12640,7 @@
   "7635dd64bbbe10ec": "Öppna automatisering",
   "36e611becc48c0fc": "Inga projektskript",
   "e4cc0c9d2dab4b7a": "Projektet har inga sparade skript än",
+  "17630a85cda3089e": "Körs på värden. Starta det från webb- eller skrivbordsappen.",
   "ff14af278ec777a8": ["Avvisa meddelande från ", ["guestName"]],
   "8f08cbfce09b2162": ["Skicka meddelande från ", ["guestName"]],
   "fc276e57fc0e5c99": "Kunde inte dela länken",

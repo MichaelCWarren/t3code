@@ -88,6 +88,7 @@ export interface NewProjectScriptInput {
   waitForSetup: boolean;
   runOnSettle: boolean;
   stopOnSettle?: boolean;
+  runOnHost?: boolean;
   /** Omit to preserve the current shortcut when the form did not edit it. */
   keybinding?: string | null;
   previewUrl: string | null;
@@ -104,6 +105,7 @@ export const EMPTY_PROJECT_SCRIPT_INPUT: NewProjectScriptInput = {
   waitForSetup: false,
   runOnSettle: false,
   stopOnSettle: false,
+  runOnHost: false,
   keybinding: null,
   previewUrl: null,
   autoOpenPreview: false,
@@ -142,6 +144,7 @@ export function editorRequestForScript(
       waitForSetup: script.runOnWorktreeCreate && script.async === false,
       runOnSettle: script.runOnSettle ?? false,
       stopOnSettle: script.stopOnSettle ?? false,
+      runOnHost: script.runOnHost ?? false,
       keybinding: keybindingValueForCommand(keybindings, commandForProjectScript(script.id)),
       previewUrl: script.previewUrl ?? null,
       autoOpenPreview: script.autoOpenPreview ?? false,
@@ -301,6 +304,7 @@ function ProjectScriptEditorForm({
   const [waitForSetup, setWaitForSetup] = useState(request.initial.waitForSetup);
   const [runOnSettle, setRunOnSettle] = useState(request.initial.runOnSettle);
   const [stopOnSettle, setStopOnSettle] = useState(request.initial.stopOnSettle ?? false);
+  const [runOnHost, setRunOnHost] = useState(request.initial.runOnHost ?? false);
   const [keybinding, setKeybinding] = useState(request.initial.keybinding ?? "");
   const [previewUrl, setPreviewUrl] = useState(request.initial.previewUrl ?? "");
   const [autoOpenPreview, setAutoOpenPreview] = useState(request.initial.autoOpenPreview);
@@ -390,10 +394,11 @@ function ProjectScriptEditorForm({
         name: trimmedName,
         command: trimmedCommand,
         icon,
-        runOnWorktreeCreate,
-        waitForSetup: runOnWorktreeCreate && waitForSetup,
-        runOnSettle,
+        runOnWorktreeCreate: runOnWorktreeCreate && !runOnHost,
+        waitForSetup: runOnWorktreeCreate && waitForSetup && !runOnHost,
+        runOnSettle: runOnSettle && !runOnHost,
         stopOnSettle,
+        runOnHost,
         ...((request.scriptId === null && canChangeKeybinding) || changesKeybinding
           ? { keybinding: keybindingRule?.key ?? null }
           : {}),
@@ -552,35 +557,62 @@ function ProjectScriptEditorForm({
                 <T>Open this URL in the in-app preview when this action runs.</T>
               </p>
             </div>
-            <label className="flex items-center justify-between gap-3 rounded-md border border-border/70 px-3 py-2 text-sm dark:border-transparent dark:bg-white/[0.035]">
+            <div className="space-y-1.5">
+              <label className="flex items-center justify-between gap-3 rounded-md border border-border/70 px-3 py-2 text-sm dark:border-transparent dark:bg-white/[0.035]">
+                <span>
+                  <T>Run on the host</T>
+                </span>
+                <Switch
+                  checked={runOnHost}
+                  onCheckedChange={(checked) => setRunOnHost(Boolean(checked))}
+                />
+              </label>
+              <p className="text-xs text-muted-foreground">
+                <T>
+                  When the project runs in a dev container or other runtime, this action opens in a
+                  host terminal instead. Host actions only run when you start them.
+                </T>
+              </p>
+            </div>
+            <label
+              className={`flex items-center justify-between gap-3 rounded-md border border-border/70 px-3 py-2 text-sm dark:border-transparent dark:bg-white/[0.035] ${
+                runOnHost ? "opacity-60" : ""
+              }`}
+            >
               <span>
                 <T>Run automatically on worktree creation</T>
               </span>
               <Switch
-                checked={runOnWorktreeCreate}
+                checked={runOnWorktreeCreate && !runOnHost}
+                disabled={runOnHost}
                 onCheckedChange={(checked) => setRunOnWorktreeCreate(Boolean(checked))}
               />
             </label>
             <label
               className={`flex items-center justify-between gap-3 rounded-md border border-border/70 px-3 py-2 text-sm dark:border-transparent dark:bg-white/[0.035] ${
-                runOnWorktreeCreate ? "" : "opacity-60"
+                runOnWorktreeCreate && !runOnHost ? "" : "opacity-60"
               }`}
             >
               <span>
                 <T>Wait for it to finish before the agent starts</T>
               </span>
               <Switch
-                checked={waitForSetup}
-                disabled={!runOnWorktreeCreate}
+                checked={waitForSetup && runOnWorktreeCreate && !runOnHost}
+                disabled={!runOnWorktreeCreate || runOnHost}
                 onCheckedChange={(checked) => setWaitForSetup(Boolean(checked))}
               />
             </label>
-            <label className="flex items-center justify-between gap-3 rounded-md border border-border/70 px-3 py-2 text-sm dark:border-transparent dark:bg-white/[0.035]">
+            <label
+              className={`flex items-center justify-between gap-3 rounded-md border border-border/70 px-3 py-2 text-sm dark:border-transparent dark:bg-white/[0.035] ${
+                runOnHost ? "opacity-60" : ""
+              }`}
+            >
               <span>
                 <T>Run in the thread's worktree when the thread settles</T>
               </span>
               <Switch
-                checked={runOnSettle}
+                checked={runOnSettle && !runOnHost}
+                disabled={runOnHost}
                 onCheckedChange={(checked) => setRunOnSettle(Boolean(checked))}
               />
             </label>
