@@ -10,14 +10,13 @@ import {
   ProjectRuntimeId,
   type DiscoveredLocalServer,
   type ProjectRuntimePanel,
-  type RuntimePanelCounts,
   type RuntimeStoppedBy,
   type ScopedProjectRef,
   type ThreadId,
 } from "@t3tools/contracts";
-import { AsyncResult, Atom } from "effect/reactivity";
+import { AsyncResult } from "effect/reactivity";
 import { part, plural, T, useGT, useMessages } from "gt-react";
-import { GlobeIcon, HourglassIcon, PlayIcon, TriangleAlertIcon } from "lucide-react";
+import { GlobeIcon, TriangleAlertIcon } from "lucide-react";
 import { useState } from "react";
 
 import { sharesEnvironmentMachine } from "../../browser/browserTargetResolver";
@@ -39,17 +38,18 @@ import { SharedTooltipTrigger } from "../ui/shared-tooltip";
 import { ComposerControl } from "../chat/ComposerControl";
 import { ThreadDetailsControl } from "../chat/ThreadDetailsControl";
 import { RuntimeIcon, runtimeStateLabel } from "./RuntimeIcon";
-import { runtimeLifecycleAction, runtimeServerLink } from "./runtimePanel.logic";
+import { IDLE_COUNTS_ATOM, QueueCounts } from "./RuntimeQueueCounts";
+import {
+  runtimeLifecycleAction,
+  runtimeServerLink,
+  threadDetailsQueueCounts,
+} from "./runtimePanel.logic";
 import type { ProjectRuntimeView } from "./useProjectRuntime";
 import { useRuntimeControls } from "./useRuntimeControls";
 import {
   runtimePanelSubscriptionInput,
   useRuntimePanelOnScreen,
 } from "./useRuntimePanelSubscription";
-
-const IDLE_COUNTS_ATOM = Atom.make(AsyncResult.initial<RuntimePanelCounts, never>()).pipe(
-  Atom.withLabel("runtime-panel-counts:idle"),
-);
 
 function PanelCounts(props: {
   readonly projectRef: ScopedProjectRef;
@@ -96,34 +96,8 @@ function PanelCounts(props: {
     );
   }
   if (!AsyncResult.isSuccess(result)) return null;
-  const { running, queued } = result.value;
-  if (running === 0 && queued === 0) return null;
-  const label = gt`${{ running }} running, ${{ queued }} queued`;
-  return (
-    <SharedTooltipTrigger
-      render={
-        <span
-          role="img"
-          aria-label={label}
-          className="pointer-events-auto flex shrink-0 items-center gap-2 font-mono font-normal text-muted-foreground tabular-nums"
-        />
-      }
-      label={`${props.panel.title}: ${label}`}
-    >
-      {running > 0 ? (
-        <span className="flex items-center gap-0.5">
-          <PlayIcon aria-hidden className="size-3" />
-          {running}
-        </span>
-      ) : null}
-      {queued > 0 ? (
-        <span className="flex items-center gap-0.5">
-          <HourglassIcon aria-hidden className="size-3" />
-          {queued}
-        </span>
-      ) : null}
-    </SharedTooltipTrigger>
-  );
+  const { running, queued } = threadDetailsQueueCounts(result.value, props.threadId);
+  return <QueueCounts running={running} queued={queued} panelTitle={props.panel.title} />;
 }
 
 export function RuntimeStoppedByNote(props: { readonly stoppedBy: RuntimeStoppedBy }) {
