@@ -871,6 +871,26 @@
       }
     ]
   ],
+  "27497315b7634b2b": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " commande hôte exécutée"],
+        "other": [["count"], " commandes hôte exécutées"]
+      }
+    ]
+  ],
+  "89998382e3e2e264": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Tentative d’exécution de ", ["count"], " commande hôte"],
+        "other": ["Tentative d’exécution de ", ["count"], " commandes hôte"]
+      }
+    ]
+  ],
   "f228a8b0988c3d29": [
     [
       "count",
@@ -8473,6 +8493,7 @@
   "7ddf4a6c388df5f9": "Unique",
   "8439849a7c713585": "Empilés",
   "bceed73aed25e9b6": "Côte à côte",
+  "563287aada5a162d": "S'exécute sur l'hôte",
   "d3b0cba53b777347": ["Fermer ", ["terminal"], " (", ["shortcut"], ")"],
   "b628586cd575faab": ["Fermer ", ["terminal"]],
   "e7a3239dc21174b3": ["Diviser le terminal horizontalement (", ["max"], " max. par groupe)"],
@@ -8485,6 +8506,8 @@
   "455a49ba1fb24aef": "Nouveau terminal",
   "cbbd08753f9cc234": ["Fermer le terminal (", ["shortcut"], ")"],
   "c058cbab7f260701": "Fermer le terminal",
+  "222c78e304cab238": "Nouveau terminal hôte",
+  "76894400bdb6b846": "Hôte",
   "9b1326a11cfe3308": "Pas encore de session de terminal pour ce fil.",
   "f49a87f1d9610d58": "S’exécute au démarrage d’un fil dans un worktree et à la restauration de son dossier",
   "98afc858aabb8604": "S’exécute à la suppression du worktree d’un fil",
@@ -15680,7 +15703,6 @@
   ],
   "8e7a65e6c7b04411": [["panel"], " : échec de la commande du panneau"],
   "b6c1f67f31a8c111": [["running"], " en cours, ", ["queued"], " en file d’attente"],
-  "a7b5526677a20ae6": "Exécuter dans",
   "f4b3551756f27483": [
     [
       "count",
@@ -15691,12 +15713,10 @@
       }
     ]
   ],
-  "2bb3968e88f45660": ["Runtime : ", ["name"], ", ", ["state"], ". Ouvrir « Exécuter dans »"],
-  "adbec3d0fb4d5626": "Défini par le t3.json de ce projet.",
+  "7bf07c3937225bbe": ["Runtime: ", ["name"], ", ", ["state"]],
   "5a209a7b25fa4ad0": "Arrêté par une personne. T3 Code ne le redémarrera pas de lui-même tant que quelqu’un ne l’aura pas démarré ou n’aura pas envoyé un message dans ce projet.",
   "66ec6f07c11c23b7": "Arrêté par un agent. T3 Code ne le redémarrera pas de lui-même tant que quelqu’un ne l’aura pas démarré ou n’aura pas envoyé un message dans ce projet.",
   "bd2529dcc47b49a5": "Serveurs",
-  "aa770d5b7add2838": "Exécuter dans",
   "d8f870dc7abb9d6f": "Démarrer le runtime",
   "0be6b2546df12f66": "Arrêter",
   "57ebf73ab6c55a26": "Ouvrir l’onglet Runtime",
@@ -18300,6 +18320,18 @@
   "cd31ebcb15054d4a": "Libellé",
   "1d65001d215ed9f3": "Texte de confirmation",
   "37466918d10ed4f4": "Par défaut, une invite construite à partir du libellé.",
+  "5a6fb74a1eff757b": "Commandes hôte",
+  "9e85d96eacf3057c": [
+    "Commandes qu'un agent d'un fil peut demander d'exécuter sur cette machine pendant que le projet s'exécute dans cet environnement. Écrivez un argument par ligne. Espaces réservés : ",
+    ["list"]
+  ],
+  "9e4570b233d12a2e": "Nouvelle commande hôte",
+  "34ee6b2a5107083d": "Nom de la commande",
+  "ab7ac019f8836f6c": "Le nom que l'agent demande.",
+  "aab0ec7a2347b51b": "Libellé de la commande",
+  "9e6696188fd5f2df": "Arguments de la commande",
+  "092a3123814b2332": "Délai de la commande (secondes)",
+  "1109a7c4075d6e3d": ["Par défaut ", ["seconds"], ". Maximum ", ["max"], "."],
   "cc61c0e08d01bcfe": "Toutes",
   "755bcaa3c0656622": "Hooks uniquement",
   "bea73bb805313fa5": "Démarrer le runtime",
@@ -18312,6 +18344,8 @@
   "69aa6268577880e8": "Supprimer l’action",
   "7ecaede3bde34ead": "Destructive",
   "8f29d7a4db5790c9": "Ajouter un panneau",
+  "b5645b6688334d45": "Supprimer la commande hôte",
+  "a9cbda532865b136": "Ajouter une commande hôte",
   "c27dd5e72d7027db": "Enregistrez les modifications avant de tester",
   "1a3576b568f62606": "Ajoutez un projet pour tester ce runtime",
   "d7eb109eb78033f6": "Vous ne pouvez pas tester de runtimes sur cet environnement",
@@ -18355,6 +18389,7 @@
   "541f264fe7b77347": "Saisissez un titre.",
   "0aa5442b968255df": "Les ID d’action doivent être uniques dans un panneau.",
   "eebb2222a74104dc": "Saisissez un libellé.",
+  "75f012cbc574497c": "Les noms de commandes hôte doivent être uniques.",
   "75907ecfec6c416a": "Un runtime portant ce nom existe déjà.",
   "0fdfbacdcfc3ec53": "Saisissez un autre nom.",
   "5b8e7604828ddd24": ["Auto · ", ["name"]],
@@ -19178,6 +19213,7 @@
   "080160002915c666": "Exiger l’approbation des nouveaux appareils",
   "73dd0f86f5363431": "L’appareil doit être approuvé ici avant de pouvoir se reconnecter.",
   "d409f55f179916cf": "Où s’exécutent les agents, terminaux, scripts et git de ce projet.",
+  "a7b5526677a20ae6": "Exécuter dans",
   "c416a2de6aa2716d": "Ouvrir les runtimes",
   "7df42b68a7c35187": ["Reconnexion : ", ["error"]],
   "03c0131f9b8891fe": ["Échec de la connexion : ", ["error"]],
@@ -21849,7 +21885,7 @@
   "4bfcc5874edbfbc4": "Répartition de charge",
   "71d313d6073a3f20": "automatique machine environnement ressources cpu mémoire capacité préférence poids projets partagés",
   "27c0cd860622936f": "Partage des pull requests",
-  "9571705d3c715363": "runtime container devcontainer docker compose exec run in path map mounts panels git hooks exécuter dans correspondance de chemins panneaux",
+  "36d85d11f5bec0b9": "runtime container devcontainer docker compose exec run in path map mounts panels git hooks exécuter dans correspondance de chemins panneaux commandes hôte",
   "82282535384a68b7": "preset new devcontainer docker compose container préréglage nouveau",
   "f820aa6f07a35735": "Fournisseurs de secrets",
   "59dec694d3e79544": "1password coffre identifiants clé d’api",

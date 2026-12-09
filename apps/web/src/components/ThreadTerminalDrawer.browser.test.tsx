@@ -343,6 +343,7 @@ function Drawer(props: {
   terminalIds?: string[];
   activeTerminalId?: string;
   onActiveTerminalChange?: (terminalId: string) => void;
+  onNewHostTerminal?: () => void;
 }) {
   const terminalIds = props.terminalIds ?? ["term-1"];
   const activeTerminalId = props.activeTerminalId ?? "term-1";
@@ -359,6 +360,7 @@ function Drawer(props: {
       onSplitTerminal={() => {}}
       onSplitTerminalVertical={() => {}}
       onNewTerminal={() => {}}
+      {...(props.onNewHostTerminal ? { onNewHostTerminal: props.onNewHostTerminal } : {})}
       onActiveTerminalChange={props.onActiveTerminalChange ?? (() => {})}
       onCloseTerminal={props.onCloseTerminal}
       onHeightChange={() => {}}
@@ -419,6 +421,38 @@ it("closes an exited terminal on its own thread after navigating to one reusing 
     vi.runOnlyPendingTimers();
   });
   expect(onCloseTerminal.mock.calls).toEqual([["term-1", original]]);
+});
+
+it("offers a New Host Terminal button only when the drawer is given a handler", async () => {
+  const { original } = setup("running");
+  const onNewHostTerminal = vi.fn();
+  {
+    await using screen = await render(
+      <Drawer
+        threadRef={original}
+        onCloseTerminal={() => {}}
+        onNewHostTerminal={onNewHostTerminal}
+      />,
+    );
+    await screen.getByRole("button", { name: "New Host Terminal" }).first().click();
+    expect(onNewHostTerminal).toHaveBeenCalledTimes(1);
+  }
+  await using screen = await render(<Drawer threadRef={original} onCloseTerminal={() => {}} />);
+  await expect.element(screen.getByRole("button", { name: "New Terminal" }).first()).toBeVisible();
+  expect(screen.getByRole("button", { name: "New Host Terminal" }).elements()).toEqual([]);
+});
+
+it("marks only host terminals", async () => {
+  const { original } = setup("running");
+  await using screen = await render(
+    <Drawer
+      threadRef={original}
+      onCloseTerminal={() => {}}
+      terminalIds={["term-1", "term-2-host"]}
+      activeTerminalId="term-1"
+    />,
+  );
+  expect(screen.getByLabelText("Runs on the host").elements()).toHaveLength(1);
 });
 
 // Thread navigation defaults have no `!terminalFocus`, so they apply in a focused terminal.

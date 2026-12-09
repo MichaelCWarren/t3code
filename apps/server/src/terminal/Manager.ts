@@ -47,6 +47,7 @@ import {
 import { makeKeyedCoalescingWorker } from "@t3tools/shared/KeyedCoalescingWorker";
 import * as KeyedLock from "@t3tools/shared/KeyedLock";
 import { AgentScope } from "@t3tools/shared/AgentScope";
+import { isHostTerminalId } from "@t3tools/shared/terminalLabels";
 import { stripAppImageRuntimeEnv } from "@t3tools/shared/appImageRuntimeEnv";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import { SpawnExecutableResolution, mergePathEntries } from "@t3tools/shared/shell";
@@ -3503,7 +3504,7 @@ export const makeWithOptions = Effect.fn("TerminalManager.makeWithOptions")(func
     spawnEnv: NodeJS.ProcessEnv,
     session: TerminalSessionState,
   ) {
-    if (options.runtimeTerminal !== undefined) {
+    if (options.runtimeTerminal !== undefined && !isHostTerminalId(session.terminalId)) {
       const launched = yield* options.runtimeTerminal.launch({
         threadId: session.threadId,
         cwd: session.cwd,
@@ -4143,6 +4144,7 @@ export const makeWithOptions = Effect.fn("TerminalManager.makeWithOptions")(func
       runtimeEnvChanged ||
       liveSession.worktreePath !== nextWorktreePath ||
       (liveSession.process !== null &&
+        !isHostTerminalId(liveSession.terminalId) &&
         (yield* runtimeKeyFor(liveSession.threadId, input.cwd).pipe(
           Effect.orElseSucceed(() => liveSession.runtimeKey),
         )) !== liveSession.runtimeKey);
@@ -5123,7 +5125,7 @@ export const makeWithOptions = Effect.fn("TerminalManager.makeWithOptions")(func
       input.threadId,
       Effect.gen(function* () {
         const running = (yield* sessionsForThread(input.threadId)).filter(
-          (session) => session.process !== null,
+          (session) => session.process !== null && !isHostTerminalId(session.terminalId),
         );
         if (running.length === 0) return;
         const runtimeKey = yield* runtimeKeyFor(input.threadId, input.cwd);

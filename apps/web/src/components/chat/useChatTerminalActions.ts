@@ -11,6 +11,7 @@ import type { selectThreadTerminalUiState } from "../../terminalUiStateStore";
 import { useStableCallback } from "../../hooks/useStableCallback";
 import { useThreadTerminalActions } from "../terminal/useThreadTerminalActions";
 import { getTerminalLabel } from "@t3tools/shared/terminalLabelsCopy";
+import { isHostTerminalId } from "@t3tools/shared/terminalLabels";
 import {
   AuthTerminalReadScope,
   AuthTerminalOperateScope,
@@ -183,6 +184,7 @@ export function useChatTerminalActions(input: ChatTerminalActionsInput) {
         direction === "vertical"
           ? storeSplitTerminalVertical(activeThreadRef, terminalId)
           : storeSplitTerminal(activeThreadRef, terminalId),
+      host: isHostTerminalId(terminalUiState.activeTerminalId),
     });
     if (!launched) return;
     focusTerminal(activeThreadRef, launched.terminalId);
@@ -360,6 +362,7 @@ export function useChatTerminalActions(input: ChatTerminalActionsInput) {
         useRightPanelStore
           .getState()
           .splitTerminal(activeThreadRef, surfaceId, terminalId, direction),
+      host: isHostTerminalId(activeRightPanelSurface.activeTerminalId),
     });
     if (!launched) return;
     focusTerminal(activeThreadRef, launched.terminalId);

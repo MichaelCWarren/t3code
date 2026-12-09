@@ -5303,6 +5303,26 @@
       }
     ]
   ],
+  "27497315b7634b2b": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " commande hôte exécutée"],
+        "other": [["count"], " commandes hôte exécutées"]
+      }
+    ]
+  ],
+  "89998382e3e2e264": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Tentative d’exécution de ", ["count"], " commande hôte"],
+        "other": ["Tentative d’exécution de ", ["count"], " commandes hôte"]
+      }
+    ]
+  ],
   "f228a8b0988c3d29": [
     [
       "count",

@@ -2075,6 +2075,37 @@ const OrchestrationV2HandoffRequestFields = {
   acceptedLabel: Schema.optional(Schema.String),
 } as const;
 
+export const OrchestrationV2HostCommandStatus = Schema.Literals([
+  "running",
+  "completed",
+  "failed",
+  "cancelled",
+]);
+export type OrchestrationV2HostCommandStatus = typeof OrchestrationV2HostCommandStatus.Type;
+
+/** The most bytes of command output a host command record keeps. */
+export const HOST_COMMAND_OUTPUT_TAIL_MAX_BYTES = 8_192;
+
+/**
+ * An agent ran a named host command from the project's runtime config. The record keeps
+ * exactly what ran.
+ */
+const OrchestrationV2HostCommandFields = {
+  type: Schema.Literal("host_command"),
+  /** The `hostCommands` key the agent picked. */
+  commandName: TrimmedNonEmptyString,
+  label: TrimmedNonEmptyString,
+  /** The expanded argv, exactly what will run. */
+  args: Schema.Array(Schema.String),
+  /** The host working directory. */
+  cwd: TrimmedNonEmptyString,
+  hostCommandStatus: OrchestrationV2HostCommandStatus,
+  exitCode: Schema.optional(Schema.Int),
+  timedOut: Schema.optional(Schema.Boolean),
+  outputTail: Schema.optional(Schema.String),
+  outputTruncated: Schema.optional(Schema.Boolean),
+} as const;
+
 /**
  * A report the user asked the agent to send to the T3 team, shown for approval. Send stores and
  * sends exactly `preview`, with `conversationTrace` as its trace if the user included the
@@ -2305,6 +2336,10 @@ export const OrchestrationV2TurnItem = Schema.Union([
   Schema.Struct({
     ...OrchestrationV2TurnItemBaseFields,
     ...OrchestrationV2HandoffRequestFields,
+  }),
+  Schema.Struct({
+    ...OrchestrationV2TurnItemBaseFields,
+    ...OrchestrationV2HostCommandFields,
   }),
   Schema.Struct({
     ...OrchestrationV2TurnItemBaseFields,
@@ -3358,6 +3393,10 @@ export const OrchestrationV2TurnItemJson = Schema.Union([
   Schema.Struct({
     ...OrchestrationV2TurnItemJsonBaseFields,
     ...OrchestrationV2HandoffRequestFields,
+  }),
+  Schema.Struct({
+    ...OrchestrationV2TurnItemJsonBaseFields,
+    ...OrchestrationV2HostCommandFields,
   }),
   Schema.Struct({
     ...OrchestrationV2TurnItemJsonBaseFields,
@@ -4488,6 +4527,24 @@ const OrchestrationV2InternalCommand = Schema.Union([
     handoffStatus: OrchestrationV2HandoffRequestStatus,
     acceptedEnvironmentId: Schema.optional(EnvironmentId),
     acceptedLabel: Schema.optional(Schema.String),
+  }),
+  /** Internal so no client can mark a host command finished without it having run. */
+  Schema.Struct({
+    type: Schema.Literal("host_command.record"),
+    commandId: CommandId,
+    threadId: ThreadId,
+    runId: RunId,
+    nodeId: NodeId,
+    turnItemId: TurnItemId,
+    commandName: TrimmedNonEmptyString,
+    label: TrimmedNonEmptyString,
+    args: Schema.Array(Schema.String),
+    cwd: TrimmedNonEmptyString,
+    hostCommandStatus: OrchestrationV2HostCommandStatus,
+    exitCode: Schema.optional(Schema.Int),
+    timedOut: Schema.optional(Schema.Boolean),
+    outputTail: Schema.optional(Schema.String),
+    outputTruncated: Schema.optional(Schema.Boolean),
   }),
   /**
    * Records or updates a link an agent asked the user to make. Internal so no

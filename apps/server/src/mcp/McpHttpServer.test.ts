@@ -71,6 +71,7 @@ import { FEEDBACK_CLI_CLIENT_LABEL } from "../feedback/FeedbackReport.ts";
 import * as Feedback from "../feedback/FeedbackService.ts";
 import * as FeedbackHandlers from "./toolkits/feedback/handlers.ts";
 import { FeedbackToolkit } from "./toolkits/feedback/tools.ts";
+import * as HostCommands from "../projectRuntimes/HostCommands.ts";
 import * as RuntimeService from "../projectRuntimes/RuntimeService.ts";
 import * as RuntimeHandlers from "./toolkits/runtime/handlers.ts";
 import { RuntimeToolkit } from "./toolkits/runtime/tools.ts";
@@ -1592,6 +1593,7 @@ it.effect("lists runtime tools only while a runtime is configured", () =>
         Layer.provide(Layer.succeedContext(settingsContext)),
         Layer.provide(McpToolAccessTestkit.liveThreadsLayer),
         Layer.provide(Layer.mock(RuntimeService.RuntimeService)({})),
+        Layer.provide(Layer.mock(HostCommands.HostCommands)({})),
         Layer.provide(
           Layer.mock(McpSessionRegistry.McpSessionRegistry)({
             resolve: (token) => Effect.succeed(token === "agentToken" ? agentScope : undefined),
@@ -1645,7 +1647,7 @@ it.effect("lists runtime tools only while a runtime is configured", () =>
           )!.runtime,
         },
       });
-      expect(yield* listed).toEqual(["t3_runtime_control", "t3_runtime_read"]);
+      expect(yield* listed).toEqual(["t3_host_command", "t3_runtime_control", "t3_runtime_read"]);
     }),
   ).pipe(Effect.provide(NodeHttpServer.layerTest)),
 );

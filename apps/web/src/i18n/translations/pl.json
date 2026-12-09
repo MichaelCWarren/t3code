@@ -959,6 +959,30 @@
       }
     ]
   ],
+  "27497315b7634b2b": [
+    [
+      "count",
+      "plural",
+      {
+        "few": ["Uruchomiono ", ["count"], " polecenia hosta"],
+        "many": ["Uruchomiono ", ["count"], " poleceń hosta"],
+        "one": ["Uruchomiono ", ["count"], " polecenie hosta"],
+        "other": ["Uruchomiono ", ["count"], " poleceń hosta"]
+      }
+    ]
+  ],
+  "89998382e3e2e264": [
+    [
+      "count",
+      "plural",
+      {
+        "few": ["Próbowano uruchomić ", ["count"], " polecenia hosta"],
+        "many": ["Próbowano uruchomić ", ["count"], " poleceń hosta"],
+        "one": ["Próbowano uruchomić ", ["count"], " polecenie hosta"],
+        "other": ["Próbowano uruchomić ", ["count"], " poleceń hosta"]
+      }
+    ]
+  ],
   "f228a8b0988c3d29": [
     [
       "count",
@@ -9321,6 +9345,7 @@
   "7ddf4a6c388df5f9": "Pojedynczy",
   "8439849a7c713585": "Skumulowany",
   "bceed73aed25e9b6": "Obok siebie",
+  "563287aada5a162d": "Działa na hoście",
   "d3b0cba53b777347": ["Zamknij ", ["terminal"], " (", ["shortcut"], ")"],
   "b628586cd575faab": ["Zamknij ", ["terminal"]],
   "e7a3239dc21174b3": ["Podziel terminal w poziomie (maks. ", ["max"], " na grupę)"],
@@ -9333,6 +9358,8 @@
   "455a49ba1fb24aef": "Nowy terminal",
   "cbbd08753f9cc234": ["Zamknij terminal (", ["shortcut"], ")"],
   "c058cbab7f260701": "Zamknij terminal",
+  "222c78e304cab238": "Nowy terminal hosta",
+  "76894400bdb6b846": "Host",
   "9b1326a11cfe3308": "Nie ma jeszcze sesji terminala dla tego wątku.",
   "f49a87f1d9610d58": "Uruchamia się podczas uruchamiania wątku worktree i przy przywracaniu jego folderu",
   "98afc858aabb8604": "Uruchamia się podczas usuwania worktree wątku",
@@ -16941,7 +16968,6 @@
   ],
   "8e7a65e6c7b04411": [["panel"], ": polecenie panelu nie powiodło się"],
   "b6c1f67f31a8c111": ["uruchomione: ", ["running"], ", w kolejce: ", ["queued"]],
-  "a7b5526677a20ae6": "Uruchom w",
   "f4b3551756f27483": [
     [
       "count",
@@ -16954,12 +16980,10 @@
       }
     ]
   ],
-  "2bb3968e88f45660": ["Runtime: ", ["name"], ", ", ["state"], ". Otwórz „Uruchom w”"],
-  "adbec3d0fb4d5626": "Ustawione w pliku t3.json tego projektu.",
+  "7bf07c3937225bbe": ["Runtime: ", ["name"], ", ", ["state"]],
   "5a209a7b25fa4ad0": "Zatrzymane przez osobę. T3 Code nie uruchomi go samodzielnie, dopóki ktoś go nie uruchomi lub nie wyśle wiadomości w tym projekcie.",
   "66ec6f07c11c23b7": "Zatrzymane przez agenta. T3 Code nie uruchomi go samodzielnie, dopóki ktoś go nie uruchomi lub nie wyśle wiadomości w tym projekcie.",
   "bd2529dcc47b49a5": "Serwery",
-  "aa770d5b7add2838": "Uruchom w",
   "d8f870dc7abb9d6f": "Uruchom runtime",
   "0be6b2546df12f66": "Zatrzymaj",
   "57ebf73ab6c55a26": "Otwórz kartę Runtime",
@@ -19643,6 +19667,18 @@
   "cd31ebcb15054d4a": "Etykieta",
   "1d65001d215ed9f3": "Tekst potwierdzenia",
   "37466918d10ed4f4": "Domyślnie jest to komunikat zbudowany z etykiety.",
+  "5a6fb74a1eff757b": "Polecenia hosta",
+  "9e85d96eacf3057c": [
+    "Polecenia, które agent w wątku może poprosić o uruchomienie na tym komputerze, gdy projekt działa w tym środowisku. Wpisz jeden argument w wierszu. Symbole zastępcze: ",
+    ["list"]
+  ],
+  "9e4570b233d12a2e": "Nowe polecenie hosta",
+  "34ee6b2a5107083d": "Nazwa polecenia",
+  "ab7ac019f8836f6c": "Nazwa, o którą prosi agent.",
+  "aab0ec7a2347b51b": "Etykieta polecenia",
+  "9e6696188fd5f2df": "Argumenty polecenia",
+  "092a3123814b2332": "Limit czasu polecenia (sekundy)",
+  "1109a7c4075d6e3d": ["Domyślnie ", ["seconds"], ". Maksymalnie ", ["max"], "."],
   "cc61c0e08d01bcfe": "Wszystkie",
   "755bcaa3c0656622": "Tylko hooki",
   "bea73bb805313fa5": "Uruchom runtime",
@@ -19655,6 +19691,8 @@
   "69aa6268577880e8": "Usuń akcję",
   "7ecaede3bde34ead": "Destrukcyjna",
   "8f29d7a4db5790c9": "Dodaj panel",
+  "b5645b6688334d45": "Usuń polecenie hosta",
+  "a9cbda532865b136": "Dodaj polecenie hosta",
   "c27dd5e72d7027db": "Zapisz zmiany przed testowaniem",
   "1a3576b568f62606": "Dodaj projekt, aby przetestować ten runtime",
   "d7eb109eb78033f6": "Nie możesz testować runtime w tym środowisku",
@@ -19694,6 +19732,7 @@
   "541f264fe7b77347": "Wpisz tytuł.",
   "0aa5442b968255df": "ID akcji muszą być unikalne w obrębie panelu.",
   "eebb2222a74104dc": "Wpisz etykietę.",
+  "75f012cbc574497c": "Nazwy poleceń hosta muszą być unikalne.",
   "75907ecfec6c416a": "Runtime o tej nazwie już istnieje.",
   "0fdfbacdcfc3ec53": "Wpisz inną nazwę.",
   "5b8e7604828ddd24": ["Auto · ", ["name"]],
@@ -20515,6 +20554,7 @@
   "080160002915c666": "Wymagaj zatwierdzenia nowych urządzeń",
   "73dd0f86f5363431": "Urządzenie musi zostać tu zatwierdzone, zanim będzie mogło połączyć się ponownie.",
   "d409f55f179916cf": "Gdzie działają agenci, terminale, skrypty i git tego projektu.",
+  "a7b5526677a20ae6": "Uruchom w",
   "c416a2de6aa2716d": "Otwórz Runtimes",
   "7df42b68a7c35187": ["Ponowne łączenie: ", ["error"]],
   "03c0131f9b8891fe": ["Połączenie nie powiodło się: ", ["error"]],
@@ -23235,7 +23275,7 @@
   "4bfcc5874edbfbc4": "Równoważenie obciążenia",
   "71d313d6073a3f20": "automatyczne maszyna środowisko zasoby cpu pamięć pojemność preferencja waga współdzielone projekty",
   "27c0cd860622936f": "Udostępnianie pull requestów",
-  "9571705d3c715363": "runtime container devcontainer docker compose exec run in path map mounts panels git hooks uruchom w mapa ścieżek panele",
+  "36d85d11f5bec0b9": "runtime container devcontainer docker compose exec run in path map mounts panels git hooks uruchom w mapa ścieżek panele polecenia hosta",
   "82282535384a68b7": "preset new devcontainer docker compose container szablon nowy",
   "f820aa6f07a35735": "Dostawcy sekretów",
   "59dec694d3e79544": "1password sejf poświadczenia klucz api",

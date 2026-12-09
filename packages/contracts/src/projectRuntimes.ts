@@ -113,6 +113,29 @@ export const ProjectRuntimePanel = Schema.Struct({
 });
 export type ProjectRuntimePanel = typeof ProjectRuntimePanel.Type;
 
+export const PROJECT_RUNTIME_HOST_COMMAND_DEFAULT_TIMEOUT_SECONDS = 600;
+export const PROJECT_RUNTIME_HOST_COMMAND_MAX_TIMEOUT_SECONDS = 3600;
+
+export const ProjectRuntimeHostCommand = Schema.Struct({
+  label: NonEmptyText,
+  args: ArgList,
+  timeoutSeconds: Schema.optionalKey(
+    Schema.Int.check(
+      Schema.isBetween({ minimum: 1, maximum: PROJECT_RUNTIME_HOST_COMMAND_MAX_TIMEOUT_SECONDS }),
+    ),
+  ),
+});
+export type ProjectRuntimeHostCommand = typeof ProjectRuntimeHostCommand.Type;
+
+const isSlug = Schema.is(slugSchema);
+
+/** A slug key schema would silently drop a bad name; the whole map must fail instead. */
+const ProjectRuntimeHostCommands = Schema.Record(Schema.String, ProjectRuntimeHostCommand).check(
+  Schema.makeFilter((commands) => Object.keys(commands).every(isSlug), {
+    expected: "host command names that are slugs",
+  }),
+);
+
 export const ProjectRuntimeConfig = Schema.Struct({
   displayName: NonEmptyText,
   detect: Schema.optionalKey(Schema.Struct({ paths: Schema.Array(Schema.String) })),
@@ -128,6 +151,8 @@ export const ProjectRuntimeConfig = Schema.Struct({
   env: Schema.optionalKey(Schema.Record(ProviderInstanceEnvironmentVariableName, Schema.String)),
   envPassthrough: Schema.optionalKey(Schema.Array(ProviderInstanceEnvironmentVariableName)),
   panels: Schema.optionalKey(Schema.Array(ProjectRuntimePanel)),
+  /** Commands the agent asks to run on the host by name. */
+  hostCommands: Schema.optionalKey(ProjectRuntimeHostCommands),
 });
 export type ProjectRuntimeConfig = typeof ProjectRuntimeConfig.Type;
 

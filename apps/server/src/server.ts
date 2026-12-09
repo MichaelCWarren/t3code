@@ -255,6 +255,7 @@ import * as WorkflowForge from "./workflows/WorkflowForge.ts";
 import * as ProjectStore from "./orchestration-v2/ProjectStore.ts";
 import * as ProjectRuntimeResolver from "./projectRuntimes/ProjectRuntimeResolver.ts";
 import * as RuntimeGitRouter from "./projectRuntimes/git/RuntimeGitRouter.ts";
+import * as HostCommands from "./projectRuntimes/HostCommands.ts";
 import * as RuntimePanels from "./projectRuntimes/panels/RuntimePanels.ts";
 import * as RuntimeExecCleanup from "./projectRuntimes/RuntimeExecCleanup.ts";
 import * as RuntimePortsLayer from "./projectRuntimes/runtimePortsLayer.ts";
@@ -1042,6 +1043,14 @@ const layerMakeRoutes = Layer.mergeAll(
   ),
   McpHttpServer.layer.pipe(
     Layer.provide(ProviderAdapterRegistry.layerFromProviderInstanceRegistry),
+    Layer.provide(
+      HostCommands.layer.pipe(
+        Layer.provide(layerProjectRuntimeResolver),
+        Layer.provide(ProcessRunner.layer),
+        Layer.provide(ProjectStore.layer),
+        Layer.provide(RuntimeStartApprovals.layer),
+      ),
+    ),
     Layer.provide(McpOAuth.layerMcpClientAuthenticator),
     Layer.provide(ProjectionStoreV2.layer),
   ),

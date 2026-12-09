@@ -42,6 +42,7 @@ import {
   ProcessTimeoutError,
   type ProcessRunOutput,
 } from "../../processRunner.ts";
+import { runHostExec } from "../hostExec.ts";
 import { ProjectRuntimeResolver, runtimeMissingError } from "../ProjectRuntimeResolver.ts";
 import {
   buildRuntimeExec,
@@ -347,18 +348,15 @@ const make = Effect.gen(function* () {
       };
     }
 
-    const outcome = yield* runner
-      .run({
-        command: spawned.command,
-        args: spawned.args,
-        ...(spec.runIn === "host" ? { cwd: target.workspaceRoot } : {}),
-        ...(spawned.stdin === undefined ? {} : { stdin: spawned.stdin }),
-        timeout: Duration.seconds(input.timeoutSeconds),
-        timeoutBehavior: "timedOutResult",
-        maxOutputBytes: input.maxOutputBytes,
-        outputMode: input.outputMode,
-      })
-      .pipe(Effect.result);
+    const outcome = yield* runHostExec(runner, {
+      command: spawned.command,
+      args: spawned.args,
+      ...(spec.runIn === "host" ? { cwd: target.workspaceRoot } : {}),
+      ...(spawned.stdin === undefined ? {} : { stdin: spawned.stdin }),
+      timeoutSeconds: input.timeoutSeconds,
+      maxOutputBytes: input.maxOutputBytes,
+      outputMode: input.outputMode,
+    }).pipe(Effect.result);
     if (outcome._tag === "Success") {
       return yield* interpretOutput({
         projectId: input.projectId,

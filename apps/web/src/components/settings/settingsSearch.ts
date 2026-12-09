@@ -1623,7 +1623,7 @@ const SETTINGS_SEARCH_ITEMS = [
     to: "/settings/runtimes",
     searchTerms: [
       msg(
-        "runtime container devcontainer docker compose exec run in path map mounts panels git hooks",
+        "runtime container devcontainer docker compose exec run in path map mounts panels git hooks host commands",
       ),
     ],
   },

@@ -32,7 +32,6 @@ import * as Clock from "effect/Clock";
 import * as Context from "effect/Context";
 import * as DateTime from "effect/DateTime";
 import * as Deferred from "effect/Deferred";
-import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
 import * as Exit from "effect/Exit";
 import * as FileSystem from "effect/FileSystem";
@@ -60,6 +59,7 @@ import {
   runtimeMissingError,
   type ProjectRuntimeResolution,
 } from "./ProjectRuntimeResolver.ts";
+import { runHostExec } from "./hostExec.ts";
 import { isRuntimeFailureExit, runtimeDiagnostics, runtimeKey } from "./runtimeExec.ts";
 import { RuntimeStartApprovals } from "./RuntimeStartApprovals.ts";
 import { parseRuntimePorts, type RuntimePublishedPort } from "./runtimePorts.ts";
@@ -475,20 +475,17 @@ const make = Effect.gen(function* () {
         diagnostics: `Unknown placeholders: ${expanded.placeholders.join(", ")}`,
       });
     }
-    const output = yield* runner
-      .run({
-        command: expanded.args[0]!,
-        args: expanded.args.slice(1),
-        timeout: Duration.seconds(command.timeoutSeconds ?? defaultTimeoutSeconds),
-        timeoutBehavior: "timedOutResult",
-        maxOutputBytes: 65_536,
-        outputMode: "truncate",
-      })
-      .pipe(
-        Effect.mapError((error) =>
-          commandError(target, step, { exitCode: null, diagnostics: describeRunError(error) }),
-        ),
-      );
+    const output = yield* runHostExec(runner, {
+      command: expanded.args[0]!,
+      args: expanded.args.slice(1),
+      timeoutSeconds: command.timeoutSeconds ?? defaultTimeoutSeconds,
+      maxOutputBytes: 65_536,
+      outputMode: "truncate",
+    }).pipe(
+      Effect.mapError((error) =>
+        commandError(target, step, { exitCode: null, diagnostics: describeRunError(error) }),
+      ),
+    );
     if (output.timedOut)
       return yield* commandError(target, step, { exitCode: null, timedOut: true });
     if (output.code !== 0) {
@@ -1116,11 +1113,10 @@ const make = Effect.gen(function* () {
         ),
       );
       if (expanded._tag === "Missing") return [];
-      const output = yield* runner.run({
+      const output = yield* runHostExec(runner, {
         command: expanded.args[0]!,
         args: expanded.args.slice(1),
-        timeout: Duration.seconds(command.timeoutSeconds ?? PORTS_TIMEOUT_SECONDS),
-        timeoutBehavior: "timedOutResult",
+        timeoutSeconds: command.timeoutSeconds ?? PORTS_TIMEOUT_SECONDS,
         maxOutputBytes: 65_536,
         outputMode: "truncate",
       });

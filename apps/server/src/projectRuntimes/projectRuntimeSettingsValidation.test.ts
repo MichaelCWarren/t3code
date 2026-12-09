@@ -103,6 +103,46 @@ it.effect("refuses exec args that use a placeholder exec can't fill", () =>
   }).pipe(Effect.provide(layerServerSettings())),
 );
 
+it.effect("refuses host command args that use a placeholder the host can't fill", () =>
+  Effect.gen(function* () {
+    const service = yield* ServerSettingsModule.ServerSettingsService;
+
+    const error = yield* Effect.flip(
+      service.updateSettings({
+        runtimes: decodeRuntimes({
+          dev: {
+            ...dev,
+            hostCommands: { release: { label: "Release", args: ["run", "{runtimePath}"] } },
+          },
+        }),
+      }),
+    );
+
+    assert.equal(error.operation, "write-runtime");
+    assert.equal(error.runtimeId, "dev");
+    assert.include(error.message, "can't use {runtimePath}");
+    assert.isUndefined((yield* service.getSettings).runtimes);
+  }).pipe(Effect.provide(layerServerSettings())),
+);
+
+it.effect("saves host commands that use host placeholders", () =>
+  Effect.gen(function* () {
+    const service = yield* ServerSettingsModule.ServerSettingsService;
+    const hostCommands = {
+      release: { label: "Release", args: ["run", "{cwd}", "{threadId}"] as [string, ...string[]] },
+    };
+
+    yield* service.updateSettings({
+      runtimes: decodeRuntimes({ dev: { ...dev, hostCommands } }),
+    });
+
+    assert.deepEqual(
+      Object.values((yield* service.getSettings).runtimes ?? {})[0]?.hostCommands,
+      hostCommands,
+    );
+  }).pipe(Effect.provide(layerServerSettings())),
+);
+
 it.effect("keeps a valid runtime next to an invalid one without resetting the file", () =>
   Effect.gen(function* () {
     const config = yield* ServerConfig.ServerConfig;

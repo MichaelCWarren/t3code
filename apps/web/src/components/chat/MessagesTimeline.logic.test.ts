@@ -248,6 +248,44 @@ describe("deriveMessagesTimelineRows", () => {
     },
   );
 
+  it("shows no timeline entry for a host command item", () => {
+    const fixture = makeStreamingTimelineFixture();
+    const source: OrchestrationV2ProjectedTurnItem = {
+      ...fixture.visibleTurnItems[0]!,
+      sourceItemId: TurnItemId.make("host-command"),
+      item: {
+        id: TurnItemId.make("host-command"),
+        threadId: fixture.threadId,
+        runId: fixture.runId,
+        nodeId: null,
+        providerThreadId: null,
+        providerTurnId: null,
+        nativeItemRef: null,
+        parentItemId: null,
+        ordinal: 1,
+        status: "completed",
+        title: null,
+        startedAt: DateTime.makeUnsafe(fixture.time(1)),
+        completedAt: DateTime.makeUnsafe(fixture.time(1)),
+        updatedAt: DateTime.makeUnsafe(fixture.time(1)),
+        type: "host_command",
+        commandName: "release-mac",
+        label: "Release (Mac)",
+        args: ["scripts/fork/release.sh", "mac"],
+        cwd: "/repo",
+        hostCommandStatus: "completed",
+        exitCode: 0,
+        outputTail: "ok",
+      },
+    };
+    expect(
+      deriveTimelineEntriesFromVisibleTurnItems({
+        visibleTurnItems: [source],
+        optimisticMessages: [],
+      }),
+    ).toEqual([]);
+  });
+
   it.each([false])(
     "gives live compaction the activity slot and restores Thinking (runless: %s)",
     (runless) => {

@@ -6,6 +6,8 @@ import { AuthProvidersManageScope, AuthSettingsWriteScope } from "./auth.ts";
 import { PROJECT_RUNTIME_PRESETS } from "./projectRuntimePresets.ts";
 import {
   invalidProjectRuntimeIds,
+  PROJECT_RUNTIME_HOST_COMMAND_DEFAULT_TIMEOUT_SECONDS,
+  PROJECT_RUNTIME_HOST_COMMAND_MAX_TIMEOUT_SECONDS,
   PROJECT_RUNTIME_MIN_REFRESH_SECONDS,
   ProjectRuntimeConfig,
   type ProjectRuntimeId,
@@ -56,6 +58,37 @@ describe("ServerSettings runtimes", () => {
   it("lists the runtime ids a decode would drop", () => {
     expect(invalidProjectRuntimeIds(withRuntimes)).toEqual(["broken", "auto"]);
     expect(invalidProjectRuntimeIds({ enableAgentBrowserAccess: true })).toEqual([]);
+  });
+
+  it("keeps host commands unchanged through the decode", () => {
+    const hostCommands = {
+      "release-mac": { label: "Release", args: ["./release.sh", "{cwd}"], timeoutSeconds: 2700 },
+    };
+    const decoded = decodeServerSettings({
+      runtimes: { dev: { ...devPreset.runtime, hostCommands } },
+    });
+
+    expect(decoded.runtimes?.[runtimeId("dev")]?.hostCommands).toEqual(hostCommands);
+    expect(PROJECT_RUNTIME_HOST_COMMAND_DEFAULT_TIMEOUT_SECONDS).toBe(600);
+    expect(PROJECT_RUNTIME_HOST_COMMAND_MAX_TIMEOUT_SECONDS).toBe(3600);
+  });
+
+  it.each([
+    ["a timeout over the maximum", { ok: { label: "L", args: ["x"], timeoutSeconds: 3601 } }],
+    ["a zero timeout", { ok: { label: "L", args: ["x"], timeoutSeconds: 0 } }],
+    ["empty args", { ok: { label: "L", args: [] } }],
+    ["an empty label", { ok: { label: "", args: ["x"] } }],
+    ["a key that is not a slug", { "1bad": { label: "L", args: ["x"] } }],
+  ])("drops only the runtime whose host command has %s", (_name, hostCommands) => {
+    const settings = {
+      runtimes: {
+        bad: { ...devPreset.runtime, hostCommands },
+        good: devPreset.runtime,
+      },
+    };
+
+    expect(invalidProjectRuntimeIds(settings)).toEqual(["bad"]);
+    expect(Object.keys(decodeServerSettings(settings).runtimes ?? {})).toEqual(["good"]);
   });
 });
 

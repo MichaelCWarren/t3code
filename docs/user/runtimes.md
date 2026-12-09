@@ -1,6 +1,6 @@
 # Runtimes
 
-A runtime is a container or dev environment that a project runs inside. When a project's **Run in** setting names a runtime, Claude and Codex sessions, terminals, project scripts, and git run inside it instead of on your machine. Other providers show "not supported in a runtime".
+A runtime is a container or dev environment that a project runs inside. When a project's **Run in** setting names a runtime, Claude and Codex sessions, terminals, project scripts, and git run inside it instead of on your machine. Other providers show "not supported in a runtime". From a thread in a runtime you can still open a terminal on your machine with **New host terminal** in the terminal drawer, and it is marked Host.
 
 ## Get started
 
@@ -39,7 +39,7 @@ T3 Code also forwards its own `CLAUDE_`, `T3CODE_` and `MCP_` variables, such as
 
 ## Runtime tab
 
-A project that runs in a runtime shows a box icon in the sidebar, under the composer, and as a **Runtime** row in thread details. The color is the state: green is running, grey is stopped, amber is starting, and red is an error. Open the row to change **Run in**, and to **Start**, **Retry** or **Stop** the runtime. The row also shows who stopped a stopped runtime, and has **Open Runtime tab**. **Stop** asks first, and agents, terminals and turns running in the runtime end, including ones started on other devices.
+A project that runs in a runtime shows a box icon in the sidebar, under the composer, and as a **Runtime** row in thread details. The color is the state: green is running, grey is stopped, amber is starting, and red is an error. Open the row to **Start**, **Retry** or **Stop** the runtime. To change where the project runs, set **Run in** in the project's settings; it applies to every thread in the project. The row also shows who stopped a stopped runtime, and has **Open Runtime tab**. **Stop** asks first, and agents, terminals and turns running in the runtime end, including ones started on other devices.
 
 The row lists the runtime's listening servers (see below). A globe with a count shows on the row while there are any, and the links are in the row's menu. On the machine T3 Code runs on, a link opens the runtime's own address, such as a `.test` name. From anywhere else it opens T3 Code's preview, because those names only resolve on that machine.
 
@@ -52,6 +52,16 @@ A runtime's **Ports** command (under **Settings → Runtimes**) lists the host p
 Ports that answer as a web page show under **Servers** in the project's threads, labelled **Runtime**, linking to that address when there is one, and as previews. They can't be stopped from T3 Code. While one answers, the project's agent sessions stay loaded.
 
 The command runs only while servers or previews are on screen or a session is idle-checked, and only while the runtime is running.
+
+## Host commands
+
+Some steps have to run on your own machine even while a project runs in a container, such as a release build that needs your Mac's tools. A host command lets an agent ask T3 Code to run one of those steps.
+
+Add one in **Settings → Runtimes**, under **Host commands**. Give it a name, a label, the arguments (one per line), and an optional timeout. The agent asks for a command by name. It can't send its own command.
+
+A host command runs on the machine T3 Code runs on, in the thread's worktree, or in the project folder when the thread has none. Arguments can use `{projectRoot}`, `{cwd}`, `{name}`, `{threadId}`, and `{runtimeId}`. The timeout defaults to 10 minutes and can be at most 60 minutes.
+
+A host command only runs for threads whose project runs in that runtime. If T3 Code picked the runtime up from the project's files, it also waits until you approve the runtime by starting it or sending a message in the project, or set it as the project's **Run in**.
 
 ## If a runtime is removed
 

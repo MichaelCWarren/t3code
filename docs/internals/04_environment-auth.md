@@ -82,6 +82,13 @@ model.
   start when the approval is missing or stale, or after an explicit Stop, and Stops persist across
   restarts. `t3_runtime_control start` needs an existing approval and never undoes a person's
   Stop. The same lint rule keeps the write side out of MCP tools.
+- **A host command runs only if a person saved it in a runtime's `hostCommands` in server
+  settings.** `t3_host_command` takes only a name; repository files (`t3.json` included) cannot
+  define host commands, and no MCP tool writes them. Saving one trusts every agent of a project
+  that runs in that runtime, in any access mode, to run it on the host as the server's OS user,
+  with no per-run approval. A per-run approval would guard nothing, because the command usually
+  points at repository scripts the agent can edit.
+  [`HostCommands`](../../apps/server/src/projectRuntimes/HostCommands.ts) runs it.
 - **A repository's push hooks run for an agent below Full access only as a person approved
   them.** `pull_request_create` pushes as the server's OS user, and Git would run the checkout's
   `pre-push` and `reference-transaction` hooks, which the agent may have written. By the rule

@@ -836,6 +836,26 @@
       }
     ]
   ],
+  "27497315b7634b2b": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Ran ", ["count"], " host command"],
+        "other": ["Ran ", ["count"], " host commands"]
+      }
+    ]
+  ],
+  "89998382e3e2e264": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Tried to run ", ["count"], " host command"],
+        "other": ["Tried to run ", ["count"], " host commands"]
+      }
+    ]
+  ],
   "f228a8b0988c3d29": [
     [
       "count",
@@ -8287,6 +8307,7 @@
   "7ddf4a6c388df5f9": "Single",
   "8439849a7c713585": "Stacked",
   "bceed73aed25e9b6": "Side by side",
+  "563287aada5a162d": "Runs on the host",
   "d3b0cba53b777347": ["Close ", ["terminal"], " (", ["shortcut"], ")"],
   "b628586cd575faab": ["Close ", ["terminal"]],
   "e7a3239dc21174b3": ["Split Terminal Horizontally (max ", ["max"], " per group)"],
@@ -8299,6 +8320,8 @@
   "455a49ba1fb24aef": "New Terminal",
   "cbbd08753f9cc234": ["Close Terminal (", ["shortcut"], ")"],
   "c058cbab7f260701": "Close Terminal",
+  "222c78e304cab238": "New Host Terminal",
+  "76894400bdb6b846": "Host",
   "9b1326a11cfe3308": "No terminal sessions for this thread yet.",
   "f49a87f1d9610d58": "Runs when a worktree thread starts, and when its folder is restored",
   "98afc858aabb8604": "Runs when a thread's worktree is removed",
@@ -15417,7 +15440,6 @@
   ],
   "8e7a65e6c7b04411": [["panel"], ": panel command failed"],
   "b6c1f67f31a8c111": [["running"], " running, ", ["queued"], " queued"],
-  "a7b5526677a20ae6": "Run in",
   "f4b3551756f27483": [
     [
       "count",
@@ -15428,12 +15450,10 @@
       }
     ]
   ],
-  "2bb3968e88f45660": ["Runtime: ", ["name"], ", ", ["state"], ". Open Run in"],
-  "adbec3d0fb4d5626": "Set by this project's t3.json.",
+  "7bf07c3937225bbe": ["Runtime: ", ["name"], ", ", ["state"]],
   "5a209a7b25fa4ad0": "Stopped by a person. T3 Code won't start it on its own until someone starts it or sends a message in this project.",
   "66ec6f07c11c23b7": "Stopped by an agent. T3 Code won't start it on its own until someone starts it or sends a message in this project.",
   "bd2529dcc47b49a5": "Servers",
-  "aa770d5b7add2838": "Run in",
   "d8f870dc7abb9d6f": "Start runtime",
   "0be6b2546df12f66": "Stop",
   "57ebf73ab6c55a26": "Open Runtime tab",
@@ -17995,6 +18015,18 @@
   "cd31ebcb15054d4a": "Label",
   "1d65001d215ed9f3": "Confirm text",
   "37466918d10ed4f4": "Defaults to a prompt built from the label.",
+  "5a6fb74a1eff757b": "Host commands",
+  "9e85d96eacf3057c": [
+    "Commands an agent in a thread can ask to run on this machine while the project runs in this runtime. Write one argument per line. Placeholders: ",
+    ["list"]
+  ],
+  "9e4570b233d12a2e": "New host command",
+  "34ee6b2a5107083d": "Command name",
+  "ab7ac019f8836f6c": "The name the agent asks for.",
+  "aab0ec7a2347b51b": "Command label",
+  "9e6696188fd5f2df": "Command arguments",
+  "092a3123814b2332": "Command timeout (seconds)",
+  "1109a7c4075d6e3d": ["Defaults to ", ["seconds"], ". At most ", ["max"], "."],
   "cc61c0e08d01bcfe": "All",
   "755bcaa3c0656622": "Hooks only",
   "bea73bb805313fa5": "Start the runtime",
@@ -18007,6 +18039,8 @@
   "69aa6268577880e8": "Remove action",
   "7ecaede3bde34ead": "Destructive",
   "8f29d7a4db5790c9": "Add panel",
+  "b5645b6688334d45": "Remove host command",
+  "a9cbda532865b136": "Add host command",
   "c27dd5e72d7027db": "Save changes before testing",
   "1a3576b568f62606": "Add a project to test this runtime",
   "d7eb109eb78033f6": "You cannot test runtimes on this environment",
@@ -18046,6 +18080,7 @@
   "541f264fe7b77347": "Enter a title.",
   "0aa5442b968255df": "Action ids must be unique within a panel.",
   "eebb2222a74104dc": "Enter a label.",
+  "75f012cbc574497c": "Host command names must be unique.",
   "75907ecfec6c416a": "A runtime with this name exists.",
   "0fdfbacdcfc3ec53": "Enter a different name.",
   "5b8e7604828ddd24": ["Auto · ", ["name"]],
@@ -18857,6 +18892,7 @@
   "080160002915c666": "Require approval for new devices",
   "73dd0f86f5363431": "The device has to be approved here before it can connect again.",
   "d409f55f179916cf": "Where this project's agents, terminals, scripts and git run.",
+  "a7b5526677a20ae6": "Run in",
   "c416a2de6aa2716d": "Open Runtimes",
   "7df42b68a7c35187": ["Reconnecting: ", ["error"]],
   "03c0131f9b8891fe": ["Connection failed: ", ["error"]],
@@ -21470,7 +21506,7 @@
   "4bfcc5874edbfbc4": "Load balancing",
   "71d313d6073a3f20": "automatic machine environment resources cpu memory capacity preference weight shared projects",
   "27c0cd860622936f": "Pull request sharing",
-  "9571705d3c715363": "runtime container devcontainer docker compose exec run in path map mounts panels git hooks",
+  "36d85d11f5bec0b9": "runtime container devcontainer docker compose exec run in path map mounts panels git hooks host commands",
   "82282535384a68b7": "preset new devcontainer docker compose container",
   "f820aa6f07a35735": "Secret providers",
   "59dec694d3e79544": "1password vault credentials api key",

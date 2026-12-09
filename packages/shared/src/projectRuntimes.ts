@@ -96,6 +96,34 @@ export function projectRuntimeExecPlaceholderProblem(
     : undefined;
 }
 
+export const PROJECT_RUNTIME_HOST_COMMAND_PLACEHOLDERS = [
+  "projectRoot",
+  "cwd",
+  "name",
+  "threadId",
+  "runtimeId",
+] as const satisfies ReadonlyArray<ProjectRuntimePlaceholder>;
+
+const hostCommandAllowedList = () => {
+  const names = PROJECT_RUNTIME_HOST_COMMAND_PLACEHOLDERS.map((name) => `{${name}}`);
+  return `${names.slice(0, -1).join(", ")}, and ${names[names.length - 1]}`;
+};
+
+export function projectRuntimeHostCommandPlaceholderProblem(
+  runtime: Pick<ProjectRuntimeConfig, "displayName" | "hostCommands">,
+): string | undefined {
+  const empty = Object.fromEntries(
+    PROJECT_RUNTIME_HOST_COMMAND_PLACEHOLDERS.map((name) => [name, ""]),
+  );
+  for (const [name, command] of Object.entries(runtime.hostCommands ?? {})) {
+    const expanded = expandProjectRuntimeArgs(command.args, empty);
+    if (expanded._tag === "Missing") {
+      return `${runtime.displayName}: host command "${name}" can't use ${expanded.placeholders.map((placeholder) => `{${placeholder}}`).join(", ")}. Host commands can use only ${hostCommandAllowedList()}.`;
+    }
+  }
+  return undefined;
+}
+
 /** `cwd` is a host path; it is mapped into the runtime only when `pathMap` is given. */
 export function projectRuntimePlaceholderValues(
   projectRoot: string,

@@ -601,6 +601,29 @@ export function summarizeT3ToolCalls(
           );
       break;
     }
+    case "host-command": {
+      const count = selected.length;
+      label = done
+        ? resolve(
+            msg`${plural(
+              { count },
+              {
+                one: part`Ran ${{ count }} host command`,
+                other: part`Ran ${{ count }} host commands`,
+              },
+            )}`,
+          )
+        : resolve(
+            msg`${plural(
+              { count },
+              {
+                one: part`Tried to run ${{ count }} host command`,
+                other: part`Tried to run ${{ count }} host commands`,
+              },
+            )}`,
+          );
+      break;
+    }
     case "worktree-handoff": {
       const count = countEntities(entityIds("worktreePath"));
       label = done
