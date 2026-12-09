@@ -838,9 +838,20 @@ it.layer(Layer.merge(NodeServices.layer, NodeCrypto.layerDigest))(
           { label: "equal", sourceUpTo: LATEST, macUpTo: LATEST },
           { label: "newer", sourceUpTo: LATEST, macUpTo: LATEST - 2 },
           { label: "mac-unknown", sourceUpTo: LATEST, macUpTo: LATEST, macExtraRow: true },
+          { label: "fork-ledger-row", sourceUpTo: LATEST, macUpTo: LATEST, volumeForkRow: true },
         ] as const;
         for (const testCase of cases) {
-          const volume = yield* createVolume({ upTo: testCase.sourceUpTo, projects, threads });
+          const volume = yield* createVolume({
+            upTo: testCase.sourceUpTo,
+            projects,
+            threads,
+            extra:
+              "volumeForkRow" in testCase
+                ? (sql) =>
+                    sql`INSERT INTO effect_sql_migrations (migration_id, name)
+                      VALUES (134, 'RuntimeStartApprovals')`.pipe(Effect.asVoid)
+                : undefined,
+          });
           const mac = yield* createMac({
             upTo: testCase.macUpTo,
             projects: [],
@@ -875,6 +886,7 @@ it.layer(Layer.merge(NodeServices.layer, NodeCrypto.layerDigest))(
               assert.include(formatContainerImportPlan(plan), "migrated forward");
               break;
             }
+            case "fork-ledger-row":
             case "equal": {
               assert.equal(outcome._tag, "Success", testCase.label);
               if (outcome._tag !== "Success") break;

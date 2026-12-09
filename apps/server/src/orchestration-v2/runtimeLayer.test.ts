@@ -11535,11 +11535,11 @@ it.layer(layerScratchPromotionTest)("turning a No project thread into a project"
     return { base, folder, addProject, homeProjectId, threadId };
   });
 
-  it.effect("a directory move joins the project that owns the directory", () =>
+  it.effect("a directory move into another project's folder keeps the thread's project", () =>
     Effect.gen(function* () {
       const workspace = yield* ThreadWorkspaceService.ThreadWorkspaceService;
-      const { folder, addProject, threadId } = yield* directoryMoveSetup("owned");
-      const ownerId = yield* addProject("owner", yield* folder("owner"));
+      const { folder, addProject, homeProjectId, threadId } = yield* directoryMoveSetup("owned");
+      yield* addProject("owner", yield* folder("owner"));
       yield* folder("owner", ".git");
       const directory = yield* folder("owner", "packages", "app");
 
@@ -11548,9 +11548,9 @@ it.layer(layerScratchPromotionTest)("turning a No project thread into a project"
         target: { type: "directory", path: directory },
       });
 
-      assert.deepEqual(moved, { projectId: ownerId, cwd: directory, adoptedProjectId: ownerId });
+      assert.deepEqual(moved, { projectId: homeProjectId, cwd: directory });
       const shell = yield* shellOf(threadId);
-      assert.equal(shell?.projectId, ownerId);
+      assert.equal(shell?.projectId, homeProjectId);
       assert.equal(shell?.worktreePath, directory);
       assert.deepEqual(terminalRestarts, [{ threadId, cwd: directory, worktreePath: directory }]);
     }).pipe(Effect.scoped),
@@ -11570,60 +11570,6 @@ it.layer(layerScratchPromotionTest)("turning a No project thread into a project"
 
       assert.deepEqual(moved, { projectId: homeProjectId, cwd: directory });
       assert.equal((yield* shellOf(threadId))?.projectId, homeProjectId);
-    }).pipe(Effect.scoped),
-  );
-
-  it.effect(
-    "a directory move into an archived project's folder reports it and keeps the project",
-    () =>
-      Effect.gen(function* () {
-        const workspace = yield* ThreadWorkspaceService.ThreadWorkspaceService;
-        const projects = yield* ProjectService.ProjectService;
-        const { folder, addProject, homeProjectId, threadId } =
-          yield* directoryMoveSetup("archived-owner");
-        const ownerId = yield* addProject("owner", yield* folder("owner"));
-        yield* folder("owner", ".git");
-        const directory = yield* folder("owner", "src");
-        yield* projects.update({
-          commandId: CommandId.make("directory-move-archived-owner-archive"),
-          projectId: ownerId,
-          archived: true,
-        });
-
-        const moved = yield* workspace.moveWorkspace({
-          threadId,
-          target: { type: "directory", path: directory },
-        });
-
-        assert.deepEqual(moved, {
-          projectId: homeProjectId,
-          cwd: directory,
-          archivedOwnerProjectId: ownerId,
-        });
-        assert.equal((yield* shellOf(threadId))?.projectId, homeProjectId);
-      }).pipe(Effect.scoped),
-  );
-
-  it.effect("a directory move into a linked worktree joins its main checkout's project", () =>
-    Effect.gen(function* () {
-      const workspace = yield* ThreadWorkspaceService.ThreadWorkspaceService;
-      const fileSystem = yield* FileSystem.FileSystem;
-      const path = yield* Path.Path;
-      const { folder, addProject, threadId } = yield* directoryMoveSetup("worktree");
-      const main = yield* folder("repo");
-      const repoId = yield* addProject("repo", main);
-      const gitDir = yield* folder("repo", ".git", "worktrees", "feature");
-      yield* fileSystem.writeFileString(path.join(gitDir, "commondir"), "../..\n");
-      const worktree = yield* folder("worktrees", "repo", "feature");
-      yield* fileSystem.writeFileString(path.join(worktree, ".git"), `gitdir: ${gitDir}\n`);
-
-      const moved = yield* workspace.moveWorkspace({
-        threadId,
-        target: { type: "directory", path: worktree },
-      });
-
-      assert.deepEqual(moved, { projectId: repoId, cwd: worktree, adoptedProjectId: repoId });
-      assert.equal((yield* shellOf(threadId))?.projectId, repoId);
     }).pipe(Effect.scoped),
   );
 

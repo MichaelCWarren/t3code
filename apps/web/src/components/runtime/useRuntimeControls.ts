@@ -61,7 +61,9 @@ export function useRuntimeControls(projectRef: ScopedProjectRef | null) {
     stop: async (displayName: string) => {
       if (projectRef === null) return;
       const confirmed = await confirmRuntimeAction(
-        m(msg`Stop ${{ name: displayName }}? Sessions running in it will end.`),
+        m(
+          msg`Stop ${{ name: displayName }}? Agents, terminals and turns running in it end, including ones started from other devices.`,
+        ),
         true,
       );
       if (confirmed) await run("stop", projectRef.projectId);

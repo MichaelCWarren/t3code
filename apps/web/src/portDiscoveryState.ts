@@ -3,6 +3,7 @@ import {
   PREVIEW_URL_MAX_LENGTH,
   type DiscoveredLocalServer,
   type EnvironmentId,
+  type ProjectId,
   type ThreadId,
 } from "@t3tools/contracts";
 import { isLoopbackHost } from "@t3tools/shared/preview";
@@ -66,15 +67,38 @@ export function useDiscoveredPortsState(
   };
 }
 
+export const isProjectRuntimeServer = (
+  server: Pick<DiscoveredLocalServer, "runtime">,
+  projectId: ProjectId,
+): boolean => server.runtime?.projectId === projectId;
+
+export const threadOwnsServer = (
+  server: DiscoveredLocalServer,
+  threadId: ThreadId,
+  projectId: ProjectId | null,
+): boolean =>
+  server.terminal?.threadId === threadId ||
+  server.agent?.threadId === threadId ||
+  (projectId !== null && isProjectRuntimeServer(server, projectId));
+
 export function useThreadDiscoveredPorts(input: {
   readonly environmentId: EnvironmentId | null;
   readonly threadId: ThreadId | null;
+  readonly projectId: ProjectId | null;
 }): ReadonlyArray<DiscoveredLocalServer> {
   const ports = useDiscoveredPorts(input.environmentId);
-  return input.threadId
-    ? ports.filter(
-        (port) =>
-          port.terminal?.threadId === input.threadId || port.agent?.threadId === input.threadId,
-      )
+  const { threadId, projectId } = input;
+  return threadId
+    ? ports.filter((port) => threadOwnsServer(port, threadId, projectId))
     : EMPTY_PORTS;
+}
+
+/** Holds no subscription while `active` is false. */
+export function useProjectRuntimeServers(input: {
+  readonly environmentId: EnvironmentId;
+  readonly projectId: ProjectId;
+  readonly active: boolean;
+}): ReadonlyArray<DiscoveredLocalServer> {
+  const ports = useDiscoveredPorts(input.active ? input.environmentId : null);
+  return ports.filter((port) => isProjectRuntimeServer(port, input.projectId));
 }

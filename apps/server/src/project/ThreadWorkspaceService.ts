@@ -26,7 +26,6 @@ import * as ThreadManagementService from "../orchestration-v2/ThreadManagementSe
 import * as ScheduledTaskService from "../scheduledTasks/ScheduledTaskService.ts";
 import * as TerminalManager from "../terminal/Manager.ts";
 import * as ManagedProjectFolders from "./ManagedProjectFolders.ts";
-import { makeFindOwningProject } from "./owningProject.ts";
 import * as ProjectService from "./ProjectService.ts";
 
 export class ThreadWorkspaceError extends Schema.TaggedError<ThreadWorkspaceError>()(
@@ -65,10 +64,6 @@ export class ThreadWorkspaceService extends Context.Service<
       {
         readonly projectId: ProjectId;
         readonly cwd: string;
-        /** Set when a directory move joined the project that owns the directory. */
-        readonly adoptedProjectId?: ProjectId;
-        /** Set when the directory belongs to an archived project, so the thread stayed put. */
-        readonly archivedOwnerProjectId?: ProjectId;
       },
       ThreadWorkspaceError
     >;
@@ -88,7 +83,6 @@ const make = Effect.gen(function* () {
   const threads = yield* ThreadManagementService.ThreadManagementService;
   const scheduledTasks = yield* ScheduledTaskService.ScheduledTaskService;
   const terminals = yield* TerminalManager.TerminalManager;
-  const findOwningProject = yield* makeFindOwningProject;
   const random = yield* SecureRandom.SecureRandom;
   const path = yield* Path.Path;
   const fileSystem = yield* FileSystem.FileSystem;
@@ -260,26 +254,12 @@ const make = Effect.gen(function* () {
                 ),
               )
           : null;
-      const findProject = (id: ProjectId) =>
-        projects
-          .getById(id)
-          .pipe(
-            Effect.map(Option.getOrUndefined),
-            Effect.mapError(fail("Could not read the project.")),
-          );
       const activeProject = (id: ProjectId) =>
-        findProject(id).pipe(
+        projects.getById(id).pipe(
+          Effect.map(Option.getOrUndefined),
           Effect.map((found) => (found?.archivedAt == null ? found : undefined)),
+          Effect.mapError(fail("Could not read the project.")),
         );
-      const owner = directory === null ? undefined : yield* findOwningProject(directory);
-      const owningProject =
-        owner === undefined || owner.projectId === thread.projectId
-          ? undefined
-          : yield* findProject(owner.projectId);
-      // An archived owner would make the move fail, so the thread stays in its project instead.
-      const adopted = owningProject?.archivedAt == null ? owningProject : undefined;
-      const archivedOwnerProjectId =
-        owningProject?.archivedAt == null ? undefined : owningProject.id;
       const projectId =
         target.type === "scratch"
           ? (yield* managedFolders.ensureScratchProject.pipe(
@@ -287,8 +267,8 @@ const make = Effect.gen(function* () {
             )).projectId
           : target.type === "project"
             ? target.projectId
-            : (adopted?.id ?? thread.projectId);
-      const project = adopted ?? (yield* activeProject(projectId));
+            : thread.projectId;
+      const project = yield* activeProject(projectId);
       if (project === undefined) {
         return yield* new ThreadWorkspaceError({
           reason: "The destination project is unavailable.",
@@ -428,12 +408,7 @@ const make = Effect.gen(function* () {
       );
       const cwd = worktreePath ?? project.workspaceRoot;
       yield* terminals.restartForWorkspaceMove({ threadId, cwd, worktreePath });
-      return {
-        projectId,
-        cwd,
-        ...(adopted === undefined ? {} : { adoptedProjectId: adopted.id }),
-        ...(archivedOwnerProjectId === undefined ? {} : { archivedOwnerProjectId }),
-      };
+      return { projectId, cwd };
     },
     (effect, input) => moves.withLock(input.threadId, effect),
   );

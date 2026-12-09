@@ -11,6 +11,8 @@ import {
   type OrchestrationV2Command,
   type ProjectRuntimeConfig,
   type ProjectRuntimeId,
+  type RuntimeError,
+  type RuntimeProjectState,
   type ServerSettings,
   type ServerSettingsError,
 } from "@t3tools/contracts";
@@ -21,10 +23,14 @@ import * as Fiber from "effect/Fiber";
 import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
 import * as Path from "effect/Path";
+import type * as PlatformError from "effect/PlatformError";
 import * as Queue from "effect/Queue";
+import * as Schedule from "effect/Schedule";
+import * as Scope from "effect/Scope";
 import * as Stream from "effect/Stream";
 import * as TestClock from "effect/testing/TestClock";
 import * as ServerConfig from "../config.ts";
+import { ServerEnvironment } from "../environment/ServerEnvironment.ts";
 import * as SqlitePersistence from "../persistence/Sqlite.ts";
 import { ProjectStoreV2 } from "../orchestration-v2/ProjectStore.ts";
 import { ProjectionStoreV2 } from "../orchestration-v2/ProjectionStore.ts";
@@ -59,11 +65,18 @@ const { CLAUDE_CONFIG_DIR: _claudeConfigDir, ...hostEnvironment } = process.env;
 const scenario = <A, E>(
   options: {
     readonly running?: boolean;
-    readonly commands?: (dir: string) => { status?: string; start?: string; stop?: string };
+    readonly commands?: (dir: string) => {
+      status?: string;
+      start?: string;
+      stop?: string;
+      ports?: string;
+    };
     readonly exec?: Partial<ProjectRuntimeConfig["exec"]>;
     readonly resolution?: (runtime: ProjectRuntimeConfig) => ProjectRuntimeResolution;
     /** The runtime user's home, under the scenario folder. */
     readonly runtimeHome?: string;
+    /** Reuses this folder, so a second scenario carries the same commands as the first. */
+    readonly dir?: string;
     /** Set to start from no approvals, kept in memory or in this database file. */
     readonly approvals?: { readonly dbPath?: string };
     readonly settings?: (
@@ -75,11 +88,15 @@ const scenario = <A, E>(
     readonly service: RuntimeService["Service"];
     readonly count: (file: string) => Effect.Effect<number>;
     readonly replaceRuntime: Effect.Effect<void>;
+    readonly setResolution: (resolution: ProjectRuntimeResolution) => void;
+    readonly calls: { readonly resolves: number; readonly threadShells: number };
   }) => Effect.Effect<
     A,
     E,
     | RuntimeService
+    | RuntimeStartApprovals.RuntimeStartApprovals
     | RuntimeStartApprovalWrites.RuntimeStartApprovalWrites
+    | Scope.Scope
     | ServerSettingsService
     | ServerConfig.ServerConfig
     | FileSystem.FileSystem
@@ -90,10 +107,10 @@ const scenario = <A, E>(
     const fs = yield* FileSystem.FileSystem;
     const path = yield* Path.Path;
     const dir = yield* fs.realPath(
-      yield* fs.makeTempDirectoryScoped({ prefix: "t3-runtime-service-" }),
+      options.dir ?? (yield* fs.makeTempDirectoryScoped({ prefix: "t3-runtime-service-" })),
     );
     const projectRoot = path.join(dir, "app");
-    yield* fs.makeDirectory(projectRoot);
+    yield* fs.makeDirectory(projectRoot, { recursive: true });
     if (options.running) yield* fs.writeFileString(path.join(dir, "up"), "");
     const commands = options.commands?.(dir) ?? {};
     const runtime: ProjectRuntimeConfig = {
@@ -101,6 +118,7 @@ const scenario = <A, E>(
       status: { args: sh(commands.status ?? defaultStatus(dir)), runningPattern: "running" },
       start: { args: sh(commands.start ?? defaultStart(dir)) },
       stop: { args: sh(commands.stop ?? defaultStop(dir)) },
+      ...(commands.ports === undefined ? {} : { ports: { args: sh(commands.ports) } }),
       exec: {
         args: countingExecArgs(
           dir,
@@ -118,6 +136,10 @@ const scenario = <A, E>(
         runtime,
       },
     };
+    const calls = { resolves: 0, threadShells: 0 };
+    const setResolution = (resolution: ProjectRuntimeResolution) => {
+      current.resolution = resolution;
+    };
     const replaceRuntime = Effect.sync(() => {
       if (current.resolution.kind === "runtime") {
         current.resolution = { ...current.resolution, runtime: { ...current.resolution.runtime } };
@@ -134,7 +156,11 @@ const scenario = <A, E>(
         ? Layer.succeed(
             RuntimeStartApprovals.RuntimeStartApprovals,
             RuntimeStartApprovals.RuntimeStartApprovals.of({
-              isApproved: () => Effect.succeed(true),
+              approval: () => Effect.succeed("approved"),
+              stoppedBy: () => Effect.undefined,
+              recordStop: () => Effect.void,
+              clearAgentStop: () => Effect.void,
+              fingerprint: () => Effect.succeed("fingerprint"),
             }),
           )
         : RuntimeStartApprovals.layer.pipe(
@@ -150,7 +176,11 @@ const scenario = <A, E>(
         : RuntimeStartApprovalWrites.layer.pipe(
             Layer.provide(
               Layer.mock(ProjectionStoreV2)({
-                getThreadShell: () => Effect.succeed({ projectId } as never),
+                getThreadShell: () =>
+                  Effect.sync(() => {
+                    calls.threadShells += 1;
+                    return { projectId } as never;
+                  }),
               }),
             ),
           );
@@ -162,7 +192,16 @@ const scenario = <A, E>(
           Layer.succeed(
             ProjectRuntimeResolver,
             ProjectRuntimeResolver.of({
-              resolve: () => Effect.sync(() => current.resolution),
+              resolve: () =>
+                Effect.sync(() => {
+                  calls.resolves += 1;
+                  return current.resolution;
+                }),
+              resolveAll: (inputs) =>
+                Effect.sync(() => {
+                  calls.resolves += inputs.length;
+                  return inputs.map(() => current.resolution);
+                }),
               detect: () => Effect.succeed(null),
             }),
           ),
@@ -174,6 +213,9 @@ const scenario = <A, E>(
             ServerSettingsService.layerTest({ runtimes: { [runtimeId]: runtime } }),
           ServerConfig.layerTest(dir, { prefix: "t3-runtime-service-config-" }),
           processRunnerLayer,
+          Layer.mock(ServerEnvironment)({
+            getDescriptor: Effect.succeed({ label: "Build box" } as never),
+          }),
           Layer.succeed(HostProcess.HomeDirectory, path.join(dir, "host-home")),
           Layer.succeed(HostProcess.Environment, hostEnvironment),
         ),
@@ -183,7 +225,7 @@ const scenario = <A, E>(
       const service = yield* RuntimeService;
       const serverConfig = yield* ServerConfig.ServerConfig;
       yield* fs.makeDirectory(serverConfig.attachmentsDir, { recursive: true });
-      return yield* body({ dir, service, count, replaceRuntime });
+      return yield* body({ dir, service, count, replaceRuntime, setResolution, calls });
     }).pipe(Effect.provide(layer));
   }).pipe(Effect.scoped, Effect.provide(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer)));
 
@@ -287,13 +329,106 @@ it.live("a failing status sets error and does not try to start", () =>
 );
 
 it.live("a missing runtime fails without running a command", () =>
-  scenario({ resolution: () => ({ kind: "missing", runtimeId: "gone" }) }, ({ service, count }) =>
-    Effect.gen(function* () {
-      const error = yield* Effect.flip(service.ensureReady({ projectId }));
-      assert.instanceOf(error, RuntimeMissingError);
-      assert.equal(yield* count("statuses"), 0);
-      assert.equal(yield* count("starts"), 0);
-    }),
+  scenario(
+    {
+      resolution: () => ({
+        kind: "missing",
+        runtimeId: "gone",
+        from: "settings",
+        reason: "not-configured",
+      }),
+    },
+    ({ service, count }) =>
+      Effect.gen(function* () {
+        const error = yield* Effect.flip(service.ensureReady({ projectId }));
+        assert.instanceOf(error, RuntimeMissingError);
+        assert.equal(yield* count("statuses"), 0);
+        assert.equal(yield* count("starts"), 0);
+      }),
+  ),
+);
+
+it.live("with no runtimes configured, refresh resolves nothing", () =>
+  scenario(
+    {
+      resolution: () => ({ kind: "host", source: "auto" }),
+      settings: () => ServerSettingsService.layerTest({ runtimes: {} }),
+    },
+    ({ service, calls }) =>
+      Effect.gen(function* () {
+        yield* service.refresh;
+        yield* service.refresh;
+        assert.equal(calls.resolves, 0);
+      }),
+  ),
+);
+
+it.live("an unknown runtime shows as missing once work is attempted and clears when fixed", () =>
+  scenario(
+    {
+      resolution: () => ({
+        kind: "missing",
+        runtimeId: "gone",
+        from: "settings",
+        reason: "not-configured",
+      }),
+      settings: () => ServerSettingsService.layerTest({ runtimes: {} }),
+    },
+    ({ service, setResolution }) =>
+      Effect.gen(function* () {
+        const emissions = yield* Queue.unbounded<ReadonlyArray<RuntimeProjectState>>();
+        yield* service.streamStates.pipe(
+          Stream.runForEach((states) => Queue.offer(emissions, states)),
+          Effect.forkScoped,
+        );
+        const takeUntil = (accept: (states: ReadonlyArray<RuntimeProjectState>) => boolean) =>
+          Effect.gen(function* () {
+            while (true) {
+              const states = yield* Queue.take(emissions);
+              if (accept(states)) return states;
+            }
+          });
+
+        assert.deepEqual(yield* takeUntil(() => true), []);
+        assert.instanceOf(
+          yield* Effect.flip(service.ensureReady({ projectId })),
+          RuntimeMissingError,
+        );
+        const shown = yield* takeUntil((states) => states.length > 0);
+        assert.deepEqual(
+          shown.map(({ projectId: id, runtimeId: runtime, state }) => ({
+            projectId: id,
+            runtimeId: runtime,
+            state,
+          })),
+          [{ projectId, runtimeId: "gone", state: "error" }],
+        );
+
+        setResolution({ kind: "host", source: "auto" });
+        yield* service.refresh;
+        assert.deepEqual(yield* takeUntil((states) => states.length === 0), []);
+      }),
+  ),
+);
+
+it.live("while no runtimes are configured, a person's message approves and reads nothing", () =>
+  scenario(
+    { approvals: {}, settings: () => ServerSettingsService.layerTest({ runtimes: {} }) },
+    ({ calls }) =>
+      Effect.gen(function* () {
+        const writes = yield* RuntimeStartApprovalWrites.RuntimeStartApprovalWrites;
+        yield* writes.withClientCommandApproval(
+          {
+            type: "message.dispatch",
+            threadId: "thread-a",
+            text: "hello",
+            attachments: [],
+          } as unknown as OrchestrationV2Command,
+          Effect.void,
+        );
+        assert.equal(calls.threadShells, 0);
+        assert.equal(calls.resolves, 0);
+      }),
   ),
 );
 
@@ -314,16 +449,147 @@ it.live("reportExecExit fails only for the runtime failure code", () =>
     },
     ({ service }) =>
       Effect.gen(function* () {
-        yield* service.reportExecExit({ projectId, code: 1, stderr: "" });
-        yield* service.reportExecExit({ projectId, code: null, stderr: "" });
+        yield* service.reportExecExit({ projectId, code: 1, stderr: "", markerSeen: false });
+        yield* service.reportExecExit({ projectId, code: null, stderr: "", markerSeen: false });
+        yield* service.reportExecExit({
+          projectId,
+          code: 125,
+          stderr: "git's own exit",
+          markerSeen: true,
+        });
+        assert.notEqual((yield* service.getProjectRuntime(projectId))?.state?.state, "error");
 
         const error = yield* Effect.flip(
-          service.reportExecExit({ projectId, code: 125, stderr: "container is gone" }),
+          service.reportExecExit({
+            projectId,
+            code: 125,
+            stderr: "container is gone",
+            markerSeen: false,
+          }),
         );
         assert.instanceOf(error, RuntimeUnavailableError);
         assert.include(error.message, "container is gone");
         const held = yield* service.getProjectRuntime(projectId);
         assert.equal(held?.state?.state, "error");
+      }),
+  ),
+);
+
+const slowStart = (dir: string, tail: string) => ({
+  start: `echo x >> ${dir}/starts; while [ ! -f ${dir}/go ]; do sleep 0.05; done; ${tail}`,
+});
+
+const untilCount = (count: (file: string) => Effect.Effect<number>, file: string) =>
+  count(file).pipe(
+    Effect.repeat({
+      until: (lines) => lines > 0,
+      schedule: Schedule.spaced("20 millis"),
+    }),
+  );
+
+const startingSignal = Effect.gen(function* () {
+  const started = yield* Deferred.make<void>();
+  return {
+    started,
+    onProgress: (event: { readonly _tag: string }) =>
+      event._tag === "starting"
+        ? Deferred.succeed(started, undefined).pipe(Effect.asVoid)
+        : Effect.void,
+  };
+});
+
+it.live("a caller interrupted while the runtime starts leaves the start running", () =>
+  scenario({ commands: (dir) => slowStart(dir, `touch ${dir}/up`) }, ({ service, dir, count }) =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem;
+      const path = yield* Path.Path;
+      const { started, onProgress } = yield* startingSignal;
+      const caller = yield* service.ensureReady({ projectId, onProgress }).pipe(Effect.forkChild);
+      yield* Deferred.await(started);
+      yield* untilCount(count, "starts");
+      yield* Fiber.interrupt(caller);
+      yield* fs.writeFileString(path.join(dir, "go"), "");
+
+      const ready = yield* service.ensureReady({ projectId });
+      assert.equal(ready?.runtimeId, runtimeId);
+      assert.equal(yield* count("starts"), 1);
+      assert.equal((yield* service.getProjectRuntime(projectId))?.state?.state, "running");
+    }),
+  ),
+);
+
+it.live("stop during a start cancels it and does not wait for it", () =>
+  scenario(
+    { commands: (dir) => ({ start: `echo x >> ${dir}/starts; exec sleep 600` }) },
+    ({ service, count }) =>
+      Effect.gen(function* () {
+        const { started, onProgress } = yield* startingSignal;
+        const caller = yield* service.ensureReady({ projectId, onProgress }).pipe(Effect.forkChild);
+        yield* Deferred.await(started);
+        yield* untilCount(count, "starts");
+
+        const stopped = yield* service.stop(projectId, "person");
+        assert.equal(stopped.state, "stopped");
+
+        const error = yield* Effect.flip(Fiber.join(caller));
+        assert.instanceOf(error, RuntimeCommandError);
+        if (error._tag === "RuntimeCommandError") assert.equal(error.step, "start");
+        assert.include(error.message, "cancelled");
+        assert.equal((yield* service.getProjectRuntime(projectId))?.state?.state, "stopped");
+      }),
+  ),
+);
+
+it.live("check during a start reports starting and runs no status", () =>
+  scenario({ commands: (dir) => slowStart(dir, `touch ${dir}/up`) }, ({ service, dir, count }) =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem;
+      const path = yield* Path.Path;
+      const { started, onProgress } = yield* startingSignal;
+      const caller = yield* service.ensureReady({ projectId, onProgress }).pipe(Effect.forkChild);
+      yield* Deferred.await(started);
+      yield* untilCount(count, "starts");
+
+      const before = yield* count("statuses");
+      const checked = yield* service.check(projectId);
+      assert.equal(checked.state, "starting");
+      assert.equal(yield* count("statuses"), before);
+
+      yield* fs.writeFileString(path.join(dir, "go"), "");
+      yield* Fiber.join(caller);
+    }),
+  ),
+);
+
+it.live("concurrent callers share one failing start", () =>
+  scenario(
+    { commands: (dir) => ({ start: `echo x >> ${dir}/starts; sleep 0.3; exit 1` }) },
+    ({ service, count }) =>
+      Effect.gen(function* () {
+        const [first, second] = yield* Effect.all(
+          [
+            Effect.flip(service.ensureReady({ projectId })),
+            Effect.flip(service.ensureReady({ projectId })),
+          ],
+          { concurrency: "unbounded" },
+        );
+        assert.instanceOf(first, RuntimeCommandError);
+        assert.instanceOf(second, RuntimeCommandError);
+        assert.equal(first.message, second.message);
+        assert.equal(yield* count("starts"), 1);
+        assert.equal((yield* service.getProjectRuntime(projectId))?.state?.state, "error");
+      }),
+  ),
+);
+
+it.live("isRunning ignores matches past 16 KiB", () =>
+  scenario(
+    {
+      commands: () => ({ status: "head -c 20000 /dev/zero | tr '\\000' x; echo running" }),
+    },
+    ({ service }) =>
+      Effect.gen(function* () {
+        assert.equal((yield* service.check(projectId)).state, "stopped");
       }),
   ),
 );
@@ -369,16 +635,41 @@ it.live("ensureReady never starts a stopped runtime no person has started for th
   ),
 );
 
-it.live("once a person starts a runtime, ensureReady starts it again on its own", () =>
-  scenario({ approvals: {} }, ({ service, count }) =>
-    Effect.gen(function* () {
-      const writes = yield* RuntimeStartApprovalWrites.RuntimeStartApprovalWrites;
-      yield* writes.start(projectId);
-      yield* service.stop(projectId);
-      assert.equal((yield* service.ensureReady({ projectId }))?.runtimeId, runtimeId);
-      assert.equal(yield* count("starts"), 2);
+const personMessage = {
+  type: "message.dispatch",
+  threadId: "thread-a",
+  text: "hello",
+  attachments: [],
+} as unknown as OrchestrationV2Command;
+
+const removeUp = (dir: string) =>
+  Effect.gen(function* () {
+    const fs = yield* FileSystem.FileSystem;
+    const path = yield* Path.Path;
+    yield* fs.remove(path.join(dir, "up"));
+  });
+
+const reasonOf = <A, E>(effect: Effect.Effect<A, E, never>) =>
+  Effect.flip(effect).pipe(
+    Effect.orDie,
+    Effect.map((error) => {
+      assert.instanceOf(error, RuntimeStartNotApprovedError);
+      return (error as RuntimeStartNotApprovedError).reason;
     }),
-  ),
+  );
+
+it.live(
+  "once a person starts a runtime, ensureReady starts it again after it stops on its own",
+  () =>
+    scenario({ approvals: {} }, ({ dir, service, count }) =>
+      Effect.gen(function* () {
+        const writes = yield* RuntimeStartApprovalWrites.RuntimeStartApprovalWrites;
+        yield* writes.start(projectId);
+        yield* removeUp(dir);
+        assert.equal((yield* service.ensureReady({ projectId }))?.runtimeId, runtimeId);
+        assert.equal(yield* count("starts"), 2);
+      }),
+    ),
 );
 
 it.live("a person's message approves the runtime, and a guest's message does not", () =>
@@ -391,26 +682,255 @@ it.live("a person's message approves the runtime, and a guest's message does not
         text: "hello",
         attachments: [],
       } as unknown as OrchestrationV2Command;
-      yield* writes.approveForClientCommand({ ...message, guestMessageId: "guest-1" } as never);
+      yield* writes.withClientCommandApproval(
+        { ...message, guestMessageId: "guest-1" } as never,
+        Effect.void,
+      );
       assert.instanceOf(
         yield* Effect.flip(service.ensureReady({ projectId })),
         RuntimeStartNotApprovedError,
       );
-      yield* writes.approveForClientCommand(message);
+      yield* writes.withClientCommandApproval(message, Effect.void);
       assert.equal((yield* service.ensureReady({ projectId }))?.runtimeId, runtimeId);
       assert.equal(yield* count("starts"), 1);
     }),
   ),
 );
 
-it.live("a start that does not come from a person, like the MCP tool's, approves nothing", () =>
+it.live("the MCP start refuses a runtime no person approved", () =>
   scenario({ approvals: {} }, ({ service, count }) =>
     Effect.gen(function* () {
-      yield* service.start(projectId);
-      yield* service.stop(projectId);
-      const error = yield* Effect.flip(service.ensureReady({ projectId }));
-      assert.instanceOf(error, RuntimeStartNotApprovedError);
+      assert.equal(yield* reasonOf(service.start(projectId)), "not-approved");
+      assert.equal(yield* count("starts"), 0);
+    }),
+  ),
+);
+
+it.live("a changed command asks again", () =>
+  scenario({ approvals: {} }, ({ dir, service, count, setResolution }) =>
+    Effect.gen(function* () {
+      const writes = yield* RuntimeStartApprovalWrites.RuntimeStartApprovalWrites;
+      yield* writes.start(projectId);
+      yield* removeUp(dir);
+      const held = yield* service.getProjectRuntime(projectId);
+      if (held?.resolution.kind !== "runtime") return assert.fail("expected a runtime");
+      const { runtime } = held.resolution;
+      setResolution({
+        ...held.resolution,
+        runtime: { ...runtime, start: { args: sh(`echo x >> ${dir}/starts; touch ${dir}/up; :`) } },
+      });
+      assert.equal(yield* reasonOf(service.ensureReady({ projectId })), "definition-changed");
       assert.equal(yield* count("starts"), 1);
+    }),
+  ),
+);
+
+const definitionScenario = (
+  detectRelative: string,
+  body: (context: {
+    readonly dir: string;
+    readonly projectRoot: string;
+    readonly service: RuntimeService["Service"];
+    readonly count: (file: string) => Effect.Effect<number>;
+  }) => Effect.Effect<
+    void,
+    PlatformError.PlatformError | RuntimeError,
+    | FileSystem.FileSystem
+    | Path.Path
+    | RuntimeService
+    | RuntimeStartApprovalWrites.RuntimeStartApprovalWrites
+  >,
+) =>
+  scenario({ approvals: {} }, ({ dir, service, count, setResolution }) =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem;
+      const path = yield* Path.Path;
+      const projectRoot = path.join(dir, "app");
+      const detectPath = path.join(projectRoot, detectRelative);
+      yield* fs.makeDirectory(path.dirname(detectPath), { recursive: true });
+      yield* fs.writeFileString(detectPath, "{}");
+      yield* fs.writeFileString(path.join(path.dirname(detectPath), "Dockerfile"), "FROM a");
+      yield* fs.writeFileString(path.join(projectRoot, "README.md"), "one");
+      const held = yield* service.getProjectRuntime(projectId);
+      if (held?.resolution.kind !== "runtime") return assert.fail("expected a runtime");
+      setResolution({ ...held.resolution, detectPath });
+      const writes = yield* RuntimeStartApprovalWrites.RuntimeStartApprovalWrites;
+      yield* writes.start(projectId);
+      yield* removeUp(dir);
+      yield* body({ dir, projectRoot, service, count });
+    }),
+  );
+
+it.live("a changed sibling of the definition file asks again", () =>
+  definitionScenario(".devcontainer/devcontainer.json", ({ dir, service, count }) =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem;
+      const path = yield* Path.Path;
+      yield* fs.writeFileString(path.join(dir, "app/.devcontainer/Dockerfile"), "FROM b");
+      assert.equal(yield* reasonOf(service.ensureReady({ projectId })), "definition-changed");
+      const writes = yield* RuntimeStartApprovalWrites.RuntimeStartApprovalWrites;
+      yield* writes.withClientCommandApproval(personMessage, Effect.void);
+      assert.equal((yield* service.ensureReady({ projectId }))?.runtimeId, runtimeId);
+      assert.equal(yield* count("starts"), 2);
+    }),
+  ),
+);
+
+it.live("a root-level definition file ignores the rest of the project root", () =>
+  definitionScenario(".devcontainer.json", ({ projectRoot, service, count }) =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem;
+      const path = yield* Path.Path;
+      yield* fs.writeFileString(path.join(projectRoot, "README.md"), "two");
+      assert.equal((yield* service.ensureReady({ projectId }))?.runtimeId, runtimeId);
+      assert.equal(yield* count("starts"), 2);
+    }),
+  ),
+);
+
+it.live("over the cap, only names and sizes count", () =>
+  Effect.gen(function* () {
+    const fs = yield* FileSystem.FileSystem;
+    const path = yield* Path.Path;
+    const folder = yield* fs.makeTempDirectoryScoped({ prefix: "t3-runtime-cap-" });
+    for (let index = 0; index < 65; index += 1) {
+      yield* fs.writeFileString(
+        path.join(folder, `file-${String(index).padStart(2, "0")}`),
+        "aaaa",
+      );
+    }
+    yield* scenario({ approvals: {} }, ({ service }) =>
+      Effect.gen(function* () {
+        const held = yield* service.getProjectRuntime(projectId);
+        if (held?.resolution.kind !== "runtime") return assert.fail("expected a runtime");
+        const reads = yield* RuntimeStartApprovals.RuntimeStartApprovals;
+        const input = {
+          runtime: held.resolution.runtime,
+          projectRoot: path.join(folder, "root"),
+          detectPath: folder,
+        };
+        const before = yield* reads.fingerprint(input);
+        yield* fs.writeFileString(path.join(folder, "file-00"), "bbbb");
+        assert.equal(yield* reads.fingerprint(input), before);
+        yield* fs.writeFileString(path.join(folder, "file-00"), "bbbbb");
+        assert.notEqual(yield* reads.fingerprint(input), before);
+      }),
+    );
+  }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+);
+
+it.live("a person's Stop sticks until a person starts it or sends a message", () =>
+  scenario({ approvals: {} }, ({ service, count }) =>
+    Effect.gen(function* () {
+      const writes = yield* RuntimeStartApprovalWrites.RuntimeStartApprovalWrites;
+      yield* writes.start(projectId);
+      yield* service.stop(projectId, "person");
+      assert.equal(yield* reasonOf(service.ensureReady({ projectId })), "stopped-by-person");
+      assert.equal(yield* count("starts"), 1);
+      assert.equal((yield* service.getProjectRuntime(projectId))?.state?.stoppedBy, "person");
+      assert.equal(yield* reasonOf(service.start(projectId)), "stopped-by-person");
+      yield* writes.withClientCommandApproval(personMessage, Effect.void);
+      assert.equal((yield* service.ensureReady({ projectId }))?.runtimeId, runtimeId);
+      assert.equal(yield* count("starts"), 2);
+    }),
+  ),
+);
+
+it.live("an agent's stop blocks automatic starts, and its own start clears it", () =>
+  scenario({ approvals: {} }, ({ dir, service, count }) =>
+    Effect.gen(function* () {
+      const writes = yield* RuntimeStartApprovalWrites.RuntimeStartApprovalWrites;
+      yield* writes.start(projectId);
+      yield* service.stop(projectId, "agent");
+      assert.equal(yield* reasonOf(service.ensureReady({ projectId })), "stopped-by-agent");
+      yield* service.start(projectId);
+      assert.equal(yield* count("starts"), 2);
+      yield* removeUp(dir);
+      assert.equal((yield* service.ensureReady({ projectId }))?.runtimeId, runtimeId);
+      assert.equal(yield* count("starts"), 3);
+    }),
+  ),
+);
+
+it.live("a Stop survives a server restart", () =>
+  Effect.gen(function* () {
+    const fs = yield* FileSystem.FileSystem;
+    const path = yield* Path.Path;
+    const dbPath = path.join(
+      yield* fs.makeTempDirectoryScoped({ prefix: "t3-runtime-stops-" }),
+      "state.sqlite",
+    );
+    const dir = path.join(path.dirname(dbPath), "scenario");
+    yield* fs.makeDirectory(dir);
+    yield* scenario({ dir, approvals: { dbPath } }, ({ service }) =>
+      Effect.gen(function* () {
+        const writes = yield* RuntimeStartApprovalWrites.RuntimeStartApprovalWrites;
+        yield* writes.start(projectId);
+        yield* service.stop(projectId, "person");
+      }),
+    );
+    yield* scenario({ dir, approvals: { dbPath } }, ({ service, count }) =>
+      Effect.gen(function* () {
+        assert.equal(yield* reasonOf(service.ensureReady({ projectId })), "stopped-by-person");
+        assert.equal(yield* count("starts"), 1);
+        assert.equal((yield* service.getProjectRuntime(projectId))?.state?.stoppedBy, "person");
+      }),
+    );
+  }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+);
+
+it.live("a rejected command removes the approval it created", () =>
+  scenario({ approvals: {} }, ({ service }) =>
+    Effect.gen(function* () {
+      const writes = yield* RuntimeStartApprovalWrites.RuntimeStartApprovalWrites;
+      assert.equal(
+        yield* Effect.flip(
+          writes.withClientCommandApproval(personMessage, Effect.fail("rejected")),
+        ),
+        "rejected",
+      );
+      assert.equal(yield* reasonOf(service.ensureReady({ projectId })), "not-approved");
+    }),
+  ),
+);
+
+it.live(
+  "a rejected command keeps the approval that was already there and restores a person's stop",
+  () =>
+    scenario({ approvals: {} }, ({ service, count }) =>
+      Effect.gen(function* () {
+        const writes = yield* RuntimeStartApprovalWrites.RuntimeStartApprovalWrites;
+        yield* writes.start(projectId);
+        yield* service.stop(projectId, "person");
+        yield* Effect.flip(
+          writes.withClientCommandApproval(personMessage, Effect.fail("rejected")),
+        );
+        assert.equal(yield* reasonOf(service.ensureReady({ projectId })), "stopped-by-person");
+        yield* writes.withClientCommandApproval(personMessage, Effect.void);
+        assert.equal((yield* service.ensureReady({ projectId }))?.runtimeId, runtimeId);
+        assert.equal(yield* count("starts"), 2);
+      }),
+    ),
+);
+
+it.live("launching a thread approves the runtime", () =>
+  scenario({ approvals: {} }, ({ service, count }) =>
+    Effect.gen(function* () {
+      const writes = yield* RuntimeStartApprovalWrites.RuntimeStartApprovalWrites;
+      yield* writes.withLaunchApproval(projectId, Effect.void);
+      assert.equal((yield* service.ensureReady({ projectId }))?.runtimeId, runtimeId);
+      assert.equal(yield* count("starts"), 1);
+    }),
+  ),
+);
+
+it.live("the not-approved message names the environment and no web-only UI", () =>
+  scenario({ approvals: {} }, ({ service }) =>
+    Effect.gen(function* () {
+      const error = yield* Effect.flip(service.ensureReady({ projectId }));
+      assert.include(error.message, "Build box");
+      assert.notInclude(error.message, "Runtime tab");
+      assert.notInclude(error.message, "thread details");
     }),
   ),
 );
@@ -428,19 +948,21 @@ it.live("an approval survives a server restart", () =>
   Effect.gen(function* () {
     const fs = yield* FileSystem.FileSystem;
     const path = yield* Path.Path;
-    const dbPath = path.join(
-      yield* fs.makeTempDirectoryScoped({ prefix: "t3-runtime-approvals-" }),
-      "state.sqlite",
+    const folder = yield* fs.makeTempDirectoryScoped({ prefix: "t3-runtime-approvals-" });
+    const dbPath = path.join(folder, "state.sqlite");
+    const dir = path.join(folder, "scenario");
+    yield* fs.makeDirectory(dir);
+    yield* scenario({ dir, approvals: { dbPath } }, ({ dir }) =>
+      Effect.gen(function* () {
+        const writes = yield* RuntimeStartApprovalWrites.RuntimeStartApprovalWrites;
+        yield* writes.start(projectId);
+        yield* removeUp(dir);
+      }),
     );
-    yield* scenario({ approvals: { dbPath } }, () =>
-      Effect.flatMap(RuntimeStartApprovalWrites.RuntimeStartApprovalWrites, (writes) =>
-        writes.start(projectId),
-      ),
-    );
-    yield* scenario({ approvals: { dbPath } }, ({ service, count }) =>
+    yield* scenario({ dir, approvals: { dbPath } }, ({ service, count }) =>
       Effect.gen(function* () {
         assert.equal((yield* service.ensureReady({ projectId }))?.runtimeId, runtimeId);
-        assert.equal(yield* count("starts"), 1);
+        assert.equal(yield* count("starts"), 2);
       }),
     );
   }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
@@ -483,12 +1005,11 @@ it.live(
         Effect.gen(function* () {
           const writes = yield* RuntimeStartApprovalWrites.RuntimeStartApprovalWrites;
           yield* writes.start(projectId);
-          yield* service.stop(projectId);
+          yield* service.stop(projectId, "person");
           const current = yield* (yield* ServerSettingsService).getSettings;
           yield* pushSettings({ ...current, runtimes: {} });
           yield* pushSettings(current);
-          const error = yield* Effect.flip(service.ensureReady({ projectId }));
-          assert.instanceOf(error, RuntimeStartNotApprovedError);
+          assert.equal(yield* reasonOf(service.ensureReady({ projectId })), "not-approved");
         }),
       );
     }),
@@ -579,7 +1100,7 @@ itScenario(
     Effect.gen(function* () {
       yield* service.ensureReady({ projectId });
       yield* service.ensureReady({ projectId });
-      yield* service.stop(projectId);
+      yield* service.stop(projectId, "person");
       yield* service.ensureReady({ projectId });
       assert.equal(yield* count("stops"), 1);
       assert.equal(yield* count("starts"), 1);
@@ -594,7 +1115,9 @@ itScenario(
       yield* service.ensureReady({ projectId });
       yield* service.ensureReady({ projectId });
       assert.equal(yield* count("checks"), 1);
-      yield* Effect.flip(service.reportExecExit({ projectId, code: 125, stderr: "gone" }));
+      yield* Effect.flip(
+        service.reportExecExit({ projectId, code: 125, stderr: "gone", markerSeen: false }),
+      );
       yield* service.ensureReady({ projectId });
       assert.equal(yield* count("checks"), 2);
     }),
@@ -784,6 +1307,9 @@ const checkScenario = <A, E, R>(
           }),
           settingsLayer,
           Layer.mock(RuntimeStartApprovals.RuntimeStartApprovals)({}),
+          Layer.mock(ServerEnvironment)({
+            getDescriptor: Effect.succeed({ label: "Build box" } as never),
+          }),
           ServerConfig.layerTest(dir, { prefix: "t3-runtime-check-config-" }),
           processRunnerLayer,
         ),
@@ -896,5 +1422,58 @@ it.live("detectRuntime returns ProjectNotFound for an unknown project", () =>
         _tag: "ProjectNotFound",
       });
     }),
+  ),
+);
+
+const portsScript = (dir: string, output = "printf '3001 https://app.test\\n'") =>
+  `echo x >> ${dir}/ports; ${output}`;
+
+it.live("a running runtime's publishedPorts lists its ports for the project", () =>
+  scenario({ running: true, commands: (dir) => ({ ports: portsScript(dir) }) }, ({ service }) =>
+    Effect.gen(function* () {
+      yield* service.refresh;
+      assert.deepEqual(yield* service.publishedPorts, [
+        { projectId, runtimeId, port: 3001, url: "https://app.test" },
+      ]);
+    }),
+  ),
+);
+
+it.live("a second publishedPorts call within the cache window does not rerun the command", () =>
+  scenario(
+    { running: true, commands: (dir) => ({ ports: portsScript(dir) }) },
+    ({ service, count }) =>
+      Effect.gen(function* () {
+        yield* service.refresh;
+        yield* service.publishedPorts;
+        yield* service.publishedPorts;
+        assert.equal(yield* count("ports"), 1);
+      }),
+  ),
+);
+
+it.live("a stopped runtime runs no ports command", () =>
+  scenario(
+    { running: false, commands: (dir) => ({ ports: portsScript(dir) }) },
+    ({ service, count }) =>
+      Effect.gen(function* () {
+        yield* service.refresh;
+        assert.deepEqual(yield* service.publishedPorts, []);
+        assert.equal(yield* count("ports"), 0);
+      }),
+  ),
+);
+
+it.live("a failing ports command gives no ports and leaves the runtime running", () =>
+  scenario(
+    { running: true, commands: (dir) => ({ ports: portsScript(dir, "echo 3001; exit 1") }) },
+    ({ service, count }) =>
+      Effect.gen(function* () {
+        yield* service.refresh;
+        assert.deepEqual(yield* service.publishedPorts, []);
+        assert.equal(yield* count("ports"), 1);
+        const held = yield* service.getProjectRuntime(projectId);
+        assert.equal(held?.state?.state, "running");
+      }),
   ),
 );

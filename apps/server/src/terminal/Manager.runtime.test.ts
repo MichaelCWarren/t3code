@@ -90,6 +90,9 @@ const runtimeSpawn = (
     handle: {
       shell: Effect.succeed("/usr/bin/fish"),
       failureMessage: () => null,
+      marker: () => ({ pid: 10, pgid: 10, execId: "0b7e5b4e-3a43-4c39-9a51-2f3c8d6a1e90" }),
+      innerShell: () => "bash",
+      processTable: Effect.succeedSome("10 1 bash\n"),
       ...handle,
     },
   });
@@ -109,6 +112,7 @@ const createManager = (launch: Launch, runtimeKey: () => string = () => HOST_RUN
     const cwd = yield* fs.makeTempDirectoryScoped({ prefix: "t3-terminal-runtime-" });
     const hostSpawns: PtyProcess[] = [];
     const probes: string[] = [];
+    const inspectedPids: number[] = [];
     const manager = yield* makeWithOptions({
       logsDir: path.join(cwd, "logs"),
       env: { PATH: "/usr/bin" },
@@ -116,12 +120,14 @@ const createManager = (launch: Launch, runtimeKey: () => string = () => HOST_RUN
       subprocessPollIntervalMs: 1_000,
       processKillGraceMs: 0,
       subprocessInspector: (pid) =>
-        Effect.succeed(
-          pid === RUNTIME_PID
-            ? { hasRunningSubprocess: true, childCommand: "dev", processIds: [pid + 1] }
-            : pid === HOST_PID
-              ? { hasRunningSubprocess: false, childCommand: null, processIds: [] }
-              : { hasRunningSubprocess: true, childCommand: "node", processIds: [pid + 1] },
+        Effect.sync(() => void inspectedPids.push(pid)).pipe(
+          Effect.as(
+            pid === RUNTIME_PID
+              ? { hasRunningSubprocess: true, childCommand: "dev", processIds: [pid + 1] }
+              : pid === HOST_PID
+                ? { hasRunningSubprocess: false, childCommand: null, processIds: [] }
+                : { hasRunningSubprocess: true, childCommand: "node", processIds: [pid + 1] },
+          ),
         ),
       ptyAdapter: {
         spawn: () =>
@@ -153,7 +159,7 @@ const createManager = (launch: Launch, runtimeKey: () => string = () => HOST_RUN
       }),
     );
     yield* Effect.addFinalizer(() => Effect.sync(unsubscribe));
-    return { manager, cwd, events, exitSettled, hostSpawns, probes };
+    return { manager, cwd, events, exitSettled, hostSpawns, probes, inspectedPids };
   });
 
 it.layer(services, { excludeTestServices: true })("terminal manager in a runtime", (it) => {
@@ -230,28 +236,71 @@ it.layer(services, { excludeTestServices: true })("terminal manager in a runtime
     }),
   );
 
-  it.effect("never reports a runtime terminal as busy and never closes it when idle", () =>
+  it.effect("reports a runtime terminal as busy from its own process table", () =>
     Effect.gen(function* () {
       const runtimePty = new FakePty(RUNTIME_PID);
-      let launches = 0;
-      const { manager, cwd, events, hostSpawns } = yield* createManager(() =>
-        launches++ === 0 ? runtimeSpawn(runtimePty) : Effect.succeedNone,
+      const { manager, cwd, events } = yield* createManager(() =>
+        runtimeSpawn(runtimePty, { processTable: Effect.succeedSome("10 1 bash\n11 10 vim\n") }),
       );
       yield* manager.open(openInput({ cwd }));
-      yield* manager.open(openInput({ cwd, terminalId: "host-side" }));
       yield* TestClock.adjust("10 seconds");
 
       expect(
         events.filter(
           (event) => event.type === "activity" && event.terminalId === DEFAULT_TERMINAL_ID,
         ),
-      ).toEqual([]);
-      expect(yield* manager.hasActiveSubprocess({ threadId: "runtime-thread" })).toBe(false);
+      ).toContainEqual(expect.objectContaining({ hasRunningSubprocess: true, label: "vim" }));
+      expect(yield* manager.hasActiveSubprocess({ threadId: "runtime-thread" })).toBe(true);
 
       yield* manager.closeIdle({ threadId: "runtime-thread" });
       expect(runtimePty.kills).toEqual([]);
-      expect((hostSpawns[0] as FakePty).kills.length).toBeGreaterThan(0);
     }).pipe(Effect.provide(TestClock.layer())),
+  );
+
+  it.effect("keeps the host snapshot throttled while a runtime terminal is polled every tick", () =>
+    Effect.gen(function* () {
+      const runtimePty = new FakePty(RUNTIME_PID);
+      let tableReads = 0;
+      const { manager, cwd, inspectedPids } = yield* createManager((threadId) =>
+        threadId === "runtime-thread"
+          ? runtimeSpawn(runtimePty, {
+              processTable: Effect.sync(() => {
+                tableReads += 1;
+                return Option.some("10 1 bash\n");
+              }),
+            })
+          : Effect.succeedNone,
+      );
+      yield* manager.open(openInput({ cwd }));
+      yield* manager.open(openInput({ threadId: "host-thread", cwd }));
+      yield* TestClock.adjust("40 seconds");
+
+      expect(tableReads).toBeGreaterThanOrEqual(35);
+      const hostInspections = inspectedPids.filter((pid) => pid === HOST_PID).length;
+      expect(hostInspections).toBeGreaterThan(0);
+      expect(hostInspections).toBeLessThan(10);
+    }).pipe(Effect.provide(TestClock.layer())),
+  );
+
+  it.effect("closes an idle runtime terminal, and never one whose processes can't be listed", () =>
+    Effect.gen(function* () {
+      const idlePty = new FakePty(RUNTIME_PID);
+      const idle = yield* createManager(() =>
+        runtimeSpawn(idlePty, { processTable: Effect.succeedSome("10 1 bash\n") }),
+      );
+      yield* idle.manager.open(openInput({ cwd: idle.cwd }));
+      expect(yield* idle.manager.hasActiveSubprocess({ threadId: "runtime-thread" })).toBe(false);
+      yield* idle.manager.closeIdle({ threadId: "runtime-thread" });
+      expect(idlePty.kills.length).toBeGreaterThan(0);
+
+      const unknownPty = new FakePty(RUNTIME_PID);
+      const unknown = yield* createManager(() =>
+        runtimeSpawn(unknownPty, { processTable: Effect.succeedNone }),
+      );
+      yield* unknown.manager.open(openInput({ cwd: unknown.cwd }));
+      yield* unknown.manager.closeIdle({ threadId: "runtime-thread" });
+      expect(unknownPty.kills).toEqual([]);
+    }),
   );
 
   it.effect("returns the inner shell from getShell", () =>

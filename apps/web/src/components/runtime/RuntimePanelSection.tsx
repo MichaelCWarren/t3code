@@ -10,11 +10,11 @@ import type {
   ProjectRuntimeId,
   ProjectRuntimePanel,
   ProjectRuntimePanelAction,
+  ProjectRuntimePathMapEntry,
   RuntimePanelRow,
   RuntimePanelUpdate,
   ThreadId,
 } from "@t3tools/contracts";
-import { expandProjectRuntimeArgs } from "@t3tools/shared/projectRuntimes";
 import { Cause } from "effect";
 import { AsyncResult, Atom } from "effect/reactivity";
 import { msg, T, useGT } from "gt-react";
@@ -35,9 +35,13 @@ import {
   filterResultForThread,
   formatSummaryValue,
   hasThreadRows,
+  panelActionConfirm,
   rowTimeSource,
+  runtimePanelActionInput,
+  runtimePanelErrorText,
   summaryFill,
   summaryTone,
+  uniqueKeys,
   type RowTimeSource,
 } from "./runtimePanel.logic";
 import { confirmRuntimeAction } from "./useRuntimeControls";
@@ -135,6 +139,9 @@ export function RuntimePanelSection(props: {
   readonly threadId: ThreadId;
   readonly panel: ProjectRuntimePanel;
   readonly visible: boolean;
+  readonly workspaceRoot: string | undefined;
+  readonly worktreePath: string | null;
+  readonly pathMap: ReadonlyArray<ProjectRuntimePathMapEntry> | undefined;
 }) {
   const { environmentId, projectId, runtimeId, threadId, panel } = props;
   const gt = useGT();
@@ -151,7 +158,14 @@ export function RuntimePanelSection(props: {
 
   const update = AsyncResult.isSuccess(result) ? result.value : null;
   const streamError = AsyncResult.isFailure(result)
-    ? (thrownErrorMessage(Cause.squash(result.cause), m) ?? gt`Could not reach the panel`)
+    ? (() => {
+        const cause = Cause.squash(result.cause);
+        return (
+          runtimePanelErrorText(cause) ??
+          thrownErrorMessage(cause, m) ??
+          gt`Could not reach the panel`
+        );
+      })()
     : null;
   const error = update?.error ?? streamError;
   const panelResult = update?.result ?? null;
@@ -162,35 +176,40 @@ export function RuntimePanelSection(props: {
       ? null
       : filterResultForThread(panelResult, filterable && !showAll ? threadId : null);
 
+  const summaryKeys = uniqueKeys(panelResult?.summary.map((item) => item.label) ?? []);
+  const sectionKeys = uniqueKeys(view?.sections.map((section) => section.id) ?? []);
+  const rowKeys = (view?.sections ?? []).map((section) =>
+    uniqueKeys(section.rows.map((row) => row.id)),
+  );
+
   const perform: RunRowAction = async ({ sectionId, row, actionId, action, setBusy }) => {
-    const expanded = expandProjectRuntimeArgs(
-      action.confirm === undefined ? [] : [action.confirm],
-      {
-        rowId: row.id,
-        rowLabel: row.label,
-        sectionId,
-      },
-    );
-    const text =
-      action.confirm !== undefined && expanded._tag === "Expanded"
-        ? expanded.args[0]!
-        : m(msg`${{ label: action.label }} ${{ rowLabel: row.label }}?`);
+    const { question, command } =
+      props.workspaceRoot === undefined
+        ? { question: null, command: action.args.join(" ") }
+        : panelActionConfirm({
+            action,
+            row,
+            sectionId,
+            threadId,
+            runtimeId,
+            workspaceRoot: props.workspaceRoot,
+            worktreePath: props.worktreePath,
+            pathMap: props.pathMap,
+          });
+    const text = `${question ?? m(msg`${{ label: action.label }} ${{ rowLabel: row.label }}?`)}\n\n${m(msg`Runs: ${{ command }}`)}`;
     if (!(await confirmRuntimeAction(text, action.destructive === true))) return null;
     setBusy(true);
     const outcome = await runAction({
       environmentId,
-      input: {
-        ...input,
-        sectionId,
-        rowId: row.id,
-        actionId,
-      },
-    });
-    setBusy(false);
+      input: runtimePanelActionInput(input, { threadId, sectionId, rowId: row.id, actionId }),
+    }).finally(() => setBusy(false));
     if (outcome._tag === "Failure") {
       if (isAtomCommandInterrupted(outcome)) return null;
+      const failure = squashAtomCommandFailure(outcome);
       return (
-        thrownErrorMessage(squashAtomCommandFailure(outcome), m) ?? m(msg("The action failed"))
+        runtimePanelErrorText(failure) ??
+        thrownErrorMessage(failure, m) ??
+        m(msg("The action failed"))
       );
     }
     return outcome.value._tag === "Succeeded" ? null : outcome.value.message;
@@ -235,11 +254,11 @@ export function RuntimePanelSection(props: {
         ) : null}
         {panelResult !== null && panelResult.summary.length > 0 ? (
           <div className="grid grid-cols-[auto_minmax(3rem,1fr)_auto] gap-x-3">
-            {panelResult.summary.map((item) => {
+            {panelResult.summary.map((item, index) => {
               const value = formatSummaryValue(item);
               return (
                 <UsageRow
-                  key={item.label}
+                  key={summaryKeys[index]}
                   label={item.label}
                   fill={summaryFill(item)}
                   tone={summaryTone(item.state)}
@@ -256,19 +275,19 @@ export function RuntimePanelSection(props: {
             <T>Nothing for this thread</T>
           </p>
         ) : null}
-        {view?.sections.map((section) => (
-          <div key={section.id} className="flex min-w-0 flex-col">
+        {view?.sections.map((section, sectionIndex) => (
+          <div key={sectionKeys[sectionIndex]} className="flex min-w-0 flex-col">
             {view.sections.length > 1 ? (
               <span className="pb-0.5 text-2xs text-muted-foreground">{section.title}</span>
             ) : null}
             <ul className="flex min-w-0 flex-col">
-              {section.rows.map((row) => (
+              {section.rows.map((row, rowIndex) => (
                 <PanelRow
-                  key={row.id}
+                  key={rowKeys[sectionIndex]?.[rowIndex]}
                   sectionId={section.id}
                   row={row}
                   panel={panel}
-                  canRunActions={canRunActions}
+                  canRunActions={canRunActions && error === null}
                   runAction={perform}
                 />
               ))}

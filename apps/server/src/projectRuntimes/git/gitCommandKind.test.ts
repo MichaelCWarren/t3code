@@ -7,7 +7,10 @@ import {
 
 const parse = (args: ReadonlyArray<string>, cwd = "/repo") => parseGitInvocation(args, cwd);
 const kindOf = (...args: Array<string>) => classifyGitInvocation(parse(args));
-const runsHooks = (...args: Array<string>) => gitInvocationRunsHooks(parse(args), args);
+const noEvents = { refUpdates: false, indexWrites: false, fsmonitor: false };
+const runsHooks = (...args: Array<string>) => gitInvocationRunsHooks(parse(args), args, noEvents);
+const runsHooksWith = (events: Partial<typeof noEvents>, ...args: Array<string>) =>
+  gitInvocationRunsHooks(parse(args), args, { ...noEvents, ...events });
 
 describe("parseGitInvocation", () => {
   it("finds the subcommand past -c, -C and --git-dir=", () => {
@@ -165,5 +168,31 @@ describe("gitInvocationRunsHooks", () => {
 
   it("runs no hooks once core.hooksPath is /dev/null", () => {
     assert.isFalse(runsHooks("-c", "core.hooksPath=/dev/null", "commit", "-m", "x"));
+  });
+
+  it("runs hooks for a ref update once a reference-transaction hook exists", () => {
+    assert.isTrue(runsHooksWith({ refUpdates: true }, "update-ref", "refs/heads/x", "abc"));
+  });
+
+  it("runs hooks for an index write once a post-index-change hook exists", () => {
+    assert.isTrue(runsHooksWith({ indexWrites: true }, "add", "file"));
+  });
+
+  it("runs hooks for a status once core.fsmonitor is a hook command", () => {
+    assert.isTrue(runsHooksWith({ fsmonitor: true }, "status"));
+  });
+
+  it("skips the fsmonitor hook when the call turns core.fsmonitor off", () => {
+    assert.isFalse(runsHooksWith({ fsmonitor: true }, "-c", "core.fsmonitor=false", "status"));
+  });
+
+  it("runs no hooks for a read when only ref updates fire hooks", () => {
+    assert.isFalse(runsHooksWith({ refUpdates: true }, "status"));
+  });
+
+  it("runs hooks for a commit that sets core.hooksPath=/dev/null only when fsmonitor is a hook", () => {
+    const args = ["-c", "core.hooksPath=/dev/null", "commit", "-m", "x"];
+    assert.isFalse(gitInvocationRunsHooks(parse(args), args, noEvents));
+    assert.isTrue(gitInvocationRunsHooks(parse(args), args, { ...noEvents, fsmonitor: true }));
   });
 });

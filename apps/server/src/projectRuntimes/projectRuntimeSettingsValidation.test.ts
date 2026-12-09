@@ -122,3 +122,22 @@ it.effect("keeps a valid runtime next to an invalid one without resetting the fi
     assert.equal(settings.enableAgentBrowserAccess, true);
   }).pipe(Effect.provide(layerServerSettings())),
 );
+
+it.effect("refuses a running pattern that can hang on long output", () =>
+  Effect.gen(function* () {
+    const service = yield* ServerSettingsModule.ServerSettingsService;
+
+    const error = yield* Effect.flip(
+      service.updateSettings({
+        runtimes: decodeRuntimes({
+          dev: { ...dev, status: { ...dev.status, runningPattern: "(a+)+$" } },
+        }),
+      }),
+    );
+
+    assert.equal(error.operation, "write-runtime");
+    assert.equal(error.runtimeId, "dev");
+    assert.include(error.message, "running pattern");
+    assert.isUndefined((yield* service.getSettings).runtimes);
+  }).pipe(Effect.provide(layerServerSettings())),
+);

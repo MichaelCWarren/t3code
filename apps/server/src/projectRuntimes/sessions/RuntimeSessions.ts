@@ -16,6 +16,8 @@ import {
   type ProjectId,
   type ProjectRuntimeConfig,
   type ProjectRuntimeTarget,
+  type ProviderThreadId,
+  type ThreadId,
   type ProviderDriverKind,
   type ProviderInstanceId,
   type ProviderSessionId,
@@ -23,24 +25,28 @@ import {
 import * as IdAllocator from "@t3tools/provider-core/server/IdAllocator";
 import type { ProviderAdapterV2RuntimePolicy } from "@t3tools/provider-core/server/ProviderAdapter";
 import type { McpProviderSessionConfig } from "@t3tools/provider-core/server/mcpSession";
-import { projectRuntimeRoutes, toRuntimePath } from "@t3tools/shared/projectRuntimes";
+import { projectRuntimeRoutes, toHostPath, toRuntimePath } from "@t3tools/shared/projectRuntimes";
 import * as Context from "effect/Context";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import type { EventSinkV2Shape } from "../../orchestration-v2/EventSink.ts";
 import type { ProviderSessionManagerV2Shape } from "../../orchestration-v2/ProviderSessionManager.ts";
-import { ProcessRunner } from "../../processRunner.ts";
 import { ProjectRuntimeResolver } from "../ProjectRuntimeResolver.ts";
 import { RuntimeService } from "../RuntimeService.ts";
 import {
   HOST_RUNTIME_KEY,
   runtimeKey,
-  stopInsideRuntime,
   type RuntimeProcessMarker,
+  type RuntimeStopMode,
 } from "../runtimeExec.ts";
-import { formatUnsharedHomeWarning } from "../runtimePathCheck.ts";
-import { RuntimeProviderUnsupportedError } from "./errors.ts";
+import { RuntimeExecCleanup } from "../RuntimeExecCleanup.ts";
+import {
+  formatMcpUnreachableWarning,
+  formatUnsharedHomeWarning,
+  runtimeHostUrl,
+} from "../runtimePathCheck.ts";
+import { RuntimeExecFailedError, RuntimeProviderUnsupportedError } from "./errors.ts";
 
 const RUNTIME_DRIVERS: ReadonlySet<string> = new Set(["claudeAgent", "codex"]);
 
@@ -59,17 +65,41 @@ export interface RuntimeSessionsShape {
   readonly ensureReady: RuntimeService["Service"]["ensureReady"];
   readonly sessionKey: (providerSessionId: ProviderSessionId) => string | undefined;
   readonly recordSessionKey: (providerSessionId: ProviderSessionId, key: string) => void;
+  /** The runtime the thread's agent last ran in; `undefined` when it ran on the host. */
+  readonly threadRuntime: (threadId: ThreadId) => ProjectRuntimeTarget | undefined;
+  readonly recordThreadRuntime: (
+    threadId: ThreadId,
+    runtime: ProjectRuntimeTarget | undefined,
+  ) => void;
+  readonly recordUnsharedHomes: (key: string, labels: ReadonlySet<string>) => void;
+  /** Whether the runtime's agent sees the host's default home for this provider. Unknown counts as no. */
+  readonly sharesProviderHome: (
+    target: ProjectRuntimeTarget,
+    label: "claudeHome" | "codexHome",
+  ) => boolean;
   /** Never fails: a process that cannot be signalled is already gone, or the runtime is. */
   readonly stopInside: (input: {
     readonly runtime: ProjectRuntimeConfig;
     readonly projectRoot: string;
     readonly marker: RuntimeProcessMarker;
+    readonly mode?: RuntimeStopMode;
+    /** Called once the stop has finished, so the launch's leftover record can go. */
+    readonly forget?: () => void;
   }) => Effect.Effect<void>;
+  /** Records a launch before it spawns so a later startup can clean up after it; returns its `forget`. */
+  readonly rememberExec: (launch: {
+    readonly projectId: ProjectId;
+    readonly runtimeId: string;
+    readonly projectRoot: string;
+    readonly execId: string;
+    readonly mode: RuntimeStopMode;
+  }) => () => void;
   /** Tells the runtime service an exec exited with the runtime's failure code. Never fails. */
   readonly reportExecExit: (input: {
     readonly projectId: ProjectId;
     readonly code: number | null;
     readonly stderr: string;
+    readonly markerSeen: boolean;
   }) => Effect.Effect<void>;
 }
 
@@ -82,7 +112,12 @@ export const RuntimeSessions = Context.Reference<RuntimeSessionsShape>(
       ensureReady: () => Effect.succeed(null),
       sessionKey: () => undefined,
       recordSessionKey: () => {},
+      threadRuntime: () => undefined,
+      recordThreadRuntime: () => {},
+      recordUnsharedHomes: () => {},
+      sharesProviderHome: () => true,
       stopInside: () => Effect.void,
+      rememberExec: () => () => {},
       reportExecExit: () => Effect.void,
     }),
   },
@@ -91,8 +126,10 @@ export const RuntimeSessions = Context.Reference<RuntimeSessionsShape>(
 export const make = Effect.gen(function* () {
   const resolver = yield* ProjectRuntimeResolver;
   const runtimeService = yield* RuntimeService;
-  const processContext = yield* Effect.context<ProcessRunner>();
+  const cleanup = yield* RuntimeExecCleanup;
   const sessionKeys = new Map<ProviderSessionId, string>();
+  const threadRuntimes = new Map<ThreadId, ProjectRuntimeTarget>();
+  const unsharedHomesByKey = new Map<string, ReadonlySet<string>>();
 
   const target: RuntimeSessionsShape["target"] = Effect.fn("RuntimeSessions.target")(
     function* (input) {
@@ -102,9 +139,10 @@ export const make = Effect.gen(function* () {
       });
       if (resolution.kind === "host") return undefined;
       if (resolution.kind === "missing") {
-        return yield* new RuntimeMissingError({
+        return yield* runtimeService.reportMissing({
           projectId: input.projectId,
-          runtimeId: resolution.runtimeId,
+          projectRoot: input.workspaceRoot,
+          resolution,
         });
       }
       const { runtime, runtimeId } = resolution;
@@ -132,9 +170,19 @@ export const make = Effect.gen(function* () {
     ensureReady: runtimeService.ensureReady,
     sessionKey: (providerSessionId) => sessionKeys.get(providerSessionId),
     recordSessionKey: (providerSessionId, key) => void sessionKeys.set(providerSessionId, key),
-    stopInside: Effect.fn("RuntimeSessions.stopInside")((input) =>
-      stopInsideRuntime(input).pipe(Effect.provideContext(processContext), Effect.ignore),
-    ),
+    threadRuntime: (threadId) => threadRuntimes.get(threadId),
+    sharesProviderHome: (runtime, label) => {
+      if (runtime.instanceHome !== undefined) return true;
+      const unshared = unsharedHomesByKey.get(sessionKeyOf(runtime));
+      return unshared !== undefined && !unshared.has(label);
+    },
+    recordThreadRuntime: (threadId, runtime) =>
+      void (runtime === undefined
+        ? threadRuntimes.delete(threadId)
+        : threadRuntimes.set(threadId, runtime)),
+    recordUnsharedHomes: (key, labels) => void unsharedHomesByKey.set(key, labels),
+    stopInside: cleanup.stopInside,
+    rememberExec: cleanup.remember,
     reportExecExit: Effect.fn("RuntimeSessions.reportExecExit")((input) =>
       runtimeService.reportExecExit(input).pipe(Effect.ignore),
     ),
@@ -207,10 +255,16 @@ const writeRuntimeNotice = Effect.fn("RuntimeSessions.writeRuntimeNotice")(funct
 
 export const prepareRuntimeSession = Effect.fn("RuntimeSessions.prepare")(function* (input: {
   readonly runtimeSessions: RuntimeSessionsShape;
-  readonly providerSessions: Pick<ProviderSessionManagerV2Shape, "isLive" | "release">;
+  readonly providerSessions: Pick<
+    ProviderSessionManagerV2Shape,
+    "isLive" | "releaseUnlessBusy" | "otherWorkingThreads"
+  >;
   readonly policy: Pick<ProviderAdapterV2RuntimePolicy, "runtime">;
   readonly projectId: ProjectId;
   readonly providerSessionId: ProviderSessionId;
+  readonly threadId: ThreadId;
+  readonly providerThreadId: ProviderThreadId;
+  readonly throughRunOrdinal: number;
   /** Set where a notice can tell the user the provider's default home isn't shared. */
   readonly driver?: ProviderDriverKind;
   readonly notice?: RuntimeStartNotice;
@@ -218,18 +272,32 @@ export const prepareRuntimeSession = Effect.fn("RuntimeSessions.prepare")(functi
   const { runtimeSessions, providerSessions, providerSessionId } = input;
   const runtime = input.policy.runtime;
   const key = sessionKeyOf(runtime);
+  runtimeSessions.recordThreadRuntime(input.threadId, runtime);
   const recordedKey = runtimeSessions.sessionKey(providerSessionId) ?? HOST_RUNTIME_KEY;
   // A host session that never ran in a runtime needs no check at all.
   if (key === HOST_RUNTIME_KEY && recordedKey === HOST_RUNTIME_KEY) return;
   let live = yield* providerSessions.isLive(providerSessionId);
   if (live && recordedKey !== key) {
-    yield* providerSessions
-      .release({
+    const released = yield* providerSessions
+      .releaseUnlessBusy({
         providerSessionId,
+        ownProviderThreadIds: [input.providerThreadId],
+        throughRunOrdinal: input.throughRunOrdinal,
+        keepIf: providerSessions
+          .otherWorkingThreads({ providerSessionId, threadId: input.threadId })
+          .pipe(Effect.map((threads) => threads.length > 0)),
         reason: "manual_shutdown",
         detail: "The project's Run in setting changed.",
       })
-      .pipe(Effect.ignore);
+      .pipe(Effect.orElseSucceed(() => true));
+    if (!released) {
+      return yield* new RuntimeExecFailedError({
+        runtimeDisplayName: runtime?.runtime.displayName ?? "The host",
+        exitCode: null,
+        reason:
+          "another thread is still using the agent session from before Run in changed. Wait for that work to finish",
+      });
+    }
     live = false;
   }
   // A live process in the runtime proves it is up, so warm turns skip the status exec.
@@ -260,7 +328,22 @@ export const prepareRuntimeSession = Effect.fn("RuntimeSessions.prepare")(functi
             level: "info",
           }).pipe(Effect.ignore),
   });
+  if (defaultHome !== undefined) {
+    runtimeSessions.recordUnsharedHomes(
+      key,
+      new Set((ready?.pathCheck.unsharedHomes ?? []).map((home) => home.label)),
+    );
+  }
   if (notice === undefined || driver === undefined) return;
+  const mcpUnreachable = ready?.pathCheck.mcpUnreachable;
+  if (mcpUnreachable !== undefined) {
+    yield* writeRuntimeNotice(notice, {
+      signal: "runtime-mcp-unreachable",
+      title: "Runtime can't reach T3 Code",
+      message: formatMcpUnreachableWarning(displayName, mcpUnreachable.url),
+      level: "warning",
+    }).pipe(Effect.ignore);
+  }
   for (const home of ready?.pathCheck.unsharedHomes ?? []) {
     yield* writeRuntimeNotice(notice, {
       signal: `runtime-unshared-${home.label}`,
@@ -294,6 +377,32 @@ export const runtimeFailureTitle = (code: string): string => {
   }
 };
 
+export const sharedProviderSessionId = (
+  providerInstanceId: ProviderInstanceId,
+  runtime: Pick<ProjectRuntimeTarget, "runtimeId" | "projectRoot"> | undefined,
+): ProviderSessionId =>
+  IdAllocator.derive.providerSession({
+    providerInstanceId,
+    ...(runtime === undefined
+      ? {}
+      : { runtime: { runtimeId: runtime.runtimeId, projectRoot: runtime.projectRoot } }),
+  });
+
+const isDerivedSharedId = (stored: ProviderSessionId, providerInstanceId: ProviderInstanceId) => {
+  const sharedPrefix = IdAllocator.derive.providerSession({ providerInstanceId });
+  return stored === sharedPrefix || stored.startsWith(`${sharedPrefix}:`);
+};
+
+/** A derived shared id follows the thread's Run in; any other stored id stays. */
+export const providerSessionIdForRunIn = (
+  stored: ProviderSessionId,
+  providerInstanceId: ProviderInstanceId,
+  runtime: Pick<ProjectRuntimeTarget, "runtimeId" | "projectRoot"> | undefined,
+): ProviderSessionId =>
+  isDerivedSharedId(stored, providerInstanceId)
+    ? sharedProviderSessionId(providerInstanceId, runtime)
+    : stored;
+
 /**
  * Moves a thread to the session of its project's current Run in; any other stored id stays.
  * `fresh` runs only when the stored id is missing or derived, since it can read the project.
@@ -302,22 +411,13 @@ export const keepProviderSessionId = <E, R>(
   stored: ProviderSessionId | null | undefined,
   fresh: Effect.Effect<ProviderSessionId, E, R>,
   providerInstanceId: ProviderInstanceId,
-): Effect.Effect<ProviderSessionId, E, R> => {
-  if (stored == null) return fresh;
-  const sharedPrefix = IdAllocator.derive.providerSession({ providerInstanceId });
-  const isDerivedShared = stored === sharedPrefix || stored.startsWith(`${sharedPrefix}:`);
-  return isDerivedShared ? fresh : Effect.succeed(stored);
-};
+): Effect.Effect<ProviderSessionId, E, R> =>
+  stored == null || isDerivedSharedId(stored, providerInstanceId) ? fresh : Effect.succeed(stored);
 
 type RuntimeMcpPolicy = Pick<ProviderAdapterV2RuntimePolicy, "runtime">;
 
-export const runtimeMcpEndpoint = (endpoint: string, policy: RuntimeMcpPolicy): string => {
-  const hostAddress = policy.runtime?.runtime.hostAddress;
-  if (hostAddress === undefined) return endpoint;
-  const url = new URL(endpoint);
-  url.hostname = hostAddress;
-  return url.toString();
-};
+const runtimeMcpEndpoint = (endpoint: string, policy: RuntimeMcpPolicy): string =>
+  policy.runtime === undefined ? endpoint : runtimeHostUrl(endpoint, policy.runtime.runtime);
 
 export const withRuntimeMcpEndpoint = (
   mcpSession: McpProviderSessionConfig | undefined,
@@ -326,7 +426,30 @@ export const withRuntimeMcpEndpoint = (
   if (mcpSession === undefined || policy.runtime?.runtime.hostAddress === undefined) {
     return mcpSession;
   }
-  return { ...mcpSession, endpoint: runtimeMcpEndpoint(mcpSession.endpoint, policy) };
+  const { tools } = mcpSession;
+  const gatewayPrefix = `${mcpSession.endpoint}/up/`;
+  return {
+    ...mcpSession,
+    endpoint: runtimeMcpEndpoint(mcpSession.endpoint, policy),
+    ...(tools === undefined
+      ? {}
+      : {
+          tools: {
+            ...tools,
+            servers: tools.servers.map((server) =>
+              server.transport.type === "http" && server.transport.url.startsWith(gatewayPrefix)
+                ? {
+                    ...server,
+                    transport: {
+                      ...server.transport,
+                      url: runtimeMcpEndpoint(server.transport.url, policy),
+                    },
+                  }
+                : server,
+            ),
+          },
+        }),
+  };
 };
 
 /** Paths sent into the runtime are mapped; the same value with no runtime stays as it is. */
@@ -335,3 +458,10 @@ export const runtimeCwd = <Cwd extends string | null | undefined>(
   runtime: ProjectRuntimeTarget | undefined,
 ): Cwd =>
   runtime === undefined || cwd == null ? cwd : (toRuntimePath(runtime.runtime.pathMap, cwd) as Cwd);
+
+/** Paths an agent reports from inside the runtime are mapped back to the host. */
+export const hostPathFromRuntime = <P extends string | null | undefined>(
+  path: P,
+  runtime: ProjectRuntimeTarget | undefined,
+): P =>
+  runtime === undefined || path == null ? path : (toHostPath(runtime.runtime.pathMap, path) as P);

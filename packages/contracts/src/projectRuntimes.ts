@@ -97,12 +97,16 @@ export const ProjectRuntimePanelAction = Schema.Struct({
 });
 export type ProjectRuntimePanelAction = typeof ProjectRuntimePanelAction.Type;
 
+export const PROJECT_RUNTIME_MIN_REFRESH_SECONDS = 2;
+
 export const ProjectRuntimePanel = Schema.Struct({
   id: slugSchema,
   title: NonEmptyText,
   args: ArgList,
   runIn: PanelRunIn,
-  refreshSeconds: Schema.optionalKey(Schema.Int.check(Schema.isGreaterThanOrEqualTo(1))),
+  refreshSeconds: Schema.optionalKey(
+    Schema.Int.check(Schema.isGreaterThanOrEqualTo(PROJECT_RUNTIME_MIN_REFRESH_SECONDS)),
+  ),
   actions: Schema.optionalKey(Schema.Record(slugSchema, ProjectRuntimePanelAction)),
   /** Counts the panel's running and queued rows on the runtime's thread details row. */
   showInThreadDetails: Schema.optionalKey(Schema.Boolean),
@@ -115,6 +119,7 @@ export const ProjectRuntimeConfig = Schema.Struct({
   status: ProjectRuntimeStatusCommand,
   start: ProjectRuntimeCommand,
   stop: Schema.optionalKey(ProjectRuntimeCommand),
+  ports: Schema.optionalKey(ProjectRuntimeCommand),
   exec: ProjectRuntimeExec,
   hostAddress: Schema.optionalKey(NonEmptyText),
   pathMap: Schema.optionalKey(Schema.Array(ProjectRuntimePathMapEntry)),
@@ -129,6 +134,27 @@ export type ProjectRuntimeConfig = typeof ProjectRuntimeConfig.Type;
 const decodeRuntimeId = Schema.decodeUnknownOption(ProjectRuntimeId);
 const decodeRuntimeConfig = Schema.decodeUnknownOption(ProjectRuntimeConfig);
 
+/** A runtime saved before the poll floor existed keeps loading, with its panels polled at the floor. */
+const raisePanelRefreshToFloor = (value: unknown): unknown => {
+  if (typeof value !== "object" || value === null) return value;
+  const panels = (value as { readonly panels?: unknown }).panels;
+  if (!Array.isArray(panels)) return value;
+  return {
+    ...value,
+    panels: panels.map((panel: unknown) => {
+      if (typeof panel !== "object" || panel === null) return panel;
+      const refreshSeconds = (panel as { readonly refreshSeconds?: unknown }).refreshSeconds;
+      return typeof refreshSeconds === "number" &&
+        refreshSeconds < PROJECT_RUNTIME_MIN_REFRESH_SECONDS
+        ? { ...panel, refreshSeconds: PROJECT_RUNTIME_MIN_REFRESH_SECONDS }
+        : panel;
+    }),
+  };
+};
+
+const decodeSavedRuntimeConfig = (value: unknown) =>
+  decodeRuntimeConfig(raisePanelRefreshToFloor(value));
+
 /** Bad entries drop alone, so a hand edit cannot reset the whole settings file. */
 export const ProjectRuntimes = Schema.Record(Schema.String, Schema.Unknown).pipe(
   Schema.decodeTo(
@@ -141,7 +167,7 @@ export const ProjectRuntimes = Schema.Record(Schema.String, Schema.Unknown).pipe
         const kept: Record<ProjectRuntimeId, ProjectRuntimeConfig> = {};
         for (const [key, value] of Object.entries(entries)) {
           const id = decodeRuntimeId(key);
-          const config = decodeRuntimeConfig(value);
+          const config = decodeSavedRuntimeConfig(value);
           if (Option.isSome(id) && Option.isSome(config)) kept[id.value] = config.value;
         }
         return kept;
@@ -156,7 +182,9 @@ export const invalidProjectRuntimeIds = (raw: unknown): ReadonlyArray<string> =>
   const runtimes = (raw as { readonly runtimes?: unknown }).runtimes;
   if (typeof runtimes !== "object" || runtimes === null || Array.isArray(runtimes)) return [];
   return Object.entries(runtimes).flatMap(([key, value]) =>
-    Option.isSome(decodeRuntimeId(key)) && Option.isSome(decodeRuntimeConfig(value)) ? [] : [key],
+    Option.isSome(decodeRuntimeId(key)) && Option.isSome(decodeSavedRuntimeConfig(value))
+      ? []
+      : [key],
   );
 };
 

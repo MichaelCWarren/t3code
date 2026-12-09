@@ -66,6 +66,7 @@ import { secretProviderDefinitions } from "./secrets/secretProviderDefinitions.t
 import {
   ensureProjectRuntimeWritesAllowed,
   warnAboutInvalidRuntimes,
+  warnAboutUnsafeRunningPatterns,
 } from "./projectRuntimes/projectRuntimeSettingsValidation.ts";
 import { watchDirectoryReplacements } from "./watchDirectoryReplacements.ts";
 import {
@@ -1141,6 +1142,7 @@ const make = Effect.gen(function* () {
         });
       } else {
         yield* warnAboutInvalidRuntimes(rawSettings, settingsPath);
+        yield* warnAboutUnsafeRunningPatterns(settings.runtimes, settingsPath);
       }
     }
     // Settings saved by a server that kept the mode in `compactIdleThreads` move

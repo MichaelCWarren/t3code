@@ -1,4 +1,4 @@
-import type { ProjectRuntimeConfig } from "@t3tools/contracts";
+import type { ProjectRuntimeConfig, RuntimeMissingError } from "@t3tools/contracts";
 import { toHostPath, toRuntimePath } from "@t3tools/shared/projectRuntimes";
 import * as Cause from "effect/Cause";
 import * as Context from "effect/Context";
@@ -28,12 +28,11 @@ import {
   type RoutedGitPlan,
   type RuntimeGitUnavailableError,
 } from "./RuntimeGitRouter.ts";
-import { parseGitInvocation } from "./gitCommandKind.ts";
+import { parseGitInvocation, type GitInvocation } from "./gitCommandKind.ts";
 
 const MAX_PENDING_STDERR_BYTES = 64 * 1024;
 const STDERR_DRAIN_AFTER_EXIT = "1 second";
 const STOP_BUDGET = "10 seconds";
-const STDOUT_MAPPED_SUBCOMMANDS: ReadonlySet<string> = new Set(["rev-parse", "worktree"]);
 const PATH_LIST_ENV_NAMES: ReadonlySet<string> = new Set(["GIT_ALTERNATE_OBJECT_DIRECTORIES"]);
 
 type Spawner = ChildProcessSpawner.ChildProcessSpawner["Service"];
@@ -48,7 +47,7 @@ const isGitCommand = (command: ChildProcess.StandardCommand) => {
   return name === "git" || name === "git.exe";
 };
 
-const toPlatformError = (error: RuntimeGitUnavailableError) =>
+const toPlatformError = (error: RuntimeGitUnavailableError | RuntimeMissingError) =>
   PlatformError.systemError({
     _tag: "Unknown",
     module: "ChildProcess",
@@ -133,17 +132,40 @@ const mapArgsToRuntime = (
   return mapped;
 };
 
+const OUTPUT_PREFIXES = ["worktree ", "alternate: "] as const;
+
 const mapOutputToHost = (text: string, mapPath: (path: string) => string) =>
   text
     .split(/(\r?\n|\0)/)
-    .map((piece) =>
-      isAbsolutePath(piece)
-        ? mapPath(piece)
-        : piece.startsWith("worktree /")
-          ? `worktree ${mapPath(piece.slice("worktree ".length))}`
-          : piece,
-    )
+    .map((piece) => {
+      if (isAbsolutePath(piece)) return mapPath(piece);
+      const prefix = OUTPUT_PREFIXES.find((candidate) => piece.startsWith(`${candidate}/`));
+      return prefix === undefined ? piece : `${prefix}${mapPath(piece.slice(prefix.length))}`;
+    })
     .join("");
+
+const printsPaths = (invocation: GitInvocation, args: ReadonlyArray<string>) => {
+  switch (invocation.subcommand) {
+    case "rev-parse":
+    case "worktree":
+    case "count-objects":
+      return true;
+    case "submodule":
+      return invocation.rest[0] === "foreach";
+    case "for-each-ref":
+      return args.some((arg) => arg.includes("%(worktreepath)"));
+    default:
+      return false;
+  }
+};
+
+// A read that fell back to the host must not fetch missing objects from a remote on its own.
+const withoutLazyFetch = (command: ChildProcess.StandardCommand) =>
+  ChildProcess.make(command.command, command.args, {
+    ...command.options,
+    env: { ...command.options.env, GIT_NO_LAZY_FETCH: "1" },
+    ...(command.options.env === undefined ? { extendEnv: true } : {}),
+  });
 
 type Launched =
   | { readonly _tag: "ready"; readonly handle: Handle }
@@ -166,10 +188,8 @@ export const decorate = (native: Spawner): Spawner => {
     const mapsPaths = pathMap.length > 0;
     // Callers often spawn git from the server's own folder with `-C`, and the runtime may not
     // see that folder, so git starts in the folder it would end up in.
-    const { argsInEffectiveDirectory: args } = parseGitInvocation(
-      command.args.map(wordText),
-      command.options.cwd,
-    );
+    const invocation = parseGitInvocation(command.args.map(wordText), command.options.cwd);
+    const { argsInEffectiveDirectory: args } = invocation;
     const explicit = forwardedGitEnvironment(command.options.env);
     const exec = yield* Effect.try({
       try: () =>
@@ -219,7 +239,7 @@ export const decorate = (native: Spawner): Spawner => {
     const out = yield* Queue.unbounded<Uint8Array, Cause.Done>();
     // Settles once the marker is found or the parser gives up on it; git is not read until then.
     const markerDecided = yield* Deferred.make<RuntimeProcessMarker | undefined>();
-    const parser = makeRuntimeMarkerParser();
+    const parser = makeRuntimeMarkerParser(exec.execId);
     const pending: Array<Uint8Array> = [];
     let pendingBytes = 0;
     const pendingStderr = () => new TextDecoder().decode(Buffer.concat(pending));
@@ -227,8 +247,12 @@ export const decorate = (native: Spawner): Spawner => {
     const offerScanned = (text: string) =>
       text === "" ? Effect.void : Queue.offer(out, Buffer.from(text, "latin1"));
     const onStderr = Effect.fnUntraced(function* (chunk: Uint8Array) {
-      if (parser.decided()) {
+      if (parser.settled()) {
         yield* Queue.offer(out, chunk);
+        return;
+      }
+      if (parser.decided()) {
+        yield* offerScanned(parser.push(Buffer.from(chunk).toString("latin1")).output);
         return;
       }
       if (pendingBytes < MAX_PENDING_STDERR_BYTES) {
@@ -258,7 +282,11 @@ export const decorate = (native: Spawner): Spawner => {
       ? yield* Deferred.await(markerDecided)
       : undefined;
 
-    if (marker === undefined && typeof first === "number" && isRuntimeFailureExit(runtime, first)) {
+    if (
+      marker === undefined &&
+      typeof first === "number" &&
+      isRuntimeFailureExit(runtime, first, false)
+    ) {
       return {
         _tag: "runtimeFailed",
         code: first,
@@ -267,15 +295,19 @@ export const decorate = (native: Spawner): Spawner => {
     }
 
     const failedMidCall = yield* Effect.cached(
-      handle.exitCode.pipe(
-        Effect.filterOrElse(
-          (code) => !isRuntimeFailureExit(runtime, code),
-          (code) =>
-            router
-              .runtimeFailed(plan, { code, stderr: marker === undefined ? pendingStderr() : "" })
-              .pipe(Effect.flatMap(({ error }) => Effect.fail(toPlatformError(error)))),
-        ),
-      ),
+      Effect.gen(function* () {
+        const code = yield* handle.exitCode;
+        if (marker === undefined) {
+          if (!isRuntimeFailureExit(runtime, code, false)) return code;
+          const { error } = yield* router.runtimeFailed(plan, { code, stderr: pendingStderr() });
+          return yield* toPlatformError(error);
+        }
+        yield* Fiber.await(reader).pipe(Effect.timeoutOption(STDERR_DRAIN_AFTER_EXIT));
+        if (!parser.cwdMissing()) return code;
+        return yield* toPlatformError(
+          unavailableError(target, "folder-missing", plan.effectiveDirectory),
+        );
+      }),
     );
 
     if (marker !== undefined) {
@@ -293,8 +325,7 @@ export const decorate = (native: Spawner): Spawner => {
       );
     }
 
-    const mapStdout =
-      mapsPaths && plan.subcommand !== undefined && STDOUT_MAPPED_SUBCOMMANDS.has(plan.subcommand);
+    const mapStdout = mapsPaths && printsPaths(invocation, args);
     const stdout = mapStdout
       ? Stream.fromEffect(
           Stream.mkString(Stream.decodeText(handle.stdout)).pipe(
@@ -338,7 +369,7 @@ export const decorate = (native: Spawner): Spawner => {
     if (failure.fallback === "fail") return yield* failWith(failure.error);
     if (failure.fallback === "host") {
       yield* Effect.annotateCurrentSpan("git.fallback", "host");
-      return yield* native.spawn(command);
+      return yield* native.spawn(withoutLazyFetch(command));
     }
     yield* Effect.annotateCurrentSpan("git.fallback", "start");
     yield* router.restart(plan).pipe(Effect.mapError(toPlatformError));
@@ -357,7 +388,7 @@ export const decorate = (native: Spawner): Spawner => {
       .pipe(Effect.mapError(toPlatformError));
     if (plan._tag === "host") {
       yield* Effect.annotateCurrentSpan({ "git.routed": false, "git.fallback": plan.fallback });
-      return yield* native.spawn(command);
+      return yield* native.spawn(plan.fallback === "host" ? withoutLazyFetch(command) : command);
     }
     yield* Effect.annotateCurrentSpan({
       "git.routed": true,
@@ -374,7 +405,11 @@ export const decorate = (native: Spawner): Spawner => {
         return yield* native.spawn(command);
       }
       const router = (yield* GitRuntimeRouterSlot).current;
-      if (router === undefined || !router.active() || (yield* GitOnHost)) {
+      if (
+        router === undefined ||
+        !router.active(command.args.map(wordText), command.options.cwd) ||
+        (yield* GitOnHost)
+      ) {
         return yield* native.spawn(command);
       }
       return yield* spawnGit(command, router);

@@ -88,6 +88,11 @@ const getHttpMcpEndpointHost = (address: NetAddress.IpAddress): string =>
     ? "127.0.0.1"
     : NetAddress.formatUrlHostString(NetAddress.formatIp(address));
 
+export const mcpHttpEndpoint = (address: HttpServer.HttpServer["Service"]["address"]): string =>
+  NetAddress.isInetAddress(address)
+    ? `http://${getHttpMcpEndpointHost(address.address)}:${address.port}/mcp`
+    : "http://127.0.0.1/mcp";
+
 const makeWithOptions = Effect.fn("McpSessionRegistry.make")(function* (
   options: McpSessionRegistryOptions = {},
 ) {
@@ -110,9 +115,7 @@ const makeWithOptions = Effect.fn("McpSessionRegistry.make")(function* (
         ),
       });
   const livenessWindowMs = options.livenessWindowMs ?? DEFAULT_LIVENESS_WINDOW_MS;
-  const endpoint = NetAddress.isInetAddress(httpServer.address)
-    ? `http://${getHttpMcpEndpointHost(httpServer.address.address)}:${httpServer.address.port}/mcp`
-    : "http://127.0.0.1/mcp";
+  const endpoint = mcpHttpEndpoint(httpServer.address);
 
   const hashToken = (token: string) =>
     digest

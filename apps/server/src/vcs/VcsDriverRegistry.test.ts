@@ -138,6 +138,10 @@ describe("VcsDriverRegistry", () => {
             }),
           routesReadsToRuntime: () => Effect.succeed(readsInRuntime),
           tempDirectory: () => Effect.undefined,
+          backgroundBlocked: () => Effect.succeed(false),
+          versionKey: () => Effect.succeed("host"),
+          startRefusal: () => Effect.undefined,
+          worktreeLayoutTarget: () => Effect.undefined,
         });
 
         yield* Effect.gen(function* () {

@@ -98,6 +98,7 @@ export const PROJECT_RUNTIME_PRESETS: ReadonlyArray<ProjectRuntimePreset> = [
       },
       start: { args: [...DOCKER_COMPOSE, "up", "-d", "app"] },
       stop: { args: [...DOCKER_COMPOSE, "stop", "app"] },
+      ports: { args: [...DOCKER_COMPOSE, "ps", "--format", "json"] },
       exec: {
         args: [...DOCKER_COMPOSE, "exec", "-T", "app"],
         ttyArgs: [...DOCKER_COMPOSE, "exec", "app"],
@@ -117,6 +118,7 @@ export const PROJECT_RUNTIME_PRESETS: ReadonlyArray<ProjectRuntimePreset> = [
       },
       start: { args: ["docker", "start", "{name}"] },
       stop: { args: ["docker", "stop", "{name}"] },
+      ports: { args: ["docker", "port", "{name}"] },
       exec: {
         args: ["docker", "exec", "-i", "{name}"],
         ttyArgs: ["docker", "exec", "-i", "-t", "{name}"],

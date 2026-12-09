@@ -96,3 +96,35 @@ describe("browser target resolver", () => {
     }
   });
 });
+
+describe("sharesEnvironmentMachine", () => {
+  const environmentId = EnvironmentId.make("environment-1");
+
+  beforeEach(() => readPreparedConnection.mockReset());
+
+  it("is true for a web client on the server's loopback", async () => {
+    readPreparedConnection.mockReturnValue({ httpBaseUrl: "http://127.0.0.1:3773" });
+    const { sharesEnvironmentMachine } = await import("./browserTargetResolver");
+    expect(sharesEnvironmentMachine(environmentId, "unknown")).toBe(true);
+  });
+
+  it("is false for relay and LAN connections", async () => {
+    const { sharesEnvironmentMachine } = await import("./browserTargetResolver");
+    for (const httpBaseUrl of ["https://relay.example.com", "http://192.168.1.25:3773"]) {
+      readPreparedConnection.mockReturnValue({ httpBaseUrl });
+      expect(sharesEnvironmentMachine(environmentId, "unknown")).toBe(false);
+    }
+  });
+
+  it("trusts a local forward locality", async () => {
+    readPreparedConnection.mockReturnValue({ httpBaseUrl: "https://relay.example.com" });
+    const { sharesEnvironmentMachine } = await import("./browserTargetResolver");
+    expect(sharesEnvironmentMachine(environmentId, "local")).toBe(true);
+  });
+
+  it("is false without a prepared connection", async () => {
+    readPreparedConnection.mockReturnValue(undefined);
+    const { sharesEnvironmentMachine } = await import("./browserTargetResolver");
+    expect(sharesEnvironmentMachine(environmentId, "unknown")).toBe(false);
+  });
+});

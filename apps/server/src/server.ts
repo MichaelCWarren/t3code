@@ -256,6 +256,8 @@ import * as ProjectStore from "./orchestration-v2/ProjectStore.ts";
 import * as ProjectRuntimeResolver from "./projectRuntimes/ProjectRuntimeResolver.ts";
 import * as RuntimeGitRouter from "./projectRuntimes/git/RuntimeGitRouter.ts";
 import * as RuntimePanels from "./projectRuntimes/panels/RuntimePanels.ts";
+import * as RuntimeExecCleanup from "./projectRuntimes/RuntimeExecCleanup.ts";
+import * as RuntimePortsLayer from "./projectRuntimes/runtimePortsLayer.ts";
 import * as RuntimeService from "./projectRuntimes/RuntimeService.ts";
 import * as RuntimeStartApprovals from "./projectRuntimes/RuntimeStartApprovals.ts";
 import * as RuntimeStartApprovalWrites from "./projectRuntimes/RuntimeStartApprovalWrites.ts";
@@ -786,18 +788,25 @@ const layerProjectRuntimeResolver = ProjectRuntimeResolver.layer.pipe(
 // Read at build time by the policy and the Claude and Codex adapters, so it sits below hydration.
 const layerRuntimes = RuntimeSessions.layer.pipe(
   Layer.provideMerge(
-    RuntimePanels.layer.pipe(
+    RuntimeExecCleanup.layer.pipe(
       Layer.provide(layerProjectRuntimeResolver),
       Layer.provide(ProcessRunner.layer),
       Layer.provide(ProjectStore.layer),
-      Layer.provide(ProjectionStoreV2.layer),
       Layer.provideMerge(
-        RuntimeService.layer.pipe(
+        RuntimePanels.layer.pipe(
           Layer.provide(layerProjectRuntimeResolver),
           Layer.provide(ProcessRunner.layer),
           Layer.provide(ProjectStore.layer),
-          Layer.provide(RuntimeStartApprovals.layer),
-          Layer.provide(layerServerSettings),
+          Layer.provide(ProjectionStoreV2.layer),
+          Layer.provideMerge(
+            RuntimeService.layer.pipe(
+              Layer.provide(layerProjectRuntimeResolver),
+              Layer.provide(ProcessRunner.layer),
+              Layer.provide(ProjectStore.layer),
+              Layer.provide(RuntimeStartApprovals.layer),
+              Layer.provide(layerServerSettings),
+            ),
+          ),
         ),
       ),
     ),
@@ -856,6 +865,7 @@ const layerRuntimeCoreDependenciesBase = Layer.mergeAll(
   ProviderInstallation.layer,
   ReplayMarkers.layer,
   Layer.effectDiscard(ProjectSettingsOverrideSweep.sweep),
+  RuntimePortsLayer.layer,
 ).pipe(
   Layer.provideMerge(layerOrchestrationApplication),
   // One hub, which the feeders above and the workflow store inside the runtime publish to.
@@ -864,7 +874,10 @@ const layerRuntimeCoreDependenciesBase = Layer.mergeAll(
     Layer.mergeAll(
       layerTaskFolders,
       LayoutCommandApprovalWrites.layer,
-      RuntimeStartApprovalWrites.layer.pipe(Layer.provide(ProjectionStoreV2.layer)),
+      RuntimeStartApprovalWrites.layer.pipe(
+        Layer.provide(ProjectionStoreV2.layer),
+        Layer.provide(RuntimeStartApprovals.layer),
+      ),
     ),
   ),
   Layer.provideMerge(RuntimeLayer.layerEventInfrastructure),

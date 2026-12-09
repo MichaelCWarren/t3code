@@ -5,6 +5,7 @@ import {
   McpCapabilityUnavailableError,
   OrchestratorMcpFailure,
   PreviewAutomationUnavailableError,
+  type ProjectRuntimePathMapEntry,
   type ProviderInstanceId,
   type ProviderInteractionMode,
   type OrchestrationV2LinkedSender,
@@ -16,6 +17,7 @@ import type * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as Fiber from "effect/Fiber";
 import type { McpToolExposureMode } from "@t3tools/provider-core/server/mcpSession";
+import { toHostPath, toRuntimePath } from "@t3tools/shared/projectRuntimes";
 import { formatThreadLink, hostedThreadLink } from "@t3tools/shared/threadLinks";
 
 const ALL_MCP_CAPABILITIES = [
@@ -176,11 +178,28 @@ export interface McpInvocationScope {
    * see the URL they were configured with, so links they must fetch carry it. Unset in-process.
    */
   readonly origin?: string | undefined;
+  /** False while this environment has no runtime configured; `/mcp` reads it per request. */
+  readonly runtimes?: boolean;
   /** False when the calling thread's project is on no forge T3 reads; `/mcp` reads it per request. */
   readonly forge?: boolean;
   /** Set from `t3-tool-exposure` when an ACP client defers optional T3 MCP tools. */
   readonly toolExposure?: McpToolExposureMode | undefined;
+  /** Set for a thread whose agent runs in a runtime; its paths differ from the host's. */
+  readonly runtimePathMap?: ReadonlyArray<ProjectRuntimePathMapEntry>;
 }
+
+/** A path the calling agent gave, as the host knows it. */
+export const hostPathFromCaller = (
+  scope: Pick<McpInvocationScope, "runtimePathMap">,
+  path: string,
+): string => (scope.runtimePathMap === undefined ? path : toHostPath(scope.runtimePathMap, path));
+
+/** A host path, as the calling agent can open it. */
+export const callerPathFromHost = (
+  scope: Pick<McpInvocationScope, "runtimePathMap">,
+  path: string,
+): string =>
+  scope.runtimePathMap === undefined ? path : toRuntimePath(scope.runtimePathMap, path);
 
 /**
  * T3 Code renders `t3-thread://` links as thread chips. Other MCP clients cannot open them, so
@@ -287,6 +306,13 @@ export const hiddenWithoutForge = (): boolean => {
   const fiber = Fiber.getCurrent();
   const scope = fiber && Context.getOrUndefined(fiber.context, McpInvocationContext);
   return scope?.forge !== false;
+};
+
+/** `McpSchema.EnabledWhen` for the runtime tools, hidden where this environment has no runtime. */
+export const hiddenWithoutRuntimes = (): boolean => {
+  const fiber = Fiber.getCurrent();
+  const scope = fiber && Context.getOrUndefined(fiber.context, McpInvocationContext);
+  return scope?.runtimes !== false;
 };
 
 export type McpCapabilityError<C extends McpCapability> = C extends "preview"

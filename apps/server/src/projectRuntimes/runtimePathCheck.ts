@@ -18,7 +18,12 @@ import { makeFindDotGit, makeFindGitCommonDir } from "../project/owningProject.t
 import { ProcessRunner } from "../processRunner.ts";
 import { isWithinRoot } from "../workspace/KnownWorkspaces.ts";
 import { gitTempDirectory } from "./git/gitTempDirectory.ts";
-import { buildRuntimeExec, isRuntimeFailureExit, runtimeDiagnostics } from "./runtimeExec.ts";
+import {
+  buildRuntimeExec,
+  inspectRuntimeStderr,
+  isRuntimeFailureExit,
+  runtimeDiagnostics,
+} from "./runtimeExec.ts";
 
 const CHECK_TIMEOUT = Duration.seconds(30);
 const MARKER_PREFIX = ".t3-runtime-check-";
@@ -33,7 +38,17 @@ export interface RuntimePathCheckResult {
   readonly warning?: { readonly expected: string; readonly actual: string };
   /** Default provider homes the runtime cannot see; the provider still runs, with its own history. */
   readonly unsharedHomes?: ReadonlyArray<RuntimePathProblem>;
+  /** Set when the runtime could not open a connection to T3 Code's MCP endpoint; `url` is what it tried. */
+  readonly mcpUnreachable?: { readonly url: string };
 }
+
+/** Swaps the host part of a URL for the address the runtime reaches the host by. */
+export const runtimeHostUrl = (url: string, runtime: Pick<ProjectRuntimeConfig, "hostAddress">) => {
+  if (runtime.hostAddress === undefined) return url;
+  const parsed = new URL(url);
+  parsed.hostname = runtime.hostAddress;
+  return parsed.toString();
+};
 
 /** How messages name a path on the machine the server runs on. */
 export const runtimeHostLabel = (platform: NodeJS.Platform) =>
@@ -52,6 +67,27 @@ export const formatUnsharedHomeWarning = (
 ) =>
   `${home.runtimePath.startsWith("~/") ? home.runtimePath : home.hostPath} isn't shared with ${displayName}, so ${providerName} there can't resume earlier conversations or show their history.`;
 
+export const formatMcpUnreachableWarning = (displayName: string, url: string) =>
+  `Agents in ${displayName} can't reach T3 Code at ${url}, so they run without T3 Code's tools. ${displayName}'s host address, and the address T3 Code listens on, must be reachable from inside it.`;
+
+const MCP_PROBE_PREFIX = "t3-mcp:";
+
+const shellQuote = (value: string) => `'${value.replaceAll("'", "'\\''")}'`;
+
+// Any HTTP answer, even a 401, proves the endpoint is reachable. Stderr is silenced and the probe
+// always succeeds so it cannot change the script's exit status.
+const mcpProbeScript = (url: string) =>
+  [
+    `probe_url=${shellQuote(url)}`,
+    "if command -v curl >/dev/null 2>&1; then",
+    `  if curl -s -o /dev/null --max-time 5 "$probe_url" >/dev/null 2>&1; then echo ${MCP_PROBE_PREFIX}reachable; else echo ${MCP_PROBE_PREFIX}unreachable; fi`,
+    "elif command -v wget >/dev/null 2>&1; then",
+    '  out=$(wget -S -O /dev/null -T 5 -t 1 "$probe_url" 2>&1 || true)',
+    `  case $out in *"HTTP/"*) echo ${MCP_PROBE_PREFIX}reachable;; *) echo ${MCP_PROBE_PREFIX}unreachable;; esac`,
+    "fi",
+    "true",
+  ].join("\n");
+
 const checkScript = [
   "pwd",
   'while [ "$#" -ge 3 ]; do',
@@ -68,6 +104,8 @@ export const runRuntimePathCheck = Effect.fn("runtimePathCheck.run")(function* (
   readonly runtime: ProjectRuntimeConfig;
   readonly runtimeId: string;
   readonly projectRoot: string;
+  /** The host's MCP URL; when set, the same exec checks the runtime can connect to it. */
+  readonly mcpEndpoint?: string;
   readonly paths: ReadonlyArray<{ readonly label: RuntimePathLabel; readonly hostPath: string }>;
   /** Checked like `paths`, but one the runtime cannot see is reported, not failed. */
   readonly defaultHomes?: ReadonlyArray<{
@@ -202,6 +240,8 @@ export const runRuntimePathCheck = Effect.fn("runtimePathCheck.run")(function* (
         timedOut,
         ...diagnostics,
       });
+    const probedUrl =
+      input.mcpEndpoint === undefined ? undefined : runtimeHostUrl(input.mcpEndpoint, runtime);
     const exec = yield* Effect.try({
       try: () =>
         buildRuntimeExec({
@@ -210,7 +250,7 @@ export const runRuntimePathCheck = Effect.fn("runtimePathCheck.run")(function* (
           command: "sh",
           args: [
             "-c",
-            checkScript,
+            probedUrl === undefined ? checkScript : `${checkScript}\n${mcpProbeScript(probedUrl)}`,
             "t3-path-check",
             ...checked.flatMap(({ runtimePath, marker, token }) => [runtimePath, marker, token]),
           ],
@@ -234,16 +274,24 @@ export const runRuntimePathCheck = Effect.fn("runtimePathCheck.run")(function* (
       })
       .pipe(Effect.mapError((error) => commandError(null, false, { diagnostics: error.message })));
     if (result.timedOut) return yield* commandError(null, true);
-    if (isRuntimeFailureExit(runtime, result.code)) {
+    if (
+      isRuntimeFailureExit(
+        runtime,
+        result.code,
+        inspectRuntimeStderr(result.stderr, exec.execId).markerSeen,
+      )
+    ) {
       return yield* new RuntimeUnavailableError({
         runtimeId,
         displayName: runtime.displayName,
         exitCode: result.code!,
-        ...runtimeDiagnostics(result.stderr, result.stdout),
+        ...runtimeDiagnostics(result.stderr, result.stdout, exec.execId),
       });
     }
 
-    const [actualDirectory, ...statuses] = result.stdout.trim().split("\n");
+    const [actualDirectory, ...outputLines] = result.stdout.trim().split("\n");
+    const probeLine = outputLines.find((line) => line.startsWith(MCP_PROBE_PREFIX));
+    const statuses = outputLines.filter((line) => !line.startsWith(MCP_PROBE_PREFIX));
     const parsed = statuses.map((line) => PATH_STATUSES.find((status) => status === line.trim()));
     if (
       result.code !== 0 ||
@@ -254,7 +302,7 @@ export const runRuntimePathCheck = Effect.fn("runtimePathCheck.run")(function* (
       return yield* commandError(
         result.code,
         false,
-        runtimeDiagnostics(result.stderr, result.stdout),
+        runtimeDiagnostics(result.stderr, result.stdout, exec.execId),
       );
     }
 
@@ -282,6 +330,9 @@ export const runRuntimePathCheck = Effect.fn("runtimePathCheck.run")(function* (
       checkedCount: candidates.length,
       ...(warn ? { warning: { expected, actual } } : {}),
       ...(unsharedHomes.length === 0 ? {} : { unsharedHomes }),
+      ...(probedUrl !== undefined && probeLine === `${MCP_PROBE_PREFIX}unreachable`
+        ? { mcpUnreachable: { url: probedUrl } }
+        : {}),
     };
   }).pipe(Effect.ensuring(removeMarkers));
 });

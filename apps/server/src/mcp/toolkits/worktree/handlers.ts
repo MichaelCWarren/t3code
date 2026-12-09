@@ -43,14 +43,29 @@ const handlers = {
     Effect.gen(function* () {
       const scope = yield* McpInvocationContext.McpInvocationContext;
       const service = yield* WorktreeMcpService.WorktreeMcpService;
-      return yield* service.handoff(scope, input);
+      const result = yield* service.handoff(scope, input);
+      return {
+        ...result,
+        worktreePath: McpInvocationContext.callerPathFromHost(scope, result.worktreePath),
+      };
     }),
   ),
   t3_worktree_status: McpToolAccess.readsAsCaller(() =>
     Effect.gen(function* () {
       const scope = yield* McpInvocationContext.McpInvocationContext;
       const service = yield* WorktreeMcpService.WorktreeMcpService;
-      return yield* service.status(scope);
+      const result = yield* service.status(scope);
+      return {
+        ...result,
+        worktreePath:
+          result.worktreePath === null
+            ? null
+            : McpInvocationContext.callerPathFromHost(scope, result.worktreePath),
+        projectWorkspaceRoot: McpInvocationContext.callerPathFromHost(
+          scope,
+          result.projectWorkspaceRoot,
+        ),
+      };
     }),
   ),
 } satisfies McpToolAccess.Handlers<typeof WorktreeToolkit.tools>;

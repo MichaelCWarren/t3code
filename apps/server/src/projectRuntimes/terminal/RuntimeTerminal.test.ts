@@ -18,13 +18,16 @@ import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as Path from "effect/Path";
 import * as TestClock from "effect/testing/TestClock";
+import * as ChildProcessSpawner from "effect/process/ChildProcessSpawner";
 import { ProjectionStoreV2 } from "../../orchestration-v2/ProjectionStore.ts";
 import { ProjectStoreV2, type ProjectRow } from "../../orchestration-v2/ProjectStore.ts";
 import * as ProcessRunner from "../../processRunner.ts";
 import {
   ProjectRuntimeResolver,
+  runtimeMissingError,
   type ProjectRuntimeResolution,
 } from "../ProjectRuntimeResolver.ts";
+import { RuntimeExecCleanup } from "../RuntimeExecCleanup.ts";
 import { RuntimeService, type RuntimeReady } from "../RuntimeService.ts";
 import * as NodePtyAdapter from "../../terminal/NodePtyAdapter.ts";
 import { buildRuntimeExec, HOST_RUNTIME_KEY, type RuntimeProcessMarker } from "../runtimeExec.ts";
@@ -42,7 +45,7 @@ const SHELL_LINE = `${RUNTIME_SHELL_PREFIX}/usr/bin/fish`;
 const READY_LINE = "T3_RUNTIME_ENV_READY";
 
 const pushAll = (chunks: ReadonlyArray<string>) => {
-  const filter = makeRuntimeTerminalFilter();
+  const filter = makeRuntimeTerminalFilter(EXEC_ID);
   const output = chunks.map((chunk) => filter.push(chunk)).join("");
   return { filter, output };
 };
@@ -80,7 +83,7 @@ describe("runtime terminal output filter", () => {
 
   it("gives up holding output after 8 KiB without a shell-start line", () => {
     const chunks = ["a".repeat(3000), "b".repeat(3000), "c".repeat(3000)];
-    const filter = makeRuntimeTerminalFilter();
+    const filter = makeRuntimeTerminalFilter(EXEC_ID);
     assert.strictEqual(filter.push(chunks[0]!), "");
     assert.strictEqual(filter.push(chunks[1]!), "");
     const released = filter.push(chunks[2]!);
@@ -99,19 +102,19 @@ describe("runtime terminal output filter", () => {
     assert.isTrue(filter.envReady());
     assert.strictEqual(filter.reason(), "warming up");
 
-    const cut = makeRuntimeTerminalFilter();
+    const cut = makeRuntimeTerminalFilter(EXEC_ID);
     assert.strictEqual(cut.push(`${READY_LINE}\nTOKEN=echoed-s3cret`), "");
     assert.strictEqual(cut.flush(), "");
     assert.strictEqual(cut.reason(), null);
 
-    const long = makeRuntimeTerminalFilter();
+    const long = makeRuntimeTerminalFilter(EXEC_ID);
     assert.strictEqual(long.push(`${READY_LINE}\nTOKEN=echoed-s3cret${"x".repeat(9000)}`), "");
     assert.strictEqual(long.push(`${"y".repeat(9000)}\nNEXT=echoed-s3cret\n`), "");
     assert.strictEqual(long.push(`${SHELL_LINE}\n$ `), "$ ");
   });
 
   it("flushes a held partial line before the exit", () => {
-    const filter = makeRuntimeTerminalFilter();
+    const filter = makeRuntimeTerminalFilter(EXEC_ID);
     assert.strictEqual(filter.push("no newline yet"), "");
     assert.strictEqual(filter.flush(), "no newline yet");
     assert.strictEqual(filter.reason(), "no newline yet");
@@ -158,7 +161,7 @@ const makeFakeHost = (): FakeHost => {
   };
 };
 
-const wrap = (failureExitCode: number | null = 125, envPreamble?: string) => {
+const wrap = (failureExitCode: number | null = 125, envPreamble?: string, runtimeCwd?: string) => {
   const host = makeFakeHost();
   const stops: RuntimeProcessMarker[] = [];
   const failures: string[] = [];
@@ -173,6 +176,8 @@ const wrap = (failureExitCode: number | null = 125, envPreamble?: string) => {
         ...(failureExitCode === null ? {} : { failureExitCode }),
       },
     },
+    execId: EXEC_ID,
+    ...(runtimeCwd === undefined ? {} : { runtimeCwd }),
     ...(envPreamble === undefined ? {} : { envPreamble }),
     stopInside: (marker) => stops.push(marker),
     onRuntimeFailure: (reason) => failures.push(reason),
@@ -199,6 +204,12 @@ describe("wrapped runtime terminal process", () => {
     after.host.emitExit({ exitCode: 125, signal: null });
     assert.strictEqual(after.handle.failureMessage(125), null);
     assert.deepStrictEqual(after.failures, []);
+
+    const markedOnly = wrap();
+    markedOnly.host.emitData(`${MARKER_LINE}\r\n`);
+    markedOnly.host.emitExit({ exitCode: 125, signal: null });
+    assert.strictEqual(markedOnly.handle.failureMessage(125), null);
+    assert.deepStrictEqual(markedOnly.failures, []);
 
     const quiet = wrap();
     quiet.host.emitExit({ exitCode: 125, signal: null });
@@ -237,6 +248,39 @@ describe("wrapped runtime terminal process", () => {
     process.kill("SIGTERM");
     assert.deepStrictEqual(host.kills, ["SIGTERM"]);
     assert.deepStrictEqual(stops, []);
+  });
+
+  it("a kill before the marker stops inside once it arrives", () => {
+    const { host, process, stops } = wrap();
+    process.kill("SIGTERM");
+    assert.deepStrictEqual(stops, []);
+    host.emitData(`${MARKER_LINE}\r\n`);
+    assert.deepStrictEqual(stops, [{ pid: 10, pgid: 10, execId: EXEC_ID }]);
+    host.emitData(`${SHELL_LINE}\r\n`);
+    assert.lengthOf(stops, 1);
+  });
+
+  it("closes at once when the output overflows before the terminal is ready", () => {
+    const { host, process, handle } = wrap(125, "TOKEN=big-s3cret\n\n");
+    process.write("typed\r");
+    host.emitData("x".repeat(9000));
+    assert.deepStrictEqual(host.kills, [undefined]);
+    host.emitData(`${READY_LINE}\n`);
+    assert.deepStrictEqual(host.writes, []);
+    host.emitExit({ exitCode: 0, signal: 1 });
+    assert.include(handle.failureMessage(0) ?? "", "8 KiB");
+    assert.include(handle.failureMessage(0) ?? "", "Devcontainer");
+  });
+
+  it("names the missing folder instead of reporting a runtime failure", () => {
+    const { host, handle, failures } = wrap(125, "TOKEN=cwd-s3cret\n\n", "/work/gone");
+    host.emitData(`${MARKER_LINE}\r\n${READY_LINE}\r\n`);
+    host.emitData(`T3_RUNTIME_CWD_MISSING exec=${EXEC_ID}\r\n`);
+    host.emitExit({ exitCode: 126, signal: null });
+    const message = handle.failureMessage(126) ?? "";
+    assert.include(message, "/work/gone");
+    assert.include(message, "doesn't exist inside the runtime");
+    assert.deepStrictEqual(failures, []);
   });
 
   it("does not stop inside once the process has exited", () => {
@@ -333,6 +377,8 @@ interface LaunchOptions {
   readonly hostEnv?: NodeJS.ProcessEnv;
   readonly cwd?: string;
   readonly worktreePath?: string | null;
+  readonly lookupFails?: boolean;
+  readonly runner?: Layer.Layer<ProcessRunner.ProcessRunner>;
 }
 
 const launchWith = (options: LaunchOptions) =>
@@ -350,9 +396,13 @@ const launchWith = (options: LaunchOptions) =>
     const stores = Layer.mergeAll(
       Layer.mock(ProjectionStoreV2)({
         getThreadShell: () =>
-          Effect.succeed(
-            options.threadProject == null ? null : ({ projectId: options.threadProject } as never),
-          ),
+          options.lookupFails
+            ? Effect.fail(new Error("lookup failed") as never)
+            : Effect.succeed(
+                options.threadProject == null
+                  ? null
+                  : ({ projectId: options.threadProject } as never),
+              ),
       }),
       Layer.mock(ProjectStoreV2)({
         get: (projectId) =>
@@ -390,8 +440,18 @@ const launchWith = (options: LaunchOptions) =>
             ),
           ),
         reportExecExit: () => Effect.void,
+        reportMissing: ({ projectId, resolution }) =>
+          Effect.fail(runtimeMissingError(projectId, resolution)),
       }),
-      ProcessRunner.layer.pipe(Layer.provide(NodeServices.layer), Layer.provide(NodeCrypto.layer)),
+      Layer.mock(RuntimeExecCleanup)({
+        remember: () => () => {},
+        stopInside: () => Effect.void,
+      }),
+      options.runner ??
+        ProcessRunner.layer.pipe(
+          Layer.provide(NodeServices.layer),
+          Layer.provide(NodeCrypto.layer),
+        ),
     );
     const terminal = yield* make.pipe(Effect.provide(stores));
     const result = yield* terminal
@@ -434,6 +494,22 @@ describe("RuntimeTerminal.launch", () => {
       assert.deepStrictEqual(result, Exit.succeed(Option.none()));
       assert.deepStrictEqual(resolverCalls, []);
       assert.deepStrictEqual(spawns, []);
+    }),
+  );
+
+  it.effect("starts a host terminal when the project lookup fails", () =>
+    Effect.gen(function* () {
+      const { result, resolverCalls, terminal } = yield* launchWith({
+        threadProject: projectA,
+        lookupFails: true,
+        resolution: runtimeResolution(runtimeConfig()),
+      });
+      assert.deepStrictEqual(result, Exit.succeed(Option.none()));
+      assert.deepStrictEqual(resolverCalls, []);
+      assert.strictEqual(
+        yield* terminal.runtimeKey({ threadId: "thread-1", cwd: "/work/app" }),
+        HOST_RUNTIME_KEY,
+      );
     }),
   );
 
@@ -539,7 +615,12 @@ describe("RuntimeTerminal.launch", () => {
     Effect.gen(function* () {
       const { result, spawns } = yield* launchWith({
         threadProject: projectA,
-        resolution: { kind: "missing", runtimeId: "gone" },
+        resolution: {
+          kind: "missing",
+          runtimeId: "gone",
+          from: "settings",
+          reason: "not-configured",
+        },
       });
       assert.isTrue(Exit.isFailure(result));
       assert.include(JSON.stringify(result), 'set to run in \\"gone\\"');
@@ -595,6 +676,62 @@ describe("RuntimeTerminal.launch", () => {
           name,
         );
       }
+    }),
+  );
+});
+
+describe("RuntimeTerminal process table", () => {
+  const countingRunner = () => {
+    const runs: Array<string> = [];
+    const layer = Layer.succeed(
+      ProcessRunner.ProcessRunner,
+      ProcessRunner.ProcessRunner.of({
+        run: (input) =>
+          Effect.sync(() => {
+            runs.push(input.args.at(-1) ?? "");
+            return {
+              stdout: `10 1 bash\n${runs.length === 1 ? "" : "11 10 vim\n"}`,
+              stderr: "",
+              code: ChildProcessSpawner.ExitCode(0),
+              timedOut: false,
+              stdoutTruncated: false,
+              stderrTruncated: false,
+              stdoutInvalidUtf8: false,
+              stderrInvalidUtf8: false,
+            };
+          }),
+      }),
+    );
+    return { runs, layer };
+  };
+
+  it.effect("scans only once the marker is known, and at most every 5 seconds", () =>
+    Effect.gen(function* () {
+      const { runs, layer } = countingRunner();
+      const { result, spawns } = yield* launchWith({
+        threadProject: projectA,
+        resolution: runtimeResolution(runtimeConfig()),
+        runner: layer,
+      });
+      const launched = Exit.isSuccess(result) ? Option.getOrUndefined(result.value) : undefined;
+      if (launched === undefined) return assert.fail("expected a runtime spawn");
+      launched.process.onData(() => {});
+
+      assert.isTrue(Option.isNone(yield* launched.handle.processTable));
+      assert.lengthOf(runs, 0);
+
+      const execId = /exec=([0-9a-f-]{36})/.exec(spawns[0]!.args.join("\n"))![1];
+      spawns[0]!.host.emitData(`T3_RUNTIME_PROCESS pid=10 pgid=10 exec=${execId}\r\n`);
+      assert.deepStrictEqual(yield* launched.handle.processTable, Option.some("10 1 bash\n"));
+      yield* launched.handle.processTable;
+      assert.lengthOf(runs, 1);
+
+      yield* TestClock.adjust("5 seconds");
+      assert.deepStrictEqual(
+        yield* launched.handle.processTable,
+        Option.some("10 1 bash\n11 10 vim\n"),
+      );
+      assert.lengthOf(runs, 2);
     }),
   );
 });
@@ -716,6 +853,7 @@ describe("runtime terminal environment over a real PTY", () => {
       const wrapped = wrapRuntimeTerminalProcess({
         host,
         runtime,
+        execId: exec.execId,
         envPreamble: exec.ttyEnvPreamble!,
         stopInside: () => {},
         onRuntimeFailure: () => {},

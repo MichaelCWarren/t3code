@@ -1,3 +1,5 @@
+// @effect-diagnostics nodeBuiltinImport:off - A local HTTP server stands in for T3 Code's MCP endpoint.
+import * as NodeHttp from "node:http";
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { assert, it } from "@effect/vitest";
@@ -11,7 +13,7 @@ import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
 import * as Path from "effect/Path";
 import { layer as processRunnerLayer } from "../processRunner.ts";
-import { runRuntimePathCheck } from "./runtimePathCheck.ts";
+import { runRuntimePathCheck, runtimeHostUrl } from "./runtimePathCheck.ts";
 
 const hostRuntime = (
   rest: Partial<ProjectRuntimeConfig> = {},
@@ -175,6 +177,27 @@ it.live("leaves no check file behind when the runtime itself fails", () =>
   }).pipe(Effect.scoped, Effect.provide(layer)),
 );
 
+it.live("treats an exit 125 after the marker as a failed check, not an unavailable runtime", () =>
+  Effect.gen(function* () {
+    const { makeFolder } = yield* setup;
+    const project = yield* makeFolder("app");
+    const runtime = hostRuntime(
+      {},
+      {
+        args: [
+          "sh",
+          "-c",
+          `id=$(printf '%s' "$3" | grep -o 'exec=[0-9a-f-]*' | head -1); echo "T3_RUNTIME_PROCESS pid=5 pgid=5 $id" >&2; cat > /dev/null; exit 125`,
+          "unused",
+        ],
+        failureExitCode: 125,
+      },
+    );
+    const error = yield* Effect.flip(check(runtime, project));
+    assert.notInstanceOf(error, RuntimeUnavailableError);
+  }).pipe(Effect.scoped, Effect.provide(layer)),
+);
+
 it.live("warns without blocking when the default workdir differs", () =>
   Effect.gen(function* () {
     const { makeFolder } = yield* setup;
@@ -334,5 +357,62 @@ it.live("fails with a runtime error when exec args use a placeholder exec can't 
     );
     assert.equal(error._tag, "RuntimeCommandError");
     assert.include(error.message, "{threadId}");
+  }).pipe(Effect.scoped, Effect.provide(layer)),
+);
+
+const listenOnLoopback = (status: number) =>
+  Effect.acquireRelease(
+    Effect.callback<NodeHttp.Server>((resume) => {
+      const server = NodeHttp.createServer((_request, response) => {
+        response.statusCode = status;
+        response.end();
+      });
+      server.listen(0, "127.0.0.1", () => resume(Effect.succeed(server)));
+    }),
+    (server) =>
+      Effect.callback<void>((resume) => {
+        server.close(() => resume(Effect.void));
+        server.closeAllConnections();
+      }),
+  );
+
+const urlOf = (server: NodeHttp.Server) =>
+  `http://127.0.0.1:${(server.address() as { port: number }).port}/mcp`;
+
+const checkMcp = (project: string, mcpEndpoint: string, runtime = hostRuntime()) =>
+  runRuntimePathCheck({ runtime, runtimeId: "test", projectRoot: project, mcpEndpoint, paths: [] });
+
+it.live("finds T3 Code's endpoint reachable when the server answers 401", () =>
+  Effect.gen(function* () {
+    const { makeFolder } = yield* setup;
+    const project = yield* makeFolder("app");
+    const server = yield* listenOnLoopback(401);
+    assert.deepEqual(yield* checkMcp(project, urlOf(server)), { problems: [], checkedCount: 1 });
+  }).pipe(Effect.scoped, Effect.provide(layer)),
+);
+
+it.live("reports the endpoint the runtime used when nothing is listening", () =>
+  Effect.gen(function* () {
+    const { makeFolder } = yield* setup;
+    const project = yield* makeFolder("app");
+    const closed = yield* Effect.scoped(listenOnLoopback(200).pipe(Effect.map(urlOf)));
+    assert.deepEqual(yield* checkMcp(project, closed), {
+      problems: [],
+      checkedCount: 1,
+      mcpUnreachable: { url: closed },
+    });
+  }).pipe(Effect.scoped, Effect.provide(layer)),
+);
+
+it.live("probes the runtime's host address, not the host's loopback one", () =>
+  Effect.gen(function* () {
+    const { makeFolder } = yield* setup;
+    const project = yield* makeFolder("app");
+    const server = yield* listenOnLoopback(200);
+    const runtime = hostRuntime({ hostAddress: "127.0.0.2" });
+    const result = yield* checkMcp(project, urlOf(server), runtime);
+    assert.deepEqual(result.mcpUnreachable, {
+      url: runtimeHostUrl(urlOf(server), runtime),
+    });
   }).pipe(Effect.scoped, Effect.provide(layer)),
 );

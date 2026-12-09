@@ -8,6 +8,7 @@ import { assert, afterAll, beforeAll, describe, it } from "@effect/vitest";
 import {
   ProjectId,
   ProjectRuntimeId,
+  RuntimeMissingError,
   RuntimeStartNotApprovedError,
   type ProjectRuntimeConfig,
   type ServerSettings,
@@ -26,19 +27,25 @@ import { ChildProcessSpawner } from "effect/process";
 import { ProjectStoreV2 } from "../../orchestration-v2/ProjectStore.ts";
 import { ProcessRunner } from "../../processRunner.ts";
 import { ServerSettingsService } from "../../serverSettings.ts";
-import * as GitVcsDriver from "../../vcs/GitVcsDriver.ts";
-import * as VcsProcess from "../../vcs/VcsProcess.ts";
 import {
   ProjectRuntimeResolver,
+  runtimeMissingError,
   type ProjectRuntimeResolution,
 } from "../ProjectRuntimeResolver.ts";
+import { runtimeKey } from "../runtimeExec.ts";
 import { RuntimeService } from "../RuntimeService.ts";
 import {
+  BackgroundGit,
+  GitRoutedLike,
   GitRuntimeRouterSlot,
   RuntimeGitUnavailableError,
+  ScratchGit,
   make,
   runsGitInRuntime,
+  runtimeGitSkipsBackground,
+  runtimeGitStartRefusal,
   runtimeGitTempDirectory,
+  runtimeGitVersionKey,
   type GitRoutePlan,
 } from "./RuntimeGitRouter.ts";
 
@@ -107,6 +114,7 @@ interface HarnessOptions {
   readonly dyingStore?: boolean;
   readonly gateEnsureReady?: boolean;
   readonly ensureReady?: RuntimeService["Service"]["ensureReady"];
+  readonly startBlocker?: "start-not-approved" | "stopped";
 }
 
 const makeHarness = Effect.fn("makeHarness")(function* (options: HarnessOptions = {}) {
@@ -144,7 +152,10 @@ const makeHarness = Effect.fn("makeHarness")(function* (options: HarnessOptions 
         ? Effect.die("The project store must not be read")
         : Effect.sync(() => {
             storeLists.push(input?.workspaceRoots);
-            return rows.filter((row) => input?.workspaceRoots?.includes(row.workspaceRoot));
+            const roots = input?.workspaceRoots;
+            return roots === undefined
+              ? rows
+              : rows.filter((row) => roots.includes(row.workspaceRoot));
           }),
   };
   const runtimeService = {
@@ -157,6 +168,9 @@ const makeHarness = Effect.fn("makeHarness")(function* (options: HarnessOptions 
           Effect.andThen(Deferred.await(gate)),
         )),
     reportExecExit: () => Effect.void,
+    startBlocker: () => Effect.succeed(options.startBlocker),
+    reportMissing: ({ projectId, resolution }: { projectId: ProjectId; resolution: never }) =>
+      Effect.fail(runtimeMissingError(projectId, resolution)),
     reportWorktreeChange: (id: ProjectId) => Effect.sync(() => worktreeChanges.push(id)),
   };
   const resolver = { resolve: () => Effect.sync(() => resolution.current) };
@@ -207,6 +221,15 @@ const test = <A, E>(
     ),
   );
 
+const directoriesAbove = (start: string, includeStart = false) => {
+  const found: Array<string> = includeStart ? [start] : [];
+  for (let current = start; NodePath.dirname(current) !== current;) {
+    current = NodePath.dirname(current);
+    found.push(current);
+  }
+  return found;
+};
+
 const planFor = (
   harness: Effect.Success<ReturnType<typeof makeHarness>>,
   args: ReadonlyArray<string>,
@@ -216,10 +239,10 @@ const planFor = (
 const tagOf = (plan: GitRoutePlan) => (plan._tag === "host" ? `host:${plan.fallback}` : "routed");
 
 describe("RuntimeGitRouter fast path", () => {
-  test("never reads the project store when no runtimes are configured", () =>
+  test("never reads the project store for read-only git when no runtimes are configured", () =>
     Effect.gen(function* () {
       const harness = yield* makeHarness({ settings: settingsWith(undefined), dyingStore: true });
-      assert.equal(tagOf(yield* planFor(harness, ["commit", "-m", "x"])), "host:none");
+      assert.equal(tagOf(yield* planFor(harness, ["status"])), "host:none");
       assert.isUndefined(yield* harness.router.tempDirectory(fixture.main));
     }));
 
@@ -227,6 +250,35 @@ describe("RuntimeGitRouter fast path", () => {
     Effect.gen(function* () {
       const harness = yield* makeHarness({ settings: settingsWith({}), dyingStore: true });
       assert.equal(tagOf(yield* planFor(harness, ["status"])), "host:none");
+    }));
+
+  test("mutating git on a host project with no runtimes stays on the host", () =>
+    Effect.gen(function* () {
+      const harness = yield* makeHarness({ settings: settingsWith({}) });
+      harness.resolution.current = { kind: "host", source: "auto" };
+      assert.equal(tagOf(yield* planFor(harness, ["commit", "-m", "x"])), "host:none");
+    }));
+
+  test("mutating git fails for a t3.json runtime this server does not have, and status still runs", () =>
+    Effect.gen(function* () {
+      const harness = yield* makeHarness({ settings: settingsWith({}) });
+      harness.resolution.current = {
+        kind: "missing",
+        runtimeId: "dev",
+        from: "t3.json",
+        reason: "not-configured",
+      };
+      const error = yield* Effect.flip(planFor(harness, ["commit", "-m", "x"]));
+      assert.instanceOf(error, RuntimeMissingError);
+      assert.include(error.message, "t3.json");
+      assert.equal(tagOf(yield* planFor(harness, ["status"])), "host:none");
+    }));
+
+  test("active is true for mutating git only while no runtimes are configured", () =>
+    Effect.gen(function* () {
+      const harness = yield* makeHarness({ settings: settingsWith({}) });
+      assert.isFalse(harness.router.active(["status"], fixture.main));
+      assert.isTrue(harness.router.active(["commit", "-m", "x"], fixture.main));
     }));
 });
 
@@ -247,6 +299,21 @@ describe("RuntimeGitRouter resolution", () => {
       const harness = yield* makeHarness();
       const project = yield* harness.router.routedProject(fixture.linked);
       assert.equal(project?.gitCommonDir, NodePath.join(fixture.main, ".git"));
+    }));
+
+  test("a missing runtime fails mutating git without starting anything, and reads run on the host", () =>
+    Effect.gen(function* () {
+      const harness = yield* makeHarness();
+      harness.resolution.current = {
+        kind: "missing",
+        runtimeId: "gone",
+        from: "settings",
+        reason: "not-configured",
+      };
+      assert.equal(tagOf(yield* planFor(harness, ["status"])), "host:host");
+      const error = yield* Effect.flip(planFor(harness, ["commit", "-m", "x"]));
+      assert.instanceOf(error, RuntimeMissingError);
+      assert.deepEqual(harness.ensureInputs, []);
     }));
 
   test("resolves an unrelated repository to the host", () =>
@@ -286,6 +353,7 @@ describe("RuntimeGitRouter resolution", () => {
         fixture.app,
         NodePath.join(fixture.main, "packages"),
         fixture.main,
+        ...directoriesAbove(fixture.base, true),
       ]);
     }));
 
@@ -319,7 +387,8 @@ describe("RuntimeGitRouter resolution", () => {
       assert.equal(harness.storeLists.length, before);
       yield* TestClock.adjust("2 seconds");
       yield* harness.router.routedProject(fixture.other);
-      assert.equal(harness.storeLists.length, before + 1);
+      // An indexed lookup, then the listing for the realpath fallback.
+      assert.equal(harness.storeLists.length, before + 2);
     }));
 
   test("tells the runtime service before a worktree add, not before a status", () =>
@@ -421,7 +490,7 @@ describe("RuntimeGitRouter stopped runtime", () => {
       assert.instanceOf(error, RuntimeGitUnavailableError);
       assert.equal(
         error.message,
-        "Git can't run in Devcontainer (dev) because it is stopped. Start it from thread details or the Runtime tab, then try again.",
+        "Git can't run in Devcontainer (dev) because it is stopped. Start it or send a message in one of the project's threads, then try again.",
       );
       approved.current = true;
       assert.equal(tagOf(yield* planFor(harness, ["commit", "-m", "x"])), "routed");
@@ -461,7 +530,7 @@ describe("RuntimeGitRouter stopped runtime", () => {
   );
 
   it.effect.each(["start", "host", "fail"] as const)(
-    "still makes the runtime ready for background git under gitWhenStopped %s",
+    "never starts the runtime for background git under gitWhenStopped %s",
     (gitWhenStopped) =>
       Effect.gen(function* () {
         const harness = yield* makeHarness({
@@ -469,18 +538,101 @@ describe("RuntimeGitRouter stopped runtime", () => {
           state: "stopped",
         });
         yield* Effect.gen(function* () {
-          yield* planFor(harness, ["fetch", "origin"]);
-          yield* planFor(harness, ["update-ref", "refs/heads/x", "abc"]);
-        }).pipe(
-          Effect.provideService(GitVcsDriver.BackgroundGitWork, true),
-          Effect.provideService(VcsProcess.Background, true),
-        );
-        assert.equal(harness.ensureInputs.length, 2);
+          for (const args of [
+            ["fetch", "origin"],
+            ["update-ref", "refs/heads/x", "abc"],
+          ]) {
+            const error = yield* planFor(harness, args).pipe(Effect.flip);
+            assert.instanceOf(error, RuntimeGitUnavailableError);
+            assert.equal(error.reason, "stopped");
+          }
+          if (gitWhenStopped === "start") {
+            assert.equal(tagOf(yield* planFor(harness, ["status"])), "host:host");
+          }
+        }).pipe(Effect.provideService(BackgroundGit, true));
+        assert.equal(harness.ensureInputs.length, 0);
       }).pipe(
         Effect.provide(NodeServices.layer),
         Effect.provideService(ChildProcessSpawner.ChildProcessSpawner, dyingSpawner),
       ),
   );
+
+  test("a background mutating call runs routed when the runtime is running", () =>
+    Effect.gen(function* () {
+      const harness = yield* makeHarness({ state: "running" });
+      const plan = yield* planFor(harness, ["fetch", "origin"]).pipe(
+        Effect.provideService(BackgroundGit, true),
+      );
+      assert.equal(tagOf(plan), "routed");
+      assert.equal(plan._tag === "routed" && plan.background, true);
+      assert.equal(harness.ensureInputs.length, 0);
+    }));
+
+  test("a ScratchGit read-tree follows gitWhenStopped host", () =>
+    Effect.gen(function* () {
+      const harness = yield* makeHarness({
+        runtime: runtimeWith({ gitWhenStopped: "host" }),
+        state: "stopped",
+      });
+      const plan = yield* planFor(harness, ["read-tree", "--empty"]).pipe(
+        Effect.provideService(ScratchGit, true),
+      );
+      assert.equal(tagOf(plan), "host:host");
+      assert.equal(harness.ensureInputs.length, 0);
+    }));
+
+  test("runtimeFailed answers host for a background read under start, so nothing restarts", () =>
+    Effect.gen(function* () {
+      const harness = yield* makeHarness({
+        runtime: runtimeWith({ gitWhenStopped: "start" }),
+        state: "running",
+      });
+      const background = yield* planFor(harness, ["status"]).pipe(
+        Effect.provideService(BackgroundGit, true),
+      );
+      const foreground = yield* planFor(harness, ["status"]);
+      assert.equal(background._tag, "routed");
+      assert.equal(foreground._tag, "routed");
+      if (background._tag !== "routed" || foreground._tag !== "routed") return;
+      const exit = { code: 125, stderr: "" };
+      assert.equal((yield* harness.router.runtimeFailed(background, exit)).fallback, "host");
+      assert.equal((yield* harness.router.runtimeFailed(foreground, exit)).fallback, "start");
+      const mutating = yield* planFor(harness, ["fetch", "origin"]).pipe(
+        Effect.provideService(BackgroundGit, true),
+      );
+      if (mutating._tag !== "routed") return assert.fail("expected a routed plan");
+      assert.equal((yield* harness.router.runtimeFailed(mutating, exit)).fallback, "fail");
+    }));
+
+  describe("stopped by a person", () => {
+    const stoppedByPerson: RuntimeService["Service"]["ensureReady"] = ({ projectId }) =>
+      Effect.fail(
+        new RuntimeStartNotApprovedError({
+          projectId,
+          runtimeId,
+          displayName: "Devcontainer (dev)",
+          reason: "stopped-by-person",
+        }),
+      );
+
+    test("a read under start goes to the host", () =>
+      Effect.gen(function* () {
+        const harness = yield* makeHarness({
+          runtime: runtimeWith({ gitWhenStopped: "start" }),
+          state: "stopped",
+          ensureReady: stoppedByPerson,
+        });
+        assert.equal(tagOf(yield* planFor(harness, ["status"])), "host:host");
+      }));
+
+    test("a mutating call fails with the stopped reason", () =>
+      Effect.gen(function* () {
+        const harness = yield* makeHarness({ state: "stopped", ensureReady: stoppedByPerson });
+        const error = yield* planFor(harness, ["commit", "-m", "x"]).pipe(Effect.flip);
+        assert.instanceOf(error, RuntimeGitUnavailableError);
+        assert.equal(error.reason, "stopped");
+      }));
+  });
 });
 
 describe("RuntimeGitRouter silent start", () => {
@@ -631,5 +783,244 @@ describe("RuntimeGitRouter read-only routing", () => {
       harness.resolution.current = { kind: "host", source: "chosen" };
       yield* harness.pushSettings(settingsWith({ [runtimeId]: harness.runtime }));
       assert.isFalse(yield* harness.router.routesReadsToRuntime(fixture.main));
+    }));
+});
+
+describe("RuntimeGitRouter GitRoutedLike", () => {
+  const configRead = ["config", "--null", "--get-regexp", "^hook\\."];
+
+  test("a config read routes like the commit it guards under hooks", () =>
+    Effect.gen(function* () {
+      const harness = yield* makeHarness({ runtime: runtimeWith({ git: "hooks" }) });
+      const like = (routedLike: ReadonlyArray<string>) =>
+        planFor(harness, configRead).pipe(Effect.provideService(GitRoutedLike, routedLike));
+      const guarded = yield* like(["commit"]);
+      assert.equal(tagOf(guarded), "routed");
+      assert.equal(guarded._tag === "routed" && guarded.subcommand, "config");
+      assert.equal(tagOf(yield* like(["-c", "core.hooksPath=/dev/null", "commit"])), "host:none");
+      assert.equal(tagOf(yield* planFor(harness, configRead)), "host:none");
+    }));
+});
+
+describe("RuntimeGitRouter hooks mode events", () => {
+  const hooksDirectory = () => NodePath.join(fixture.main, ".git", "hooks");
+  const hookRuntime = () => runtimeWith({ git: "hooks" });
+
+  test("routes update-ref once a reference-transaction hook exists", () =>
+    Effect.gen(function* () {
+      const hook = NodePath.join(hooksDirectory(), "reference-transaction");
+      NodeFS.mkdirSync(hooksDirectory(), { recursive: true });
+      NodeFS.writeFileSync(hook, "#!/bin/sh\n", { mode: 0o755 });
+      yield* Effect.gen(function* () {
+        const harness = yield* makeHarness({ runtime: hookRuntime() });
+        assert.equal(
+          tagOf(yield* planFor(harness, ["update-ref", "refs/heads/x", "abc"])),
+          "routed",
+        );
+        assert.equal(tagOf(yield* planFor(harness, ["status"])), "host:none");
+      }).pipe(Effect.ensuring(Effect.sync(() => NodeFS.rmSync(hook, { force: true }))));
+    }));
+
+  test("keeps update-ref on the host when no such hook exists", () =>
+    Effect.gen(function* () {
+      const harness = yield* makeHarness({ runtime: hookRuntime() });
+      assert.equal(
+        tagOf(yield* planFor(harness, ["update-ref", "refs/heads/x", "abc"])),
+        "host:none",
+      );
+    }));
+
+  test("routes status once core.fsmonitor is a hook command", () =>
+    Effect.gen(function* () {
+      git(fixture.main, "config", "core.fsmonitor", "/opt/fsmonitor-hook");
+      yield* Effect.gen(function* () {
+        const harness = yield* makeHarness({ runtime: hookRuntime() });
+        assert.equal(tagOf(yield* planFor(harness, ["status"])), "routed");
+      }).pipe(
+        Effect.ensuring(
+          Effect.sync(() => git(fixture.main, "config", "--unset", "core.fsmonitor")),
+        ),
+      );
+    }));
+
+  test("treats a boolean core.fsmonitor as no hook", () =>
+    Effect.gen(function* () {
+      git(fixture.main, "config", "core.fsmonitor", "false");
+      yield* Effect.gen(function* () {
+        const harness = yield* makeHarness({ runtime: hookRuntime() });
+        assert.equal(tagOf(yield* planFor(harness, ["status"])), "host:none");
+      }).pipe(
+        Effect.ensuring(
+          Effect.sync(() => git(fixture.main, "config", "--unset", "core.fsmonitor")),
+        ),
+      );
+    }));
+});
+
+describe("RuntimeGitRouter owning project", () => {
+  const scratch = (name: string) => NodePath.join(fixture.base, name);
+  const rootOf = (harness: Effect.Success<ReturnType<typeof makeHarness>>, cwd: string) =>
+    harness.router.routedProject(cwd).pipe(Effect.map((project) => project?.projectRoot));
+
+  test("matches a project stored by a symlink through the real path", () =>
+    Effect.gen(function* () {
+      const link = scratch("link-to-main");
+      NodeFS.symlinkSync(fixture.main, link);
+      const harness = yield* makeHarness({ rows: [{ projectId: projectA, workspaceRoot: link }] });
+      assert.equal(yield* rootOf(harness, fixture.main), link);
+    }));
+
+  test("matches a project stored by its real path from a symlinked cwd", () =>
+    Effect.gen(function* () {
+      const link = scratch("link-to-main-reverse");
+      NodeFS.symlinkSync(fixture.main, link);
+      const harness = yield* makeHarness({
+        rows: [{ projectId: projectA, workspaceRoot: fixture.main }],
+      });
+      assert.equal(yield* rootOf(harness, NodePath.join(link, "packages", "app")), fixture.main);
+    }));
+
+  test("matches a submodule to its superproject", () =>
+    Effect.gen(function* () {
+      const source = scratch("submodule-source");
+      const superproject = scratch("superproject");
+      NodeFS.mkdirSync(source);
+      NodeFS.writeFileSync(NodePath.join(source, "a.txt"), "a\n");
+      git(source, "init", "-q");
+      git(source, "add", ".");
+      git(source, "commit", "-q", "-m", "initial");
+      NodeFS.mkdirSync(superproject);
+      git(superproject, "init", "-q");
+      git(
+        superproject,
+        "-c",
+        "protocol.file.allow=always",
+        "submodule",
+        "add",
+        "-q",
+        source,
+        "sub",
+      );
+      const harness = yield* makeHarness({
+        rows: [{ projectId: projectA, workspaceRoot: superproject }],
+      });
+      const project = yield* harness.router.routedProject(NodePath.join(superproject, "sub"));
+      assert.equal(project?.projectRoot, superproject);
+      assert.equal(project?.gitCommonDir, NodePath.join(superproject, ".git", "modules", "sub"));
+    }));
+
+  test("matches a nested repository to the project above it", () =>
+    Effect.gen(function* () {
+      const nested = NodePath.join(fixture.main, "vendor", "x");
+      NodeFS.mkdirSync(nested, { recursive: true });
+      yield* Effect.gen(function* () {
+        git(nested, "init", "-q");
+        const harness = yield* makeHarness({
+          rows: [{ projectId: projectA, workspaceRoot: fixture.main }],
+        });
+        assert.equal(yield* rootOf(harness, nested), fixture.main);
+      }).pipe(
+        Effect.ensuring(
+          Effect.sync(() =>
+            NodeFS.rmSync(NodePath.join(fixture.main, "vendor"), { recursive: true, force: true }),
+          ),
+        ),
+      );
+    }));
+});
+
+describe("RuntimeGitRouter version key", () => {
+  test("is host for an unrelated repository, the runtime while running, and undefined when reads go to the host", () =>
+    Effect.gen(function* () {
+      const running = yield* makeHarness({ state: "running" });
+      assert.equal(yield* running.router.versionKey(fixture.other), "host");
+      assert.equal(
+        yield* running.router.versionKey(fixture.main),
+        runtimeKey(runtimeId, fixture.main),
+      );
+      const stopped = yield* makeHarness({
+        runtime: runtimeWith({ gitWhenStopped: "host" }),
+        state: "stopped",
+      });
+      assert.isUndefined(yield* stopped.router.versionKey(fixture.main));
+    }));
+
+  test("answers host through the slot without a router", () =>
+    Effect.gen(function* () {
+      assert.equal(
+        yield* runtimeGitVersionKey(fixture.main).pipe(
+          Effect.provideService(GitRuntimeRouterSlot, { current: undefined }),
+        ),
+        "host",
+      );
+    }));
+});
+
+describe("RuntimeGitRouter background blocking", () => {
+  test("is blocked for a routed project whose runtime is not running", () =>
+    Effect.gen(function* () {
+      const stopped = yield* makeHarness({ state: "stopped" });
+      assert.isTrue(yield* stopped.router.backgroundBlocked(fixture.main));
+      assert.isFalse(yield* stopped.router.backgroundBlocked(fixture.other));
+      const running = yield* makeHarness({ state: "running" });
+      assert.isFalse(yield* running.router.backgroundBlocked(fixture.main));
+    }));
+
+  test("the slot skips background work only for a configured, routed, stopped project", () =>
+    Effect.gen(function* () {
+      const stopped = yield* makeHarness({ state: "stopped" });
+      const skips = (cwd: string, router = stopped.router) =>
+        runtimeGitSkipsBackground(cwd).pipe(
+          Effect.provideService(GitRuntimeRouterSlot, { current: router }),
+        );
+      assert.isTrue(yield* skips(fixture.main));
+      assert.isFalse(yield* skips(fixture.other));
+      const unconfigured = yield* makeHarness({
+        settings: settingsWith({}),
+        state: "stopped",
+        dyingStore: true,
+      });
+      assert.isFalse(yield* skips(fixture.main, unconfigured.router));
+      assert.isFalse(
+        yield* runtimeGitSkipsBackground(fixture.main).pipe(
+          Effect.provideService(GitRuntimeRouterSlot, { current: undefined }),
+        ),
+      );
+    }));
+});
+
+describe("RuntimeGitRouter start refusal", () => {
+  test("names the refusal for a stopped routed project and none otherwise", () =>
+    Effect.gen(function* () {
+      const refused = yield* makeHarness({ state: "stopped", startBlocker: "start-not-approved" });
+      assert.deepStrictEqual(yield* refused.router.startRefusal(fixture.main), {
+        runtimeName: "Devcontainer (dev)",
+        reason: "start-not-approved",
+      });
+      assert.isUndefined(yield* refused.router.startRefusal(fixture.other));
+      const stopped = yield* makeHarness({ state: "stopped", startBlocker: "stopped" });
+      assert.equal((yield* stopped.router.startRefusal(fixture.main))?.reason, "stopped");
+      const running = yield* makeHarness({ state: "running", startBlocker: "stopped" });
+      assert.isUndefined(yield* running.router.startRefusal(fixture.main));
+      const approved = yield* makeHarness({ state: "stopped" });
+      assert.isUndefined(
+        yield* runtimeGitStartRefusal(fixture.main).pipe(
+          Effect.provideService(GitRuntimeRouterSlot, { current: approved.router }),
+        ),
+      );
+    }));
+});
+
+describe("RuntimeGitRouter worktree layout target", () => {
+  test("starts the runtime and answers its target, and answers nothing for a host project", () =>
+    Effect.gen(function* () {
+      const harness = yield* makeHarness({ state: "stopped" });
+      const target = yield* harness.router.worktreeLayoutTarget(fixture.main);
+      assert.equal(target?.projectRoot, fixture.main);
+      assert.equal(harness.ensureInputs.length, 1);
+      assert.deepStrictEqual(harness.worktreeChanges, [projectA]);
+      assert.isUndefined(yield* harness.router.worktreeLayoutTarget(fixture.other));
+      const none = yield* makeHarness({ runtime: runtimeWith({ git: "none" }) });
+      assert.isUndefined(yield* none.router.worktreeLayoutTarget(fixture.main));
     }));
 });

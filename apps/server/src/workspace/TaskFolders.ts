@@ -6,6 +6,7 @@ import {
   managedRuntimeModeDenial,
   type OrchestrationV2LinkOrigin,
   type ProjectId,
+  type ProjectRuntimeTarget,
   type ProjectTrackedFolder,
   type ProviderInteractionMode,
   type RuntimeMode,
@@ -23,6 +24,7 @@ import {
 import { resolveProjectSettings } from "@t3tools/shared/projectSettings";
 import { flattenTemporaryWorktreeBranchName, isTemporaryWorktreeBranch } from "@t3tools/shared/git";
 import * as HostProcess from "@t3tools/shared/HostProcess";
+import { toRuntimePath } from "@t3tools/shared/projectRuntimes";
 import { windowsSystem32Path } from "@t3tools/shared/windowsSystem";
 import * as KeyedLock from "@t3tools/shared/KeyedLock";
 import { parseT3ProjectFile } from "@t3tools/shared/t3ProjectFile";
@@ -40,6 +42,13 @@ import type * as PlatformError from "effect/PlatformError";
 import * as Schema from "effect/Schema";
 
 import * as ServerConfig from "../config.ts";
+import {
+  buildRuntimeExec,
+  inspectRuntimeStderr,
+  isRuntimeFailureExit,
+  runtimeDiagnostics,
+} from "../projectRuntimes/runtimeExec.ts";
+import { runtimeForWorktreeLayout } from "../projectRuntimes/git/RuntimeGitRouter.ts";
 import * as GitWorkflowService from "../git/GitWorkflowService.ts";
 import * as ProjectionStore from "../orchestration-v2/ProjectionStore.ts";
 import * as ProjectStore from "../orchestration-v2/ProjectStore.ts";
@@ -485,6 +494,67 @@ const make = Effect.gen(function* () {
       return { command } as const;
     },
   );
+  const runLayoutCommandInRuntime = Effect.fn("TaskFolders.runLayoutCommandInRuntime")(function* (
+    operation: TaskFolderError["operation"],
+    target: ProjectRuntimeTarget,
+    text: string,
+    taskFolder: Pick<TaskFolder, "root" | "projectRoot" | "projectPath">,
+    branch: string,
+    baseBranch: string | undefined,
+    repositories: ReadonlyArray<string>,
+  ) {
+    const { runtime } = target;
+    const toRuntime = (hostPath: string) => toRuntimePath(runtime.pathMap, hostPath);
+    // `env` drops a value with a newline, so the variables travel as arguments of `env`.
+    const assignments = Object.entries({
+      T3_PROJECT_ROOT: toRuntime(taskFolder.projectRoot),
+      T3_WORKTREE_ROOT: toRuntime(taskFolder.root),
+      T3_WORKTREE_PROJECT_PATH: toRuntime(taskFolder.projectPath),
+      T3_WORKTREE_BRANCH: branch,
+      T3_WORKTREE_BASE: baseBranch ?? "",
+      T3_WORKTREE_REPOSITORIES: repositories.map(toRuntime).join("\n"),
+    }).map(([name, value]) => `${name}=${value}`);
+    const exec = yield* Effect.try({
+      try: () =>
+        buildRuntimeExec({
+          runtime,
+          projectRoot: target.projectRoot,
+          cwd: taskFolder.projectRoot,
+          command: "env",
+          args: [...assignments, "sh", "-c", text],
+          env: {},
+          tty: false,
+        }),
+      catch: fail(
+        operation,
+        "The project's worktree layout command could not be run in the runtime",
+      ),
+    });
+    const output = yield* processes
+      .run({
+        operation: "TaskFolders.worktreeLayout",
+        command: exec.command,
+        args: exec.args,
+        cwd: taskFolder.projectRoot,
+        ...(exec.stdinPreamble === undefined ? {} : { stdin: exec.stdinPreamble }),
+        env: { ...hostEnvironment, ...exec.clientEnv },
+        timeoutMs: LAYOUT_COMMAND_TIMEOUT_MS,
+        allowNonZeroExit: true,
+      })
+      .pipe(Effect.mapError(fail(operation, "The project's worktree layout command failed")));
+    if (output.exitCode === 0) return output;
+    const { markerSeen, cwdMissing } = inspectRuntimeStderr(output.stderr, exec.execId);
+    const diagnostics = runtimeDiagnostics(output.stderr, "", exec.execId).diagnostics;
+    const detail = isRuntimeFailureExit(runtime, output.exitCode, markerSeen)
+      ? `${runtime.displayName} failed before the command started`
+      : cwdMissing
+        ? `The project folder is not available in ${runtime.displayName}`
+        : `exited with code ${output.exitCode}`;
+    return yield* new TaskFolderError({
+      operation,
+      detail: `The project's worktree layout command failed: ${detail}${diagnostics === undefined ? "" : `. ${diagnostics}`}`,
+    });
+  });
   // One at a time per project: the commands share the project folder, and its workspace files.
   const layoutLocks = yield* KeyedLock.make<string>();
   const runLayoutCommand = (
@@ -520,7 +590,23 @@ const make = Effect.gen(function* () {
             ),
           });
         }
+        const runtimeTarget = yield* runtimeForWorktreeLayout(taskFolder.projectRoot).pipe(
+          Effect.mapError(
+            (error) => new TaskFolderError({ operation, detail: error.message, cause: error }),
+          ),
+        );
         noteStart();
+        if (runtimeTarget !== undefined) {
+          return yield* runLayoutCommandInRuntime(
+            operation,
+            runtimeTarget,
+            now.command.text,
+            taskFolder,
+            branch,
+            baseBranch,
+            repositories,
+          );
+        }
         return yield* processes
           .run({
             operation: "TaskFolders.worktreeLayout",

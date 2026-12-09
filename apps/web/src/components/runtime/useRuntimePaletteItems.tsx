@@ -1,12 +1,11 @@
-import { scopeProjectRef } from "@t3tools/client-runtime/environment";
 import type { ScopedThreadRef } from "@t3tools/contracts";
 import { useGT } from "gt-react";
 import { BoxIcon, PlayIcon, SquareIcon } from "lucide-react";
 
 import { useRightPanelStore } from "../../rightPanelStore";
-import { useQuietThreadShell } from "../../state/entities";
 import { ITEM_ICON_CLASS, type CommandPaletteActionItem } from "../CommandPalette.logic";
-import { useProjectRuntime } from "./useProjectRuntime";
+import { runtimeLifecycleAction } from "./runtimePanel.logic";
+import { useProjectRuntime, useThreadProjectRef } from "./useProjectRuntime";
 import { useRuntimeControls } from "./useRuntimeControls";
 
 /** Empty unless the active thread's project runs in a runtime. */
@@ -14,11 +13,7 @@ export function useRuntimePaletteItems(
   threadRef: ScopedThreadRef | null,
 ): ReadonlyArray<CommandPaletteActionItem> {
   const gt = useGT();
-  const shell = useQuietThreadShell(threadRef);
-  const projectRef =
-    threadRef === null || shell === null
-      ? null
-      : scopeProjectRef(threadRef.environmentId, shell.projectId);
+  const projectRef = useThreadProjectRef(threadRef)?.projectRef ?? null;
   const runtime = useProjectRuntime(projectRef);
   const controls = useRuntimeControls(projectRef);
   if (runtime === null || threadRef === null) return [];
@@ -35,7 +30,8 @@ export function useRuntimePaletteItems(
       },
     },
   ];
-  if (runtime.config !== undefined && (runtime.state === "stopped" || runtime.state === "error")) {
+  const lifecycle = runtimeLifecycleAction(runtime);
+  if (lifecycle === "start" || lifecycle === "retry") {
     items.push({
       kind: "action",
       value: "action:start-runtime",
@@ -48,7 +44,7 @@ export function useRuntimePaletteItems(
       },
     });
   }
-  if (runtime.config?.stop !== undefined && runtime.state === "running") {
+  if (lifecycle === "stop") {
     items.push({
       kind: "action",
       value: "action:stop-runtime",

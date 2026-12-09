@@ -129,4 +129,49 @@ describe("decodeT3PanelV1", () => {
     const result = decodeOk(panel({}, [row({ label: "x".repeat(1000) })]));
     assert.equal(result.sections[0]?.rows[0]?.label.length, 200);
   });
+
+  it("keeps the first section when two share an id", () => {
+    const result = decodeOk({
+      version: 1,
+      summary: [],
+      sections: [
+        { id: "jobs", title: "First", rows: [row({ id: "a" })] },
+        { id: "jobs", title: "Second", rows: [row({ id: "b" })] },
+        { id: "other", title: "Other", rows: [] },
+      ],
+    });
+    assert.deepEqual(
+      result.sections.map((section) => [section.id, section.title]),
+      [
+        ["jobs", "First"],
+        ["other", "Other"],
+      ],
+    );
+  });
+
+  it("keeps the first row when two in a section share an id, and the same id in two sections", () => {
+    const result = decodeOk({
+      version: 1,
+      summary: [],
+      sections: [
+        { id: "one", title: "One", rows: [row({ label: "First" }), row({ label: "Second" })] },
+        { id: "two", title: "Two", rows: [row({ label: "Third" })] },
+      ],
+    });
+    assert.deepEqual(
+      result.sections.map((section) => section.rows.map((entry) => entry.label)),
+      [["First"], ["Third"]],
+    );
+  });
+
+  it("cuts 20 repeated actions to at most 8 unique ones", () => {
+    const repeated = Array.from({ length: 20 }, () => "cancel");
+    const many = Array.from({ length: 20 }, (_, index) => `action-${index}`);
+    const result = decodeOk(
+      panel({}, [row({ id: "a", actions: repeated }), row({ id: "b", actions: many })]),
+    );
+    const [repeatedRow, manyRow] = result.sections[0]?.rows ?? [];
+    assert.deepEqual(repeatedRow?.actions, ["cancel"]);
+    assert.deepEqual(manyRow?.actions, many.slice(0, 8));
+  });
 });

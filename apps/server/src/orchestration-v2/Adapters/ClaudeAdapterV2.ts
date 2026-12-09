@@ -94,8 +94,10 @@ import {
   claudeRuntimeSpawn,
   type ClaudeRuntimeSpawn,
 } from "../../projectRuntimes/sessions/agentLaunch.ts";
+import { runtimeMissingError } from "../../projectRuntimes/ProjectRuntimeResolver.ts";
 import {
   RuntimeSessions,
+  hostPathFromRuntime,
   runtimeCwd,
   withRuntimeMcpEndpoint,
 } from "../../projectRuntimes/sessions/RuntimeSessions.ts";
@@ -1857,6 +1859,17 @@ export const layerQueryRunner: Layer.Layer<
 
     // The open span below is the tracing boundary for both attempts.
     const openQuery = Effect.fnUntraced(function* (input: ClaudeAgentSdkQueryOpenInput) {
+      if (input.runtime !== undefined && platform === "win32") {
+        return yield* queryRunnerError(
+          runtimeMissingError(input.runtime.projectId, {
+            kind: "missing",
+            runtimeId: input.runtime.runtimeId,
+            from: "settings",
+            reason: "windows-host",
+          }),
+          "openQuery",
+        );
+      }
       const protocolLogger = makeClaudeAgentSdkProtocolLogger({
         nativeEventLogger,
         threadId: input.threadId,
@@ -1877,7 +1890,11 @@ export const layerQueryRunner: Layer.Layer<
       // Jobs the agent starts inherit the thread, so port discovery can attribute their servers.
       let resumeSessionAt = sdkOptions.resumeSessionAt;
       let endsOnFailedRequest = false;
-      if (input.resume && sdkOptions.resume !== undefined) {
+      // The history worker reads the host's Claude home, which a runtime may not share.
+      const historyReadable =
+        input.runtime === undefined ||
+        runtimeSessions.sharesProviderHome(input.runtime, "claudeHome");
+      if (input.resume && sdkOptions.resume !== undefined && historyReadable) {
         const sessionId = sdkOptions.resume;
         const readHistory = (options: ForkSessionOptions) =>
           runClaudeWorker({
@@ -1894,10 +1911,12 @@ export const layerQueryRunner: Layer.Layer<
         const inCwd = yield* readHistory(
           sdkOptions.cwd === undefined ? {} : { dir: runtimeCwd(sdkOptions.cwd, input.runtime) },
         );
-        // A thread moved to another project keeps its transcript under the old cwd;
+        // In a runtime, a thread moved to another project keeps its transcript under the old cwd;
         // without `dir` the SDK finds the session by ID in any project folder.
         const messages =
-          inCwd.length > 0 || sdkOptions.cwd === undefined ? inCwd : yield* readHistory({});
+          inCwd.length > 0 || sdkOptions.cwd === undefined || input.runtime === undefined
+            ? inCwd
+            : yield* readHistory({});
         const boundary =
           resumeSessionAt === undefined
             ? messages.length
@@ -1966,7 +1985,7 @@ export const layerQueryRunner: Layer.Layer<
       const spawnProcess =
         options.spawnClaudeCodeProcess ??
         ((spawnOptions: ClaudeSpawnOptions) => {
-          if (input.runtime !== undefined && platform !== "win32") {
+          if (input.runtime !== undefined) {
             let stderrDone = () => {};
             stderrClosed = new Promise((resolve) => (stderrDone = resolve));
             runtimeLaunch = claudeRuntimeSpawn({
@@ -4547,6 +4566,22 @@ function claudeNativeToolInputFromUnknown(input: unknown): ClaudeNativeToolInput
 
 function claudeNativeToolInputFromRecord(input: Record<string, unknown>): ClaudeNativeToolInput {
   return { type: "record", value: input };
+}
+
+const CLAUDE_TOOL_PATH_FIELDS = ["file_path", "notebook_path", "path"] as const;
+
+// Claude reports paths as the runtime sees them; T3's items hold paths the host can open.
+function claudeToolInputWithHostPaths(
+  toolInput: ClaudeNativeToolInput,
+  runtime: ProjectRuntimeTarget | undefined,
+): ClaudeNativeToolInput {
+  if (runtime === undefined || toolInput.type !== "record") return toolInput;
+  const mapped = { ...toolInput.value };
+  for (const field of CLAUDE_TOOL_PATH_FIELDS) {
+    const value = mapped[field];
+    if (typeof value === "string") mapped[field] = hostPathFromRuntime(value, runtime);
+  }
+  return { type: "record", value: mapped };
 }
 
 function claudeNativeToolInputValue(input: ClaudeNativeToolInput): unknown {
@@ -8476,7 +8511,7 @@ export const makeClaudeAdapterV2 = Effect.fn("makeClaudeAdapterV2")(function* (
             : { model: input.context.executedModel }),
         });
 
-        const buildToolCallArtifacts = (input: {
+        const buildToolCallArtifacts = (rawInput: {
           readonly context: ActiveClaudeTurnContext | null;
           readonly nativeItemId: string;
           readonly toolName: string;
@@ -8497,6 +8532,13 @@ export const makeClaudeAdapterV2 = Effect.fn("makeClaudeAdapterV2")(function* (
           readonly presentation: ClaudeToolPresentation | undefined;
           readonly toolNonExecutionKind?: string;
         }) => {
+          const input = {
+            ...rawInput,
+            toolInput: claudeToolInputWithHostPaths(
+              rawInput.toolInput,
+              rawInput.context?.input.runtimePolicy.runtime,
+            ),
+          };
           const completedAt = input.status === "running" ? null : input.updatedAt;
           const nodeId = idAllocator.derive.nodeFromProviderItem({
             driver: CLAUDE_PROVIDER,

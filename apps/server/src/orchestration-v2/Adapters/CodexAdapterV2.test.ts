@@ -19,7 +19,9 @@ import {
   type OrchestrationV2RuntimeRequest,
   type OrchestrationV2Subagent,
   type OrchestrationV2TurnItem,
+  PROJECT_RUNTIME_PRESETS,
   ProjectId,
+  ProjectRuntimeId,
   type ProviderApprovalDecision,
   ProviderInstanceId,
   ProviderSessionId,
@@ -63,6 +65,7 @@ import { ChildProcess, ChildProcessSpawner } from "effect/process";
 
 import packageJson from "../../../package.json" with { type: "json" };
 import * as McpProviderSessions from "@t3tools/provider-core/server/McpProviderSessions";
+import type { McpProviderSessionConfig } from "@t3tools/provider-core/server/mcpSession";
 import * as ProviderEventLoggers from "@t3tools/provider-core/server/ProviderEventLoggers";
 import * as IdAllocator from "@t3tools/provider-core/server/IdAllocator";
 import * as EffectWorker from "../EffectWorker.ts";
@@ -296,6 +299,56 @@ describe("CodexAdapterV2 runtime policy", () => {
       assert.isDefined(withT3.additionalContext?.["t3_code_runtime"]);
     }),
   );
+});
+
+describe("CodexAdapterV2 thread runtime params", () => {
+  const hostAddress = "host.docker.internal";
+  const runtimeTarget = {
+    projectId: ProjectId.make("runtime-project"),
+    runtimeId: ProjectRuntimeId.make("dev"),
+    projectRoot: "/host/w",
+    runtime: { ...PROJECT_RUNTIME_PRESETS[0]!.runtime, hostAddress },
+  };
+  const mcpSession = {
+    endpoint: "http://127.0.0.1:3773/mcp",
+    authorizationHeader: "Bearer token",
+    tools: {
+      fingerprint: "fingerprint-1",
+      servers: [
+        {
+          name: "github",
+          transport: {
+            type: "http" as const,
+            url: "http://127.0.0.1:3773/mcp/up/github",
+            headers: [],
+          },
+        },
+      ],
+      disabledSkills: [],
+    },
+  } as unknown as McpProviderSessionConfig;
+
+  it("points every MCP url at the runtime's host address without mapping cwd", () => {
+    const { config, ...rest } = CodexAdapterV2.codexThreadRuntimeParams({
+      threadId: null,
+      mcpSession,
+      runtime: runtimeTarget,
+    });
+    const url = (key: string) => (config[key] as { url: string }).url;
+    assert.equal(url("mcp_servers.t3-code"), `http://${hostAddress}:3773/mcp`);
+    assert.equal(url("mcp_servers.t3-code-direct"), `http://${hostAddress}:3773/mcp`);
+    assert.equal(url("mcp_servers.github"), `http://${hostAddress}:3773/mcp/up/github`);
+    assert.notProperty(rest, "cwd");
+  });
+
+  it("leaves the URLs alone when no runtime is given", () => {
+    const { config } = CodexAdapterV2.codexThreadRuntimeParams({ threadId: null, mcpSession });
+    assert.equal(
+      (config["mcp_servers.github"] as { url: string }).url,
+      "http://127.0.0.1:3773/mcp/up/github",
+    );
+    assert.equal((config["mcp_servers.t3-code"] as { url: string }).url, mcpSession.endpoint);
+  });
 });
 
 describe("CodexAdapterV2 native protocol logging", () => {
@@ -626,6 +679,7 @@ function makeCodexTestTurnInput(input: {
   readonly now: DateTime.Utc;
   readonly attemptId: RunAttemptId;
   readonly text: string;
+  readonly runtimePolicy?: ProviderAdapter.ProviderAdapterV2RuntimePolicy;
 }): ProviderAdapter.ProviderAdapterV2TurnInput {
   return {
     appThread: makeCodexTestAppThread(input),
@@ -644,7 +698,7 @@ function makeCodexTestTurnInput(input: {
       attachments: [],
     },
     modelSelection: CODEX_TEST_MODEL_SELECTION,
-    runtimePolicy: CODEX_TEST_RUNTIME_POLICY,
+    runtimePolicy: input.runtimePolicy ?? CODEX_TEST_RUNTIME_POLICY,
   };
 }
 
@@ -12390,6 +12444,7 @@ describe("CodexAdapterV2 post-settle continuation", () => {
     const startApprovalTurn = (
       scenario: string,
       entries: ReadonlyArray<CodexReplay.CodexAppServerReplayEntry>,
+      runtimePolicy?: ProviderAdapter.ProviderAdapterV2RuntimePolicy,
     ) =>
       Effect.gen(function* () {
         const pending = yield* Queue.unbounded<OrchestrationV2RuntimeRequest>();
@@ -12410,6 +12465,7 @@ describe("CodexAdapterV2 post-settle continuation", () => {
             now: yield* DateTime.now,
             attemptId: RunAttemptId.make(`${scenario}-attempt`),
             text: prompt,
+            ...(runtimePolicy === undefined ? {} : { runtimePolicy }),
           }),
         );
         return {
@@ -12577,6 +12633,91 @@ describe("CodexAdapterV2 post-settle continuation", () => {
           ),
         ),
       ),
+    );
+
+    const pathMappedPolicy = ProviderAdapter.ProviderAdapterV2RuntimePolicy.make({
+      runtimeMode: "full-access",
+      interactionMode: "default",
+      cwd: "/workspace",
+      runtime: {
+        projectId: ProjectId.make("runtime-project"),
+        runtimeId: ProjectRuntimeId.make("dev"),
+        projectRoot: "/host/w",
+        runtime: {
+          ...PROJECT_RUNTIME_PRESETS[0]!.runtime,
+          pathMap: [{ hostPath: "/host/w", runtimePath: "/w" }],
+        },
+      },
+    });
+
+    const provideReplayLayers = Effect.provide(
+      Layer.mergeAll(
+        IdAllocator.layer,
+        McpProviderSessions.layer,
+        NodeServices.layer,
+        NodeCrypto.layer,
+      ),
+    );
+
+    it.effect("shows host paths in the approval prompt of a turn that runs in a runtime", () =>
+      Effect.gen(function* () {
+        const { harness, answerNext } = yield* startApprovalTurn(
+          "file-approval-runtime-paths",
+          [
+            fileChange("started", nativeTurnId, "patch-a", [renameC, deleteE, addA]),
+            fileChange("started", nativeTurnId, "patch-b", [updateB]),
+            ...approval({ id: 0, turnId: nativeTurnId, itemId: "patch-b" }),
+            fileChange("completed", nativeTurnId, "patch-b", [updateB]),
+            ...approval({ id: 1, turnId: nativeTurnId, itemId: "patch-a" }),
+            fileChange("completed", nativeTurnId, "patch-a", [renameC, deleteE, addA]),
+            turnCompleted(nativeTurnId),
+          ],
+          pathMappedPolicy,
+        );
+        const first = yield* answerNext;
+        const second = yield* answerNext;
+        yield* harness.firstTerminal;
+
+        assert.deepEqual(
+          [first, second].map((request) => approvalItem(harness.events, request)?.prompt),
+          [
+            "update /host/w/b.ts",
+            "add /host/w/a.ts\nupdate /host/w/c.ts -> /host/w/d.ts\ndelete /host/w/e.ts",
+          ],
+        );
+      }).pipe(Effect.scoped, provideReplayLayers),
+    );
+
+    it.effect("reports host paths for a completed patch of a turn that runs in a runtime", () =>
+      Effect.gen(function* () {
+        const { harness } = yield* startApprovalTurn(
+          "file-change-runtime-paths",
+          [
+            fileChange("started", nativeTurnId, "patch-a", [renameC, deleteE, addA]),
+            fileChange("completed", nativeTurnId, "patch-a", [renameC, deleteE, addA]),
+            turnCompleted(nativeTurnId),
+          ],
+          pathMappedPolicy,
+        );
+        yield* harness.firstTerminal;
+
+        const fileChanges = harness.events.flatMap((event) =>
+          event.type === "turn_item.updated" && event.turnItem.type === "file_change"
+            ? [event.turnItem]
+            : [],
+        );
+        assert.lengthOf(fileChanges, 1);
+        assert.equal(fileChanges[0]?.fileName, "/host/w/c.ts");
+        assert.deepEqual(fileChanges[0]?.changes, [
+          { operation: "update", path: "/host/w/d.ts", oldPath: "/host/w/c.ts" },
+          { operation: "delete", path: "/host/w/e.ts" },
+          { operation: "add", path: "/host/w/a.ts" },
+        ]);
+        const diff = fileChanges[0]?.diffStr ?? "";
+        assert.include(diff, 'diff --git "a//host/w/c.ts" "b//host/w/d.ts"');
+        assert.include(diff, '+++ "b//host/w/a.ts"');
+        assert.notInclude(diff, '"a//w/');
+      }).pipe(Effect.scoped, provideReplayLayers),
     );
 
     it.effect("records a lone added file's patch-like contents as added lines", () =>

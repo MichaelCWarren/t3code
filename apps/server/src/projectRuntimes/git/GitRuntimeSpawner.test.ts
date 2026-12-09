@@ -59,6 +59,7 @@ const routedPlan = (
   effectiveDirectory: "/repo",
   gitWhenStopped: "host",
   fallback: "none",
+  background: false,
   ...overrides,
 });
 
@@ -70,7 +71,7 @@ interface FakeProcess {
   readonly stdin?: Sink.Sink<void, Uint8Array>;
 }
 
-const fakeProcess = (process: FakeProcess = {}) =>
+const fakeProcess = (process: FakeProcess = {}, execId: string | undefined = undefined) =>
   ChildProcessSpawner.makeHandle({
     pid: ChildProcessSpawner.ProcessId(1),
     exitCode: (process.exit ?? Effect.succeed(0)).pipe(Effect.map(ChildProcessSpawner.ExitCode)),
@@ -81,19 +82,36 @@ const fakeProcess = (process: FakeProcess = {}) =>
     stdin: process.stdin ?? Sink.drain,
     stdout: Stream.encodeText(Stream.make(process.stdout ?? "")),
     stderr: Stream.fromIterable(process.stderr ?? []).pipe(
-      Stream.map((chunk) => (typeof chunk === "string" ? new TextEncoder().encode(chunk) : chunk)),
+      Stream.map((chunk) =>
+        typeof chunk === "string"
+          ? new TextEncoder().encode(
+              execId === undefined ? chunk : chunk.replaceAll(EXEC_ID, execId),
+            )
+          : chunk,
+      ),
     ),
     all: Stream.empty,
     getInputFd: () => Sink.drain,
     getOutputFd: () => Stream.empty,
   });
 
+// Each launch carries its own exec id; the fake stderr is written with EXEC_ID and answers with the real one.
+const launchedExecId = (command: ChildProcess.Command): string | undefined => {
+  if (!ChildProcess.isStandardCommand(command)) return undefined;
+  const args = command.args.map(String);
+  const index = args.indexOf("sh");
+  return index < 0 ? undefined : /exec=([0-9a-f-]{36})/.exec(args[index + 2] ?? "")?.[1];
+};
+
 const makeNative = (...processes: ReadonlyArray<FakeProcess>) => {
   const commands: Array<ChildProcess.Command> = [];
   const spawner = ChildProcessSpawner.make((command) =>
     Effect.sync(() => {
       commands.push(command);
-      return fakeProcess(processes[Math.min(commands.length, processes.length) - 1]);
+      return fakeProcess(
+        processes[Math.min(commands.length, processes.length) - 1],
+        launchedExecId(command),
+      );
     }),
   );
   return { spawner, commands };
@@ -121,7 +139,12 @@ const makeRouter = (
       Effect.sync(() => {
         calls.failures.push(exit);
         return {
-          fallback: routed.kind === "mutating" ? "fail" : routed.gitWhenStopped,
+          fallback:
+            routed.kind === "mutating"
+              ? "fail"
+              : routed.background && routed.gitWhenStopped === "start"
+                ? "host"
+                : routed.gitWhenStopped,
           error: unavailableError(routed.target, "failed"),
         };
       }),
@@ -136,6 +159,10 @@ const makeRouter = (
     routedProject: () => Effect.undefined,
     routesReadsToRuntime: () => Effect.succeed(false),
     tempDirectory: () => Effect.undefined,
+    backgroundBlocked: () => Effect.succeed(false),
+    versionKey: () => Effect.succeed("host"),
+    startRefusal: () => Effect.undefined,
+    worktreeLayoutTarget: () => Effect.undefined,
   };
   return { router, calls, stopped };
 };
@@ -190,6 +217,20 @@ describe("GitRuntimeSpawner pass-through", () => {
       const command = gitCommand(["status"]);
       yield* spawnThrough(native, undefined, command);
       assert.isTrue(native.commands[0] === command);
+    }),
+  );
+
+  it.effect("runs a host-fallback plan on the host without lazy fetching", () =>
+    Effect.gen(function* () {
+      const runtime = runtimeWith();
+      const native = makeNative({});
+      const { router } = makeRouter(runtime, { _tag: "host", fallback: "host" });
+      const command = gitCommand(["status"]);
+      yield* spawnThrough(native, router, command);
+      const spawned = standard(native.commands[0]!);
+      assert.isFalse(spawned === command);
+      assert.equal(spawned.options.env?.GIT_NO_LAZY_FETCH, "1");
+      assert.isTrue(spawned.options.extendEnv);
     }),
   );
 
@@ -313,6 +354,74 @@ describe("GitRuntimeSpawner routed command", () => {
     }),
   );
 
+  describe("stdout mapping", () => {
+    const mapped = Effect.fn("mappedStdout")(function* (
+      args: ReadonlyArray<string>,
+      stdout: string,
+      subcommand: string,
+    ) {
+      const runtime = runtimeWith(
+        {},
+        { pathMap: [{ hostPath: "/Users/me/app", runtimePath: "/workspace/app" }] },
+      );
+      const native = makeNative({ stderr: [MARKER], stdout });
+      const { router } = makeRouter(runtime, routedPlan(runtime, { subcommand }));
+      const handle = yield* spawnThrough(native, router, gitCommand(args));
+      return yield* readText(handle.stdout);
+    });
+
+    it.effect("maps the worktree path of a for-each-ref format back to the host", () =>
+      Effect.gen(function* () {
+        const output = yield* mapped(
+          ["for-each-ref", "--format=%(refname)%00%(worktreepath)%00", "refs/heads"],
+          "refs/heads/main\0/workspace/app\0refs/heads/other\0\0",
+          "for-each-ref",
+        );
+        assert.equal(output, "refs/heads/main\0/Users/me/app\0refs/heads/other\0\0");
+      }),
+    );
+
+    it.effect("leaves a for-each-ref without a worktree path unmapped", () =>
+      Effect.gen(function* () {
+        const output = yield* mapped(
+          ["for-each-ref", "--format=%(refname)%00%(upstream)", "refs/heads"],
+          "/workspace/app\n",
+          "for-each-ref",
+        );
+        assert.equal(output, "/workspace/app\n");
+      }),
+    );
+
+    it.effect("maps the paths a submodule foreach prints", () =>
+      Effect.gen(function* () {
+        const output = yield* mapped(
+          ["submodule", "foreach", "--quiet", "--recursive", 'printf "%s\\0" "$toplevel/$sm_path"'],
+          "/workspace/app/vendor/sub\0",
+          "submodule",
+        );
+        assert.equal(output, "/Users/me/app/vendor/sub\0");
+      }),
+    );
+
+    it.effect("leaves a submodule subcommand other than foreach unmapped", () =>
+      Effect.gen(function* () {
+        const output = yield* mapped(["submodule", "status"], "/workspace/app\n", "submodule");
+        assert.equal(output, "/workspace/app\n");
+      }),
+    );
+
+    it.effect("maps an alternate line of count-objects", () =>
+      Effect.gen(function* () {
+        const output = yield* mapped(
+          ["count-objects", "-v"],
+          "count: 1\nalternate: /workspace/app/.git/objects\n",
+          "count-objects",
+        );
+        assert.equal(output, "count: 1\nalternate: /Users/me/app/.git/objects\n");
+      }),
+    );
+  });
+
   it.effect("starts git in its -C folder, not the folder the caller spawned it from", () =>
     Effect.gen(function* () {
       const runtime = runtimeWith();
@@ -348,7 +457,8 @@ describe("GitRuntimeSpawner routed command", () => {
       yield* Stream.run(Stream.encodeText(Stream.make("path-one\0")), handle.stdin);
       const preamble = new TextDecoder().decode(yield* Queue.take(received));
       const body = new TextDecoder().decode(yield* Queue.take(received));
-      assert.equal(preamble, "\n");
+      // The preamble carries any forwarded MCP_/CLAUDE_/T3CODE_ variables from the test's own env.
+      assert.match(preamble, /^(?:[A-Za-z_][A-Za-z0-9_]*=[^\n]*\n)*\n$/);
       assert.equal(body, "path-one\0");
     }),
   );
@@ -383,7 +493,7 @@ describe("GitRuntimeSpawner routed command", () => {
       assert.deepStrictEqual(yield* Deferred.await(stopped), {
         pid: 10,
         pgid: 20,
-        execId: EXEC_ID,
+        execId: launchedExecId(native.commands[0]!),
       });
     }),
   );
@@ -468,9 +578,48 @@ describe("GitRuntimeSpawner runtime failure before the marker", () => {
       const command = gitCommand(["status"]);
       const handle = yield* spawnThrough(native, router, command);
       assert.equal(native.commands.length, 2);
-      assert.isTrue(native.commands[1] === command);
+      const fallback = standard(native.commands[1]!);
+      assert.equal(fallback.command, "git");
+      assert.deepStrictEqual(fallback.args, command.args);
+      assert.equal(fallback.options.env?.GIT_NO_LAZY_FETCH, "1");
+      assert.isTrue(fallback.options.extendEnv);
       assert.equal(yield* readText(handle.stdout), "host output");
       assert.equal(calls.failures.length, 1);
+    }),
+  );
+
+  it.effect("keeps the caller's environment and extendEnv on a host fallback", () =>
+    Effect.gen(function* () {
+      const runtime = runtimeWith();
+      const native = makeNative(exited125, {});
+      const { router } = makeRouter(runtime, routedPlan(runtime, { gitWhenStopped: "host" }));
+      yield* spawnThrough(
+        native,
+        router,
+        gitCommand(["status"], { env: { GIT_OPTIONAL_LOCKS: "0" }, extendEnv: false }),
+      );
+      const fallback = standard(native.commands[1]!);
+      assert.deepStrictEqual(fallback.options.env, {
+        GIT_OPTIONAL_LOCKS: "0",
+        GIT_NO_LAZY_FETCH: "1",
+      });
+      assert.isFalse(fallback.options.extendEnv);
+    }),
+  );
+
+  it.effect("runs a background read under start on the host and never restarts", () =>
+    Effect.gen(function* () {
+      const runtime = runtimeWith();
+      const native = makeNative(exited125, { stdout: "host output" });
+      const { router, calls } = makeRouter(
+        runtime,
+        routedPlan(runtime, { gitWhenStopped: "start", background: true }),
+      );
+      const handle = yield* spawnThrough(native, router, gitCommand(["status"]));
+      assert.equal(calls.restarts, 0);
+      assert.equal(native.commands.length, 2);
+      assert.equal(standard(native.commands[1]!).options.env?.GIT_NO_LAZY_FETCH, "1");
+      assert.equal(yield* readText(handle.stdout), "host output");
     }),
   );
 
@@ -550,15 +699,34 @@ describe("GitRuntimeSpawner runtime failure before the marker", () => {
 });
 
 describe("GitRuntimeSpawner after the marker", () => {
-  it.effect("fails exitCode with the runtime error when the runtime dies mid-call", () =>
+  it.effect("returns an exit 125 after the marker as git's own exit", () =>
     Effect.gen(function* () {
       const runtime = runtimeWith();
       const native = makeNative({ stderr: [MARKER], exit: Effect.succeed(125) });
       const { router, calls } = makeRouter(runtime);
       const handle = yield* spawnThrough(native, router, gitCommand(["status"]));
+      assert.equal(yield* handle.exitCode, 125);
+      assert.deepStrictEqual(calls.failures, []);
+    }),
+  );
+
+  it.effect("fails with the folder message when the runtime has no such folder", () =>
+    Effect.gen(function* () {
+      const runtime = runtimeWith();
+      const native = makeNative({
+        stderr: [MARKER, `T3_RUNTIME_CWD_MISSING exec=${EXEC_ID}\n`],
+        exit: Effect.succeed(126),
+      });
+      const { router, calls } = makeRouter(runtime);
+      const handle = yield* spawnThrough(native, router, gitCommand(["status"]));
       const error = yield* handle.exitCode.pipe(Effect.flip);
-      assert.equal((error.cause as { _tag?: string })._tag, "RuntimeGitUnavailableError");
-      assert.equal(calls.failures.length, 1);
+      const cause = error.cause as { _tag?: string; reason?: string; message?: string };
+      assert.equal(cause._tag, "RuntimeGitUnavailableError");
+      assert.equal(cause.reason, "folder-missing");
+      assert.include(cause.message, "/repo");
+      assert.deepStrictEqual(calls.failures, []);
+      assert.equal(calls.restarts, 0);
+      assert.equal(native.commands.length, 1);
     }),
   );
 
@@ -588,7 +756,7 @@ describe("GitRuntimeSpawner interruption", () => {
       assert.deepStrictEqual(yield* Deferred.await(stopped), {
         pid: 10,
         pgid: 20,
-        execId: EXEC_ID,
+        execId: launchedExecId(native.commands[0]!),
       });
     }),
   );

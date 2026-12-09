@@ -8,6 +8,7 @@ import type * as Statement from "effect/sql/Statement";
 import * as Stream from "effect/Stream";
 import { ChildProcess, ChildProcessSpawner } from "effect/process";
 
+import { isMovedForkMigration } from "../src/persistence/MigrationsFork.ts";
 import {
   parseThreadSegmentFromAttachmentId,
   toSafeThreadAttachmentSegment,
@@ -132,8 +133,9 @@ export const readMigrationHistory = Effect.fn("readMigrationHistory")(function* 
   if (!(yield* tableExists(schema, "effect_sql_migrations"))) {
     return [] as ReadonlyArray<MigrationRow>;
   }
-  return yield* sql<MigrationRow>`
+  const rows = yield* sql<MigrationRow>`
     SELECT migration_id, name FROM ${sql(schema)}.effect_sql_migrations ORDER BY migration_id`;
+  return rows.filter((row) => !isMovedForkMigration(row.migration_id, row.name));
 });
 
 export const latestOf = (rows: ReadonlyArray<MigrationRow>) =>
