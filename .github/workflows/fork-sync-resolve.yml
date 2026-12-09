@@ -323,6 +323,8 @@ jobs:
           sparse-checkout: .github
           # Nothing from this checkout is executed.
           allow-unsafe-pr-checkout: true
+          # A persisted GITHUB_TOKEN header would override FORK_SYNC_TOKEN in the push URL.
+          persist-credentials: false
 
       - name: Download resolution
         continue-on-error: true
