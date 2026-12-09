@@ -11,16 +11,14 @@ export function RuntimeIndicator(props: { readonly projectRef: ScopedProjectRef 
   const messages = useMessages();
   const runtime = useProjectRuntime(props.projectRef);
   if (runtime === null) return null;
-  const { runtimeId, displayName, source, message } = runtime;
+  const { runtimeId, displayName, message } = runtime;
   const missing = runtime.config === undefined;
   const state = missing ? "error" : runtime.state;
   const lines = [
-    gt`${{ name: displayName }} · ${{ state: runtimeStateLabel(state, messages) }}`,
-    missing
-      ? gt`No runtime named ${{ id: runtimeId }} is configured`
-      : source === "auto"
-        ? gt`Picked by Auto`
-        : gt`Chosen in project settings`,
+    state === "running"
+      ? displayName
+      : gt`${{ name: displayName }} · ${{ state: runtimeStateLabel(state, messages) }}`,
+    ...(missing ? [gt`No runtime named ${{ id: runtimeId }} is configured`] : []),
     ...(!missing && state === "error" && message !== undefined ? [message] : []),
   ];
   const description = lines.join("\n");
