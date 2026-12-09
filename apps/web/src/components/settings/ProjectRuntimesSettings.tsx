@@ -1,5 +1,6 @@
 import { useAtomValue } from "@effect/atom-react";
 import type { ProjectRuntimeId } from "@t3tools/contracts";
+import { useBlocker } from "@tanstack/react-router";
 import * as Result from "effect/Result";
 import { PlusIcon } from "lucide-react";
 import { T, useGT, useMessages, Var } from "gt-react";
@@ -135,6 +136,11 @@ function EnvironmentRuntimes({
       gt`Discard unsaved changes to ${{ name: saved.displayName }}?`,
     );
   };
+
+  useBlocker({
+    shouldBlockFn: async () => !(await confirmDiscard()),
+    enableBeforeUnload: () => dirty,
+  });
 
   const select = async (id: ProjectRuntimeId) => {
     if (id === selectedRuntimeId) return;

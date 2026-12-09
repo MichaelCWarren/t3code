@@ -323,31 +323,11 @@ export function ProjectRuntimeEditor({
           <p className="font-mono text-xs text-muted-foreground">{runtimeId}</p>
         </div>
         {readOnly ? null : (
-          <div className="flex items-center gap-1.5">
-            <Button size="xs" variant="ghost" onClick={onRemove} disabled={saving}>
-              <T>Remove</T>
-            </Button>
-            <Button size="xs" variant="ghost" onClick={onDiscard} disabled={!dirty || saving}>
-              <T>Discard</T>
-            </Button>
-            <Button size="xs" onClick={onSave} disabled={!dirty || saving}>
-              {saving ? <Spinner className="size-3" /> : null}
-              <T>Save</T>
-            </Button>
-          </div>
+          <Button size="xs" variant="ghost" onClick={onRemove} disabled={saving}>
+            <T>Remove</T>
+          </Button>
         )}
       </div>
-
-      {saveError === null ? null : (
-        <p role="alert" className="px-3 text-sm whitespace-pre-line text-destructive sm:px-4">
-          {saveError}
-        </p>
-      )}
-      {showIssues && issues.form !== undefined ? (
-        <p role="alert" className="px-3 text-sm whitespace-pre-line text-destructive sm:px-4">
-          {issues.form}
-        </p>
-      ) : null}
 
       {test}
 
@@ -915,6 +895,51 @@ export function ProjectRuntimeEditor({
           <T>Add host command</T>
         </Button>
       </EditorSection>
+
+      {readOnly || !(dirty || saving) ? null : (
+        <SaveBar
+          problem={
+            saveError ??
+            (showIssues
+              ? (issues.form ??
+                (Object.keys(issues).length > 0
+                  ? gt`Fix the fields marked in red, then save.`
+                  : null))
+              : null)
+          }
+          saving={saving}
+          onSave={onSave}
+          onDiscard={onDiscard}
+        />
+      )}
+    </div>
+  );
+}
+
+function SaveBar(props: {
+  readonly problem: string | null;
+  readonly saving: boolean;
+  readonly onSave: () => void;
+  readonly onDiscard: () => void;
+}) {
+  return (
+    <div className="sticky bottom-0 z-10 -mb-4 flex items-center gap-2 border-t border-border/60 bg-card px-3 py-2.5 sm:px-4">
+      {props.problem === null ? (
+        <p className="min-w-0 flex-1 text-xs text-muted-foreground">
+          <T>Unsaved changes</T>
+        </p>
+      ) : (
+        <p role="alert" className="min-w-0 flex-1 text-xs whitespace-pre-line text-destructive">
+          {props.problem}
+        </p>
+      )}
+      <Button size="xs" variant="ghost" onClick={props.onDiscard} disabled={props.saving}>
+        <T>Discard</T>
+      </Button>
+      <Button size="xs" onClick={props.onSave} disabled={props.saving}>
+        {props.saving ? <Spinner className="size-3" /> : null}
+        <T>Save</T>
+      </Button>
     </div>
   );
 }
