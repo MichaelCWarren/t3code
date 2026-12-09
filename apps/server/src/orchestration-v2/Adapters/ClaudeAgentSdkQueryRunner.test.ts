@@ -7,7 +7,13 @@ import * as NodePath from "node:path";
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { assert, describe, it } from "@effect/vitest";
-import { ProviderSessionId, ThreadId } from "@t3tools/contracts";
+import {
+  ProjectId,
+  type ProjectRuntimeId,
+  type ProjectRuntimeTarget,
+  ProviderSessionId,
+  ThreadId,
+} from "@t3tools/contracts";
 import * as Effect from "effect/Effect";
 import * as Exit from "effect/Exit";
 import * as Deferred from "effect/Deferred";
@@ -190,7 +196,7 @@ const interruptedAfter = (replyUuid: string) => [
   },
 ];
 
-const resumeAtFromHistory = (cwd: string) =>
+const resumeAtFromHistory = (cwd: string, runtime?: ProjectRuntimeTarget) =>
   Effect.gen(function* () {
     const querySpy = vi
       .spyOn(ClaudeSdk, "query")
@@ -208,6 +214,7 @@ const resumeAtFromHistory = (cwd: string) =>
         const { mcpServers: _mcpServers, ...options } = resumedMcpQueryInput.options;
         const session = yield* runner.open({
           ...resumedMcpQueryInput,
+          ...(runtime === undefined ? {} : { runtime }),
           resume: true,
           options: { ...options, cwd, env: { ...process.env, CLAUDE_CONFIG_DIR: configDir } },
         });
@@ -217,13 +224,27 @@ const resumeAtFromHistory = (cwd: string) =>
     };
   });
 
-it.effect("resumes from a transcript left under the cwd the thread had before it moved", () =>
-  Effect.gen(function* () {
-    const { configDir, open } = yield* resumeAtFromHistory("/new-repo");
-    const reply = "aaaaaaaa-0000-4000-8000-000000000002";
-    yield* writeClaudeSession(configDir, interruptedAfter(reply), "-old-repo");
-    assert.equal(yield* open, reply);
-  }).pipe(Effect.provide(Layer.merge(realQueryRunner, NodeServices.layer))),
+const runtimeSharingClaudeHome: ProjectRuntimeTarget = {
+  projectId: ProjectId.make("project-new-repo"),
+  runtimeId: "dev" as ProjectRuntimeId,
+  projectRoot: "/new-repo",
+  runtime: {
+    displayName: "Test runtime",
+    status: { args: ["true"], runningPattern: "running" },
+    start: { args: ["true"] },
+    exec: { args: ["true"] },
+  },
+};
+
+it.effect(
+  "in a runtime, resumes from a transcript left under the cwd the thread had before it moved",
+  () =>
+    Effect.gen(function* () {
+      const { configDir, open } = yield* resumeAtFromHistory("/new-repo", runtimeSharingClaudeHome);
+      const reply = "aaaaaaaa-0000-4000-8000-000000000002";
+      yield* writeClaudeSession(configDir, interruptedAfter(reply), "-old-repo");
+      assert.equal(yield* open, reply);
+    }).pipe(Effect.provide(Layer.merge(realQueryRunner, NodeServices.layer))),
 );
 
 it.effect("reads the transcript under the thread's cwd before any other copy", () =>

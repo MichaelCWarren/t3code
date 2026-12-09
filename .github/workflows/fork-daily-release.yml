@@ -1,9 +1,8 @@
-name: Fork sync
+name: Fork daily release
 
 on:
   schedule:
-    # Daily, an hour before fork-release, so each release ships that day's sync.
-    # Avoid minute zero, when GitHub scheduled jobs are busiest.
+    # Daily, and the only automatic release. Avoid minute zero, when GitHub scheduled jobs are busiest.
     - cron: "23 8 * * *"
   workflow_dispatch:
 
@@ -34,7 +33,7 @@ jobs:
           FORK_SYNC_TOKEN: ${{ secrets.FORK_SYNC_TOKEN }}
         run: |
           if [ -z "$FORK_SYNC_TOKEN" ]; then
-            echo "::notice::Fork sync is not set up yet: FORK_SYNC_TOKEN is missing from the fork-release environment. See docs/operations/fork-releases.md."
+            echo "::notice::Fork daily release is not set up yet: FORK_SYNC_TOKEN is missing from the fork-release environment. See docs/operations/fork-releases.md."
             echo "ready=false" >> "$GITHUB_OUTPUT"
           else
             echo "ready=true" >> "$GITHUB_OUTPUT"
@@ -52,6 +51,7 @@ jobs:
       tag: ${{ steps.select.outputs.tag }}
       branch: ${{ steps.merge.outputs.branch }}
       sha: ${{ steps.merge.outputs.sha }}
+      release_sha: ${{ steps.release.outputs.sha }}
     steps:
       - name: Checkout
         uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
@@ -224,13 +224,32 @@ jobs:
             echo "outcome=conflict" >> "$GITHUB_OUTPUT"
           fi
 
+      # The day's release ships main, plus upstream when the merge was clean. A sync PR's
+      # upstream waits until it merges.
+      - id: release
+        name: Pick the commit to release
+        shell: bash
+        env:
+          GH_TOKEN: ${{ secrets.FORK_SYNC_TOKEN }}
+          MERGED_SHA: ${{ steps.merge.outputs.sha }}
+        run: |
+          set -euo pipefail
+          sha="${MERGED_SHA:-$(git rev-parse origin/main)}"
+          newest="$(gh release list --exclude-drafts --limit 100 --json tagName --jq '.[].tagName' |
+            node "$RUNNER_TEMP/fork-scripts/select-upstream-tag.ts")"
+          if [ -n "$newest" ] && [ "$(gh api "repos/$GITHUB_REPOSITORY/commits/$newest" --jq .sha)" = "$sha" ]; then
+            echo "$newest already ships $sha. Nothing to release."
+            exit 0
+          fi
+          echo "sha=$sha" >> "$GITHUB_OUTPUT"
+
   checks:
     name: Checks
     needs: sync
-    if: ${{ needs.sync.outputs.outcome == 'clean' }}
+    if: ${{ needs.sync.outputs.release_sha != '' }}
     uses: ./.github/workflows/fork-checks.yml
     with:
-      ref: ${{ needs.sync.outputs.sha }}
+      ref: ${{ needs.sync.outputs.release_sha }}
 
   promote:
     name: Promote to main
@@ -248,6 +267,20 @@ jobs:
         run: |
           set -euo pipefail
           gh api --method PATCH "repos/$GITHUB_REPOSITORY/git/refs/heads/main" --raw-field sha="$SHA" -F force=false
+
+  release:
+    name: Start the release
+    needs: [sync, checks, promote]
+    if: ${{ !cancelled() && needs.checks.result == 'success' && (needs.promote.result == 'success' || needs.sync.outputs.outcome != 'clean') }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    environment: fork-release
+    steps:
+      - name: Dispatch Fork release
+        env:
+          GH_TOKEN: ${{ secrets.FORK_SYNC_TOKEN }}
+          SHA: ${{ needs.sync.outputs.release_sha }}
+        run: gh workflow run fork-release.yml --repo "$GITHUB_REPOSITORY" --ref main -f ref="$SHA"
 
   cleanup:
     name: Clean up

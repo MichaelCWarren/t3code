@@ -2,7 +2,7 @@ name: Fork sync resolve
 
 # Both triggers run this file from main, so a sync branch cannot rewrite the logic that judges it.
 # workflow_run catches the end of each Fork checks run. Fork checks never run on a PR that conflicts
-# with main, so Fork sync dispatches this workflow after it opens or updates a sync PR.
+# with main, so Fork daily release dispatches this workflow after it opens or updates a sync PR.
 # (pull_request_target would cover that, but GitHub blocks it on public repos by default.)
 # FORK_SYNC_TOKEN lives only in `publish` and `merge`, which run no project code and are bound to
 # the main-only fork-release environment. `resolve` runs
@@ -18,7 +18,7 @@ on:
         type: number
         required: true
       from_sync:
-        description: Set by Fork sync. Keeps the attempt cap that a manual run skips.
+        description: Set by Fork daily release. Keeps the attempt cap that a manual run skips.
         type: boolean
         default: false
 
