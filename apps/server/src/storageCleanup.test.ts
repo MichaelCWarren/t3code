@@ -36,6 +36,10 @@ import * as PendingSettleScripts from "./orchestration-v2/PendingSettleScripts.t
 import * as ProjectionStore from "./orchestration-v2/ProjectionStore.ts";
 import * as ProviderSessionManager from "./orchestration-v2/ProviderSessionManager.ts";
 import * as ProjectStore from "./orchestration-v2/ProjectStore.ts";
+import {
+  GitRuntimeRouterSlot,
+  type GitRuntimeRouter,
+} from "./projectRuntimes/git/RuntimeGitRouter.ts";
 import * as Orchestrator from "./orchestration-v2/Orchestrator.ts";
 import * as ThreadManagement from "./orchestration-v2/ThreadManagementService.ts";
 import * as TerminalManager from "./terminal/Manager.ts";
@@ -2332,6 +2336,37 @@ describe("storage cleanup reports and local file policies", () => {
           expect(yield* fixture.fs.exists(`${folder}/notes.md`)).toBe(true);
         }),
       ),
+  );
+  it.effect("keeps a worktree whose project's runtime is not running", () =>
+    runCleanupTest(
+      Effect.gen(function* () {
+        yield* TestClock.setTime(NOW_MS);
+        const blocked: Array<string> = [];
+        const router = {
+          active: () => true,
+          backgroundBlocked: (cwd: string) => Effect.succeed(blocked.includes(cwd)),
+        } as unknown as GitRuntimeRouter;
+        const fixture = yield* cleanupFixture().pipe(
+          Effect.provideService(GitRuntimeRouterSlot, { current: router }),
+        );
+        blocked.push(fixture.repo);
+        fixture.setThreads([
+          shell({ branch: "feature", worktreePath: fixture.worktree, archivedAt: at(-DAY_MS) }),
+        ]);
+        const report = yield* fixture.service.runNow;
+        expect(report.entries).toEqual([
+          expect.objectContaining({
+            path: fixture.worktree,
+            outcome: "kept",
+            reason: "Project's runtime is not running",
+          }),
+        ]);
+        expect(yield* fixture.fs.exists(fixture.worktree)).toBe(true);
+        expect((yield* fixture.command(fixture.repo, ["worktree", "list"])).stdout).toContain(
+          fixture.worktree,
+        );
+      }),
+    ),
   );
   it.effect("keeps a thread's worktree folder that lost its .git link", () =>
     runCleanupTest(

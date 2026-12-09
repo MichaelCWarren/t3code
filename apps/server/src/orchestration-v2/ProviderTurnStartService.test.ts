@@ -561,6 +561,8 @@ function makeLocalCommandHarness(input: {
   readonly writeFailure?: unknown;
   readonly failReadsAfterRunning?: boolean;
   readonly missingProviderSession?: boolean;
+  /** Stored on the provider thread instead of the harness's per-thread session id. */
+  readonly storedProviderSessionId?: ProviderSessionId;
   readonly recoveryReadFailure?: string;
   readonly previousTurn?: {
     readonly runStatus: "failed" | "completed" | "interrupted";
@@ -627,7 +629,10 @@ function makeLocalCommandHarness(input: {
       input.nativeGoals === undefined ? "codex" : (input.goalDriver ?? "opencode"),
     ),
     providerInstanceId: newInstanceId,
-    providerSessionId: input.missingProviderSession === true ? null : providerSessionId,
+    providerSessionId:
+      input.missingProviderSession === true
+        ? null
+        : (input.storedProviderSessionId ?? providerSessionId),
     appThreadId: threadId,
     ownerNodeId: null,
     nativeThreadRef: null,
@@ -2857,7 +2862,12 @@ effectIt.effect("fails the turn until a person starts its runtime, then starts t
             ),
       sessionKey: () => undefined,
       recordSessionKey: () => {},
+      threadRuntime: () => undefined,
+      recordThreadRuntime: () => {},
+      recordUnsharedHomes: () => {},
+      sharesProviderHome: () => true,
       stopInside: () => Effect.void,
+      rememberExec: () => () => {},
       reportExecExit: () => Effect.void,
     };
     const startInRuntime = (harness: ReturnType<typeof makeLocalCommandHarness>) => {
@@ -2887,7 +2897,7 @@ effectIt.effect("fails the turn until a person starts its runtime, then starts t
         failure: {
           code: "t3_runtime_start_not_approved",
           message: expect.stringContaining(
-            `${displayName} is stopped. Start it from thread details`,
+            `${displayName} is stopped. T3 Code starts a runtime on its own only after a person starts it`,
           ),
         },
       },
@@ -2901,6 +2911,44 @@ effectIt.effect("fails the turn until a person starts its runtime, then starts t
     yield* startInRuntime(after);
     expect(starts).toBe(1);
     expect(after.open).toHaveBeenCalledOnce();
+  }),
+);
+
+effectIt.effect("opens a derived shared session id under the runtime the thread now runs in", () =>
+  Effect.gen(function* () {
+    const hostShared = IdAllocator.derive.providerSession({
+      providerInstanceId: ProviderInstanceId.make("codex-personal"),
+    });
+    const harness = makeLocalCommandHarness({
+      text: "Continue",
+      failReadsAfterRunning: true,
+      storedProviderSessionId: hostShared,
+    });
+    const runtime = {
+      projectId: ProjectId.make("runtime-project"),
+      runtimeId: ProjectRuntimeId.make("dev"),
+      projectRoot: "/tmp/native-account-project",
+      runtime: PROJECT_RUNTIME_PRESETS[0]!.runtime,
+    };
+    harness.resolveRuntimePolicy.mockReturnValue(
+      Effect.succeed({ cwd: "/tmp/native-account-command", runtime } as never),
+    );
+    yield* harness.start;
+    const runtimeShared = IdAllocator.derive.providerSession({
+      providerInstanceId: ProviderInstanceId.make("codex-personal"),
+      runtime: { runtimeId: runtime.runtimeId, projectRoot: runtime.projectRoot },
+    });
+    expect(runtimeShared).not.toBe(hostShared);
+    expect(harness.open).toHaveBeenCalledWith(
+      expect.objectContaining({ providerSessionId: runtimeShared }),
+    );
+    const written = harness.events.flatMap((event) =>
+      event.type === "provider-thread.updated" ? [event.payload] : [],
+    );
+    expect(written.length).toBeGreaterThan(0);
+    for (const providerThread of written) {
+      expect(providerThread.providerSessionId).toBe(runtimeShared);
+    }
   }),
 );
 

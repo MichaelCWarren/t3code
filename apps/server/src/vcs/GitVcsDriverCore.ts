@@ -52,8 +52,13 @@ import { resolveSpawnCommand, runsGitWithoutConsole } from "@t3tools/shared/shel
 import { parseT3ProjectFile } from "@t3tools/shared/t3ProjectFile";
 import { resolveProjectFileBackedSetting } from "@t3tools/shared/projectSettings";
 import {
+  BackgroundGit,
+  GitRoutedLike,
+  ScratchGit,
   runtimeGitFailureDetail,
+  runtimeGitSkipsBackground,
   runtimeGitTempDirectory,
+  runtimeGitVersionKey,
 } from "../projectRuntimes/git/RuntimeGitRouter.ts";
 import { gitCommandDuration, gitCommandsTotal, withMetrics } from "../observability/Metrics.ts";
 import { branchNameFromHeadRef } from "./gitRefs.ts";
@@ -1502,9 +1507,16 @@ export const makeGitVcsDriverCore = Effect.fn("makeGitVcsDriverCore")(function* 
       off: configured.map((hook) => hook.name),
     });
     if (policy._tag === "none" || input.pushes !== true) {
-      return none(yield* readConfiguredHooks(input.cwd));
+      // Read where the command will run: with hooks off that may be the host.
+      return none(
+        yield* readConfiguredHooks(input.cwd).pipe(
+          Effect.provideService(GitRoutedLike, ["-c", "core.hooksPath=/dev/null", ...input.args]),
+        ),
+      );
     }
-    const { configured, run } = yield* readPushHooks(input.cwd);
+    const { configured, run } = yield* readPushHooks(input.cwd).pipe(
+      Effect.provideService(GitRoutedLike, input.args),
+    );
     if (run === null) return none(configured);
     if (run.digest === policy.digest) {
       const approved = new Set(run.commands.map((hook) => hook.name));
@@ -2054,27 +2066,30 @@ export const makeGitVcsDriverCore = Effect.fn("makeGitVcsDriverCore")(function* 
   // background fetches add. A geometric repack merges loose objects and small packs and leaves
   // a large pack alone, unlike that maintenance's full rewrite. It corrupted repositories before
   // Git 2.37 and broke on alternates before 2.41; before 2.53 it fails in a partial clone.
-  const repackFetchedObjects = Effect.fn("GitVcsDriver.repackFetchedObjects")(function* (
-    gitCommonDir: string,
-  ) {
-    const cwd = path.basename(gitCommonDir) === ".git" ? path.dirname(gitCommonDir) : gitCommonDir;
-    const counts = yield* runGitStdout("GitVcsDriver.repackFetchedObjects.count", cwd, [
-      "--git-dir",
-      gitCommonDir,
-      "count-objects",
-      "-v",
-    ]);
-    const packs = Number(/^packs: (\d+)$/m.exec(counts)?.[1] ?? 0);
-    const loose = Number(/^count: (\d+)$/m.exec(counts)?.[1] ?? 0);
-    if (packs <= FETCHED_OBJECTS_PACK_LIMIT && loose <= FETCHED_OBJECTS_LOOSE_LIMIT) return;
-    if (!(yield* gitAtLeast(cwd, 41))) return;
-    yield* runGit(
-      "GitVcsDriver.repackFetchedObjects",
-      cwd,
-      ["--git-dir", gitCommonDir, "repack", "-d", "-l", "-q", "--geometric=2"],
-      { timeoutMs: Duration.toMillis(FETCHED_OBJECTS_REPACK_TIMEOUT) },
-    );
-  });
+  const repackFetchedObjects = Effect.fn("GitVcsDriver.repackFetchedObjects")(
+    function* (gitCommonDir: string) {
+      const cwd =
+        path.basename(gitCommonDir) === ".git" ? path.dirname(gitCommonDir) : gitCommonDir;
+      if (yield* runtimeGitSkipsBackground(cwd)) return;
+      const counts = yield* runGitStdout("GitVcsDriver.repackFetchedObjects.count", cwd, [
+        "--git-dir",
+        gitCommonDir,
+        "count-objects",
+        "-v",
+      ]);
+      const packs = Number(/^packs: (\d+)$/m.exec(counts)?.[1] ?? 0);
+      const loose = Number(/^count: (\d+)$/m.exec(counts)?.[1] ?? 0);
+      if (packs <= FETCHED_OBJECTS_PACK_LIMIT && loose <= FETCHED_OBJECTS_LOOSE_LIMIT) return;
+      if (!(yield* gitAtLeast(cwd, 41))) return;
+      yield* runGit(
+        "GitVcsDriver.repackFetchedObjects",
+        cwd,
+        ["--git-dir", gitCommonDir, "repack", "-d", "-l", "-q", "--geometric=2"],
+        { timeoutMs: Duration.toMillis(FETCHED_OBJECTS_REPACK_TIMEOUT) },
+      );
+    },
+    Effect.provideService(BackgroundGit, true),
+  );
 
   // Runs apart from the status that schedules it, which only needs the fetched refs. A repack
   // that fails would fail again on every poll and can leave its unfinished pack behind each
@@ -2315,6 +2330,7 @@ export const makeGitVcsDriverCore = Effect.fn("makeGitVcsDriverCore")(function* 
             }),
       ),
     );
+    if (yield* runtimeGitSkipsBackground(fetchCwd)) return;
     const key = `${gitCommonDir}\0${remoteName}`;
     const failure = statusRemoteRefreshFailures.get(key);
     if (failure && (yield* Clock.currentTimeMillis) < failure.retryAt) return;
@@ -2338,6 +2354,8 @@ export const makeGitVcsDriverCore = Effect.fn("makeGitVcsDriverCore")(function* 
           Effect.asVoid,
           Effect.tapError(() => recordStatusRemoteRefreshFailure(key)),
           Effect.tapCause((cause) => Effect.logWarning("Background Git fetch failed", cause)),
+          // The fiber below is shared and keeps the first claimant's context, so the mark is set here.
+          Effect.provideService(BackgroundGit, true),
         );
         const started = yield* Effect.raceFirst(
           Effect.uninterruptibleMask((restore) =>
@@ -4365,17 +4383,22 @@ export const makeGitVcsDriverCore = Effect.fn("makeGitVcsDriverCore")(function* 
       })),
     );
 
-  let gitVersionOutput: string | undefined;
+  const gitVersionOutputs = new Map<string, string>();
   const gitAtLeast = Effect.fn("GitVcsDriver.gitAtLeast")(function* (cwd: string, minor: number) {
-    if (gitVersionOutput === undefined) {
-      const version = yield* executeGit("GitVcsDriver.version", cwd, ["version"]).pipe(
-        Effect.option,
-      );
-      if (Option.isNone(version)) return false;
-      gitVersionOutput = version.value.stdout;
-    }
-    return gitVersionAtLeast(gitVersionOutput, minor);
+    const key = yield* runtimeGitVersionKey(cwd);
+    const cached = key === undefined ? undefined : gitVersionOutputs.get(key);
+    if (cached !== undefined) return gitVersionAtLeast(cached, minor);
+    const version = yield* executeGit("GitVcsDriver.version", cwd, ["version"]).pipe(Effect.option);
+    if (Option.isNone(version)) return false;
+    if (key !== undefined) gitVersionOutputs.set(key, version.value.stdout);
+    return gitVersionAtLeast(version.value.stdout, minor);
   });
+
+  const scratchGit = <A, E, R>(effect: Effect.Effect<A, E, R>) =>
+    effect.pipe(
+      Effect.provideService(BackgroundGit, true),
+      Effect.provideService(ScratchGit, true),
+    );
   // git add takes --pathspec-from-file from Git 2.25; older Git keeps the argument form.
   const supportsPathspecFromFile = (cwd: string) => gitAtLeast(cwd, 25);
 
@@ -5834,16 +5857,16 @@ export const makeGitVcsDriverCore = Effect.fn("makeGitVcsDriverCore")(function* 
           cwd,
           [...gitConfigArgs, "read-tree", "--empty"],
           { env },
-        );
+        ).pipe(scratchGit);
       }
       yield* executeGit(
         "GitVcsDriver.readUnifiedWorkingTreeReviewDiff.expandSplitIndex",
         cwd,
         [...tempIndexConfig, "update-index", "--no-split-index"],
         { env },
-      );
+      ).pipe(scratchGit);
     }
-    const addSparse = yield* gitAtLeast(cwd, 34);
+    const addSparse = yield* gitAtLeast(cwd, 34).pipe(scratchGit);
     yield* executeGit(
       "GitVcsDriver.readUnifiedWorkingTreeReviewDiff.addUntracked",
       cwd,
@@ -5863,7 +5886,7 @@ export const makeGitVcsDriverCore = Effect.fn("makeGitVcsDriverCore")(function* 
         "--pathspec-file-nul",
       ],
       { env, stdin: `${pathsToAdd.join("\0")}\0` },
-    );
+    ).pipe(scratchGit);
     return { env, omitted };
   });
 

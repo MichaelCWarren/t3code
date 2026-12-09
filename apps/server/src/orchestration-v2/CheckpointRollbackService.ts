@@ -38,6 +38,7 @@ import * as IdAllocator from "@t3tools/provider-core/server/IdAllocator";
 import { runtimeFailureIn } from "@t3tools/provider-core/server/failure";
 import {
   prepareRuntimeSession,
+  providerSessionIdForRunIn,
   RuntimeSessions,
 } from "../projectRuntimes/sessions/RuntimeSessions.ts";
 import { ProjectionStoreV2 } from "./ProjectionStore.ts";
@@ -286,11 +287,23 @@ export const layer: Layer.Layer<
           checkpointId: input.checkpointId,
         });
 
+      const modelSelection = context.thread.modelSelection;
+      const resolvedRuntimePolicy = yield* runtimePolicy.resolve({
+        thread: context.thread,
+        modelSelection,
+      });
+      const providerSessionId = providerSessionIdForRunIn(
+        providerThread.providerSessionId,
+        providerThread.providerInstanceId,
+        resolvedRuntimePolicy.runtime,
+      );
+      const sessionProviderThread = { ...providerThread, providerSessionId };
+
       const expectedDriver = providerThread.nativeThreadRef?.driver ?? providerThread.driver;
       // Recreating a checkout renames and removes files, so a provider that cannot open
       // this thread (a retired adapter, or its instance id now another driver's) stops first.
       const ensureProviderCanOpen = sessions.checkCompatible({
-        providerSessionId: providerThread.providerSessionId,
+        providerSessionId,
         instanceId: context.thread.modelSelection.instanceId,
         expectedDriver,
       });
@@ -413,22 +426,21 @@ export const layer: Layer.Layer<
       ];
       if (restoreFiles && restoreTargets.length === 0) return yield* invalidTarget();
 
-      const modelSelection = context.thread.modelSelection;
-      const resolvedRuntimePolicy = yield* runtimePolicy.resolve({
-        thread: context.thread,
-        modelSelection,
-      });
       yield* prepareRuntimeSession({
         runtimeSessions,
         providerSessions: sessions,
         policy: resolvedRuntimePolicy,
         projectId: context.thread.projectId,
-        providerSessionId: providerThread.providerSessionId,
+        providerSessionId,
+        threadId: input.threadId,
+        providerThreadId: providerThread.id,
+        throughRunOrdinal: providerThread.lastRunOrdinal ?? 0,
       });
-      const existingSession = context.providerSession;
+      const existingSession =
+        context.providerSession?.id === providerSessionId ? context.providerSession : undefined;
       const session = yield* sessions.open({
         threadId: input.threadId,
-        providerSessionId: providerThread.providerSessionId,
+        providerSessionId,
         modelSelection,
         runtimePolicy: resolvedRuntimePolicy,
         expectedDriver,
@@ -469,9 +481,9 @@ export const layer: Layer.Layer<
         providerThread.nativeThreadRef?.nativeId == null && providerThreadTurns.length === 0;
       const snapshot =
         runsToRollback.length === 0 || providerNeverStarted
-          ? { providerThread }
+          ? { providerThread: sessionProviderThread }
           : yield* session.rollbackThread({
-              providerThread,
+              providerThread: sessionProviderThread,
               target: rollbackTarget,
               providerThreadTurns,
             });

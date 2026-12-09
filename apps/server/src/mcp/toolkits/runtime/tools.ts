@@ -1,11 +1,13 @@
 import {
+  OrchestratorMcpEnvironmentTarget,
   OrchestratorMcpFailure,
   ProjectId,
   RuntimePathCheckSummary,
   RuntimeRunState,
+  RuntimeStoppedBy,
 } from "@t3tools/contracts";
 import * as Schema from "effect/Schema";
-import { Tool, Toolkit } from "effect/ai";
+import { McpSchema, Tool, Toolkit } from "effect/ai";
 import * as McpInvocationContext from "../../McpInvocationContext.ts";
 import * as ThreadManagementService from "../../../orchestration-v2/ThreadManagementService.ts";
 import * as RuntimeService from "../../../projectRuntimes/RuntimeService.ts";
@@ -27,6 +29,7 @@ const RuntimeReadTool = Tool.make("t3_runtime_read", {
   description:
     "Read whether a project's runtime is running. checkPaths also verifies its folders are shared.",
   parameters: Schema.Struct({
+    environmentId: OrchestratorMcpEnvironmentTarget,
     projectId: ProjectId,
     checkPaths: Schema.optionalKey(Schema.Boolean),
   }),
@@ -36,14 +39,18 @@ const RuntimeReadTool = Tool.make("t3_runtime_read", {
     source: Schema.optionalKey(Source),
     message: Schema.optionalKey(Schema.String),
     pathCheck: Schema.optionalKey(RuntimePathCheckSummary),
+    stoppedBy: Schema.optionalKey(RuntimeStoppedBy),
   }),
-}).annotate(Tool.Destructive, false);
+})
+  .annotate(Tool.Destructive, false)
+  .annotate(McpSchema.EnabledWhen, McpInvocationContext.hiddenWithoutRuntimes);
 
 const RuntimeControlTool = Tool.make("t3_runtime_control", {
   ...shared,
   description:
-    "Start or stop a project's runtime. Stop ends every session running in it, including yours if you run there.",
+    "Start or stop a project's runtime. Stop ends every session running in it, including yours if you run there. Start works only for a runtime a person has started before and did not stop.",
   parameters: Schema.Struct({
+    environmentId: OrchestratorMcpEnvironmentTarget,
     projectId: ProjectId,
     action: Schema.Literals(["start", "stop"]),
   }),
@@ -52,7 +59,10 @@ const RuntimeControlTool = Tool.make("t3_runtime_control", {
     state: RuntimeRunState,
     source: Source,
     message: Schema.optionalKey(Schema.String),
+    stoppedBy: Schema.optionalKey(RuntimeStoppedBy),
   }),
-}).annotate(Tool.Destructive, true);
+})
+  .annotate(Tool.Destructive, true)
+  .annotate(McpSchema.EnabledWhen, McpInvocationContext.hiddenWithoutRuntimes);
 
 export const RuntimeToolkit = Toolkit.make(RuntimeReadTool, RuntimeControlTool);

@@ -7,6 +7,7 @@ import {
   type ServerSettings,
 } from "@t3tools/contracts";
 import { assert, it } from "@effect/vitest";
+import * as HostProcess from "@t3tools/shared/HostProcess";
 import { HomeDirectory } from "@t3tools/shared/HostProcess";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
@@ -15,7 +16,7 @@ import * as Path from "effect/Path";
 import type { DeepPartial } from "@t3tools/shared/Struct";
 import * as T3ProjectFileLoaderModule from "../project/T3ProjectFileLoader.ts";
 import { ServerSettingsService } from "../serverSettings.ts";
-import { layer, ProjectRuntimeResolver } from "./ProjectRuntimeResolver.ts";
+import { layer, ProjectRuntimeResolver, runtimeMissingError } from "./ProjectRuntimeResolver.ts";
 
 const projectId = ProjectId.make("project-a");
 const dev = PROJECT_RUNTIME_PRESETS.find((preset) => preset.id === "dev")!.runtime;
@@ -30,6 +31,28 @@ const layerFor = (overrides: DeepPartial<ServerSettings>) =>
   layer.pipe(
     Layer.provideMerge(ServerSettingsService.layerTest(overrides)),
     Layer.provideMerge(T3ProjectFileLoaderModule.layer),
+    Layer.provideMerge(NodeServices.layer),
+  );
+
+const loads: string[] = [];
+
+const countingLayerFor = (overrides: DeepPartial<ServerSettings>) =>
+  layer.pipe(
+    Layer.provideMerge(ServerSettingsService.layerTest(overrides)),
+    Layer.provideMerge(
+      Layer.effect(
+        T3ProjectFileLoaderModule.T3ProjectFileLoader,
+        Effect.gen(function* () {
+          const inner = yield* T3ProjectFileLoaderModule.T3ProjectFileLoader;
+          return T3ProjectFileLoaderModule.T3ProjectFileLoader.of({
+            load: (root) => {
+              loads.push(root);
+              return inner.load(root);
+            },
+          });
+        }),
+      ).pipe(Layer.provide(T3ProjectFileLoaderModule.layer)),
+    ),
     Layer.provideMerge(NodeServices.layer),
   );
 
@@ -123,9 +146,17 @@ it.effect("a project override picks the runtime, missing, or host regardless of 
 
     const chosen = yield* resolveWith("dev");
     assert.equal(chosen.kind, "runtime");
-    if (chosen.kind === "runtime") assert.equal(chosen.source, "chosen");
+    if (chosen.kind === "runtime") {
+      assert.equal(chosen.source, "chosen");
+      assert.equal(chosen.detectPath, path.join(workspaceRoot, "marker"));
+    }
 
-    assert.deepEqual(yield* resolveWith("gone"), { kind: "missing", runtimeId: "gone" });
+    assert.deepEqual(yield* resolveWith("gone"), {
+      kind: "missing",
+      runtimeId: "gone",
+      from: "settings",
+      reason: "not-configured",
+    });
     assert.deepEqual(yield* resolveWith("host"), { kind: "host", source: "chosen" });
   }).pipe(
     Effect.scoped,
@@ -166,7 +197,12 @@ it.effect("a t3.json runIn naming an Object.prototype member is a missing runtim
       .resolve({ projectId, workspaceRoot })
       .pipe(Effect.provideService(HomeDirectory, home));
 
-    assert.deepEqual(resolved, { kind: "missing", runtimeId: "constructor" });
+    assert.deepEqual(resolved, {
+      kind: "missing",
+      runtimeId: "constructor",
+      from: "t3.json",
+      reason: "not-configured",
+    });
   }).pipe(
     Effect.scoped,
     Effect.provide(layerFor({ runtimes: { [runtimeId("dev")]: detectingOn("marker") } })),
@@ -205,4 +241,97 @@ it.effect("detect returns null when no detect path exists", () =>
       .pipe(Effect.provideService(HomeDirectory, home));
     assert.isNull(detected);
   }).pipe(Effect.scoped, Effect.provide(layerFor({ runtimes: { [runtimeId("dev")]: dev } }))),
+);
+
+it.effect("a t3.json runIn names a runtime while none are configured", () =>
+  Effect.gen(function* () {
+    const { fs, path, workspaceRoot, home } = yield* setup;
+    yield* fs.writeFileString(path.join(workspaceRoot, "t3.json"), '{"runIn":"dev"}');
+    const resolution = yield* resolveIn(workspaceRoot, home);
+
+    assert.deepEqual(resolution, {
+      kind: "missing",
+      runtimeId: "dev",
+      from: "t3.json",
+      reason: "not-configured",
+    });
+    if (resolution.kind !== "missing") return;
+    const message = runtimeMissingError(projectId, resolution).message;
+    assert.include(message, "t3.json");
+    assert.include(message, '"dev"');
+    assert.include(message, "Host");
+  }).pipe(Effect.scoped, Effect.provide(layerFor({}))),
+);
+
+const onWindowsCases = [
+  {
+    name: "chosen configured runtime",
+    runIn: "dev",
+    marker: true,
+    expected: "windows-host",
+    id: "dev",
+  },
+  {
+    name: "chosen unknown runtime",
+    runIn: "gone",
+    marker: true,
+    expected: "windows-host",
+    id: "gone",
+  },
+  { name: "auto with a match", runIn: "auto", marker: true, expected: "windows-host", id: "dev" },
+  { name: "host", runIn: "host", marker: true, expected: "host", id: undefined },
+  { name: "auto without a marker", runIn: "auto", marker: false, expected: "host", id: undefined },
+] as const;
+
+it.effect.each(onWindowsCases)("on Windows, $name never resolves to a runtime", (testCase) =>
+  Effect.gen(function* () {
+    const { fs, path, workspaceRoot, home } = yield* setup;
+    if (testCase.marker) yield* fs.writeFileString(path.join(workspaceRoot, "marker"), "");
+    const settings = yield* ServerSettingsService;
+    yield* settings.updateSettings({
+      projectSettingsOverrides: { [projectId]: { runIn: testCase.runIn } },
+    });
+    const resolution = yield* resolveIn(workspaceRoot, home);
+
+    if (testCase.expected === "host") {
+      assert.equal(resolution.kind, "host");
+      return;
+    }
+    assert.equal(resolution.kind, "missing");
+    if (resolution.kind === "missing") {
+      assert.equal(resolution.reason, "windows-host");
+      assert.equal(resolution.runtimeId, testCase.id);
+    }
+  }).pipe(
+    Effect.scoped,
+    Effect.provideService(HostProcess.Platform, "win32"),
+    Effect.provide(layerFor({ runtimes: { [runtimeId("dev")]: detectingOn("marker") } })),
+  ),
+);
+
+it.effect("resolveAll loads each project folder's t3.json once", () =>
+  Effect.gen(function* () {
+    const { fs, path, workspaceRoot, home } = yield* setup;
+    const other = path.join(path.dirname(workspaceRoot), "other");
+    yield* fs.makeDirectory(other, { recursive: true });
+    yield* fs.writeFileString(path.join(workspaceRoot, "t3.json"), '{"runIn":"host"}');
+    const resolver = yield* ProjectRuntimeResolver;
+    const inputs = [
+      { projectId: ProjectId.make("p1"), workspaceRoot },
+      { projectId: ProjectId.make("p2"), workspaceRoot },
+      { projectId: ProjectId.make("p3"), workspaceRoot: other },
+    ];
+
+    loads.length = 0;
+    const all = yield* resolver.resolveAll(inputs).pipe(Effect.provideService(HomeDirectory, home));
+    assert.equal(loads.length, 2);
+
+    const one = yield* Effect.forEach(inputs, (input) =>
+      resolver.resolve(input).pipe(Effect.provideService(HomeDirectory, home)),
+    );
+    assert.deepEqual(all, one);
+  }).pipe(
+    Effect.scoped,
+    Effect.provide(countingLayerFor({ runtimes: { [runtimeId("dev")]: dev } })),
+  ),
 );

@@ -1,4 +1,5 @@
 import {
+  PROJECT_RUNTIME_MIN_REFRESH_SECONDS,
   ProjectRuntimeConfig,
   ProjectRuntimeId,
   ProviderInstanceEnvironmentVariableName,
@@ -84,6 +85,8 @@ export interface ProjectRuntimeDraft {
   readonly startTimeoutSeconds: string;
   readonly stopArgs: string;
   readonly stopTimeoutSeconds: string;
+  readonly portsArgs: string;
+  readonly portsTimeoutSeconds: string;
   readonly execArgs: string;
   readonly execTtyArgs: string;
   readonly execCwd: "" | "inner" | "args";
@@ -164,6 +167,8 @@ export function draftFromRuntime(config: ProjectRuntimeConfig): ProjectRuntimeDr
     startTimeoutSeconds: config.start.timeoutSeconds?.toString() ?? "",
     stopArgs: linesToText(config.stop?.args ?? []),
     stopTimeoutSeconds: config.stop?.timeoutSeconds?.toString() ?? "",
+    portsArgs: linesToText(config.ports?.args ?? []),
+    portsTimeoutSeconds: config.ports?.timeoutSeconds?.toString() ?? "",
     execArgs: linesToText(config.exec.args),
     execTtyArgs: linesToText(config.exec.ttyArgs ?? []),
     execCwd: config.exec.cwd ?? "",
@@ -304,6 +309,12 @@ export function runtimeFromDraft(
     issue("stop.timeoutSeconds", resolve(msg("Add stop arguments, or clear the timeout.")));
   }
 
+  const portsArgs = nonEmptyArgs(argLinesFromText(draft.portsArgs));
+  const portsTimeout = number("ports.timeoutSeconds", draft.portsTimeoutSeconds, { min: 1 });
+  if (portsArgs === undefined && portsTimeout !== undefined) {
+    issue("ports.timeoutSeconds", resolve(msg("Add ports arguments, or clear the timeout.")));
+  }
+
   const execArgs = requiredArgs("exec.args", draft.execArgs);
   const execTtyArgs = nonEmptyArgs(argLinesFromText(draft.execTtyArgs));
   const failureExitCode = number("exec.failureExitCode", draft.execFailureExitCode, {
@@ -379,7 +390,9 @@ export function runtimeFromDraft(
     const title = panel.title.trim();
     if (title === "") issue(`${prefix}.title`, resolve(msg("Enter a title.")));
     const args = requiredArgs(`${prefix}.args`, panel.args);
-    const refreshSeconds = number(`${prefix}.refreshSeconds`, panel.refreshSeconds, { min: 1 });
+    const refreshSeconds = number(`${prefix}.refreshSeconds`, panel.refreshSeconds, {
+      min: PROJECT_RUNTIME_MIN_REFRESH_SECONDS,
+    });
 
     const actionIds = new Set<string>();
     const actions: Record<string, ProjectRuntimePanelAction> = {};
@@ -437,6 +450,14 @@ export function runtimeFromDraft(
           stop: {
             args: stopArgs,
             ...(stopTimeout === undefined ? {} : { timeoutSeconds: stopTimeout }),
+          },
+        }),
+    ...(portsArgs === undefined
+      ? {}
+      : {
+          ports: {
+            args: portsArgs,
+            ...(portsTimeout === undefined ? {} : { timeoutSeconds: portsTimeout }),
           },
         }),
     exec: {

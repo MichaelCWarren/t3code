@@ -2,6 +2,7 @@ import {
   AuthTerminalOperateScope,
   type DesktopPortForward,
   type EnvironmentId,
+  type ProjectId,
   type ThreadId,
 } from "@t3tools/contracts";
 import { useAtomValue } from "@effect/atom-react";
@@ -47,6 +48,7 @@ export function useCommandPalettePortForwardItem(input: {
   readonly activeThread: {
     readonly environmentId: EnvironmentId;
     readonly id: ThreadId;
+    readonly projectId: ProjectId;
   } | null;
   readonly query: string;
 }): CommandPaletteSubmenuItem | null {
@@ -71,6 +73,7 @@ export function useCommandPalettePortForwardItem(input: {
   const threadServers = useThreadDiscoveredPorts({
     environmentId: threadEnvironmentId,
     threadId: threadEnvironmentId === null ? null : (input.activeThread?.id ?? null),
+    projectId: input.activeThread?.projectId ?? null,
   });
   if (forwards.length === 0 && sources.length === 0) return null;
 

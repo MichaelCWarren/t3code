@@ -231,16 +231,43 @@ const HOOK_SUBCOMMANDS: ReadonlySet<string> = new Set([
   "clone",
 ]);
 
+const FSMONITOR_SUBCOMMANDS: ReadonlySet<string> = new Set([
+  "status",
+  "diff",
+  "diff-files",
+  "diff-index",
+  "ls-files",
+  "grep",
+]);
+
+export interface GitHookEvents {
+  readonly refUpdates: boolean;
+  readonly indexWrites: boolean;
+  readonly fsmonitor: boolean;
+}
+
 export function gitInvocationRunsHooks(
   invocation: GitInvocation,
   args: ReadonlyArray<string>,
+  events: GitHookEvents,
 ): boolean {
-  if (args.includes("core.hooksPath=/dev/null")) return false;
   const { subcommand, rest } = invocation;
+  const mutating = classifyGitInvocation(invocation) === "mutating";
+  if (
+    events.fsmonitor &&
+    !args.includes("core.fsmonitor=false") &&
+    (mutating || (subcommand !== undefined && FSMONITOR_SUBCOMMANDS.has(subcommand)))
+  ) {
+    return true;
+  }
+  if (args.includes("core.hooksPath=/dev/null")) return false;
   if (subcommand === undefined) return false;
-  return (
+  if (
     HOOK_SUBCOMMANDS.has(subcommand) ||
     (subcommand === "worktree" && rest[0] === "add") ||
     (subcommand === "hook" && rest[0] === "run")
-  );
+  ) {
+    return true;
+  }
+  return (events.refUpdates || events.indexWrites) && mutating;
 }

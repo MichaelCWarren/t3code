@@ -1,13 +1,37 @@
-import type {
+import {
+  RuntimePanelError,
+  type DiscoveredLocalServer,
+  type ProjectRuntimeId,
+  type ProjectRuntimePanelAction,
+  type ProjectRuntimePathMapEntry,
+  type RuntimePanelActionInput,
   RuntimePanelResult,
   RuntimePanelRow,
   RuntimePanelState,
+  RuntimePanelSubscriptionInput,
   RuntimePanelSummaryItem,
+  type ThreadId,
 } from "@t3tools/contracts";
+import {
+  expandProjectRuntimeArgs,
+  projectRuntimePlaceholderValues,
+} from "@t3tools/shared/projectRuntimes";
+import { Schema } from "effect";
+import { msg } from "gt-react";
 
+import { m, type MessageResolver } from "../../i18n/messages";
 import type { UsageTone } from "../chat/ThreadDetailsUsage";
+import type { ProjectRuntimeView } from "./useProjectRuntime";
 
 export { panelUsesThreadId } from "@t3tools/shared/projectRuntimes";
+
+/** Always carries the thread, since an action may use `{threadId}` on a panel that doesn't. */
+export const runtimePanelActionInput = (
+  input: RuntimePanelSubscriptionInput,
+  action: Pick<RuntimePanelActionInput, "sectionId" | "rowId" | "actionId"> & {
+    readonly threadId: ThreadId;
+  },
+): RuntimePanelActionInput => ({ ...input, ...action });
 
 const roundTenth = (value: number) => Math.round(value * 10) / 10;
 
@@ -69,4 +93,120 @@ export function filterResultForThread(
     }))
     .filter((section) => section.rows.length > 0);
   return { sections, empty: sections.length === 0 };
+}
+
+export function runtimeLifecycleAction(
+  view: Pick<ProjectRuntimeView, "state" | "config">,
+): "start" | "retry" | "stop" | "starting" | null {
+  if (view.config === undefined) return null;
+  switch (view.state) {
+    case "stopped":
+      return "start";
+    case "error":
+      return "retry";
+    case "running":
+      return view.config.stop === undefined ? null : "stop";
+    case "starting":
+      return "starting";
+  }
+}
+
+const hostOf = (url: string): string | null => {
+  try {
+    return new URL(url).host;
+  } catch {
+    return null;
+  }
+};
+
+/** A `.test` name resolves only on the server's machine, so elsewhere the link goes through T3's preview. */
+export function runtimeServerLink(
+  server: Pick<DiscoveredLocalServer, "port" | "url" | "runtime">,
+  sameMachine: boolean,
+): {
+  readonly label: string;
+  readonly target:
+    | { readonly kind: "external"; readonly href: string }
+    | { readonly kind: "preview" };
+} {
+  const runtimeUrl = server.runtime?.url;
+  const label =
+    (runtimeUrl === undefined ? null : hostOf(runtimeUrl)) ?? `localhost:${server.port}`;
+  return sameMachine
+    ? { label, target: { kind: "external", href: runtimeUrl ?? server.url } }
+    : { label, target: { kind: "preview" } };
+}
+
+const quoteArg = (arg: string) => (/[\s"']/u.test(arg) ? `"${arg.replaceAll('"', '\\"')}"` : arg);
+
+export function panelActionConfirm(input: {
+  readonly action: ProjectRuntimePanelAction;
+  readonly row: RuntimePanelRow;
+  readonly sectionId: string;
+  readonly threadId: ThreadId;
+  readonly runtimeId: ProjectRuntimeId;
+  readonly workspaceRoot: string;
+  readonly worktreePath: string | null;
+  readonly pathMap: ReadonlyArray<ProjectRuntimePathMapEntry> | undefined;
+}): { readonly question: string | null; readonly command: string } {
+  const { action } = input;
+  const cwd = input.worktreePath ?? input.workspaceRoot;
+  const base = projectRuntimePlaceholderValues(
+    input.workspaceRoot,
+    action.runIn === "runtime" ? input.pathMap : undefined,
+    cwd,
+  );
+  const values = {
+    ...base,
+    runtimeId: input.runtimeId,
+    rowId: input.row.id,
+    rowLabel: input.row.label,
+    sectionId: input.sectionId,
+    threadId: input.threadId,
+  };
+  const args = expandProjectRuntimeArgs(action.args, values);
+  const command = (args._tag === "Expanded" ? args.args : action.args).map(quoteArg).join(" ");
+  if (action.confirm === undefined) return { question: null, command };
+  const confirm = expandProjectRuntimeArgs([action.confirm], values);
+  return { question: confirm._tag === "Expanded" ? confirm.args[0]! : null, command };
+}
+
+export function uniqueKeys(ids: ReadonlyArray<string>): ReadonlyArray<string> {
+  const used = new Set(ids);
+  const seen = new Set<string>();
+  return ids.map((id) => {
+    if (!seen.has(id)) {
+      seen.add(id);
+      return id;
+    }
+    let n = 2;
+    while (used.has(`${id}#${n}`)) n += 1;
+    const key = `${id}#${n}`;
+    used.add(key);
+    return key;
+  });
+}
+
+const isRuntimePanelError = Schema.is(RuntimePanelError);
+
+export function runtimePanelErrorText(error: unknown, resolve: MessageResolver = m): string | null {
+  if (!isRuntimePanelError(error)) return null;
+  switch (error.reason) {
+    case "panel-failed":
+      return resolve(
+        msg(
+          "The panel's last refresh failed, so its rows may be out of date. Try again once it refreshes.",
+        ),
+      );
+    case "unsafe-row":
+      return resolve(
+        msg(
+          'T3 Code won\'t run this action: a value from the row starts with "-", so the command could read it as an option.',
+        ),
+      );
+    case "thread-mismatch":
+      return resolve(msg("This thread belongs to another project, so the panel can't run for it."));
+    default:
+      return null;
+  }
 }

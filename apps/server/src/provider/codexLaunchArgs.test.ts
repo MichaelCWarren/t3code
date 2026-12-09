@@ -12,6 +12,15 @@ import {
 
 const decodeCodexSettings = Schema.decodeUnknownSync(CodexSettings);
 
+describe("codexAppServerArgs without a known version", () => {
+  it("leaves out the unload delay that a strict-config Codex of unknown age may reject", () => {
+    NodeAssert.deepStrictEqual(codexAppServerArgs("--strict-config", null), [
+      "app-server",
+      "--strict-config",
+    ]);
+  });
+});
+
 describe("codexAppServerArgs", () => {
   it.each([
     {

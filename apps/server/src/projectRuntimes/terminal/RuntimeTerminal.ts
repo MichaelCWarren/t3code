@@ -1,4 +1,4 @@
-import { RuntimeMissingError, ThreadId, type ProjectRuntimeConfig } from "@t3tools/contracts";
+import { ThreadId, type ProjectRuntimeConfig } from "@t3tools/contracts";
 import type * as PtyAdapter from "@t3tools/shared/PtyAdapter";
 import { projectRuntimeRoutes, toRuntimePath } from "@t3tools/shared/projectRuntimes";
 import { terminalOutputPlainText } from "@t3tools/shared/terminalOutput";
@@ -14,9 +14,12 @@ import { ProjectionStoreV2 } from "../../orchestration-v2/ProjectionStore.ts";
 import { ProjectStoreV2 } from "../../orchestration-v2/ProjectStore.ts";
 import { ProcessRunner } from "../../processRunner.ts";
 import { ProjectRuntimeResolver } from "../ProjectRuntimeResolver.ts";
+import { RuntimeExecCleanup } from "../RuntimeExecCleanup.ts";
 import { RuntimeService } from "../RuntimeService.ts";
 import {
   buildRuntimeExec,
+  buildRuntimeProcessListCommand,
+  cwdMissingLine,
   HOST_RUNTIME_KEY,
   isRuntimeFailureExit,
   makeRuntimeMarkerParser,
@@ -24,7 +27,6 @@ import {
   runtimeEnvironment,
   runtimeFailureReason,
   runtimeKey as keyOfRuntime,
-  stopInsideRuntime,
   type RuntimeProcessMarker,
 } from "../runtimeExec.ts";
 
@@ -32,6 +34,9 @@ export const RUNTIME_SHELL_PREFIX = "__T3_RUNTIME_SHELL__=";
 const HEAD_GIVE_UP_CHARS = 8 * 1024;
 const SHELL_WAIT = "15 seconds";
 const ENV_READY_WAIT_SECONDS = 30;
+const PROCESS_SCAN_TIMEOUT = Duration.seconds(5);
+const PROCESS_SCAN_MAX_BYTES = 64 * 1024;
+const RUNTIME_PROCESS_SCAN_INTERVAL = "5 seconds";
 const FALLBACK_SHELL = "/bin/sh";
 const DEFAULT_TERM = "xterm-256color";
 const PATH_ENV_NAMES = ["T3CODE_PROJECT_ROOT", "T3CODE_WORKTREE_PATH"] as const;
@@ -55,6 +60,11 @@ export class RuntimeTerminalError extends Schema.TaggedError<RuntimeTerminalErro
 export interface RuntimeTerminalHandle {
   readonly shell: Effect.Effect<string>;
   readonly failureMessage: (exitCode: number | null) => string | null;
+  readonly marker: () => RuntimeProcessMarker | null;
+  /** The login shell inside the runtime, once it has reported itself. */
+  readonly innerShell: () => string | null;
+  /** `pid ppid comm` lines for the runtime's processes; None while they can't be listed. */
+  readonly processTable: Effect.Effect<Option.Option<string>>;
 }
 
 export interface RuntimeTerminalSpawn {
@@ -99,8 +109,10 @@ export class RuntimeTerminal extends Context.Service<
  * Everything from the env-ready line to the shell-start line is dropped, so the environment the
  * server writes in between can't reach output even if something on the way echoes it.
  */
-export function makeRuntimeTerminalFilter() {
-  const markerParser = makeRuntimeMarkerParser();
+export function makeRuntimeTerminalFilter(execId: string) {
+  const markerParser = makeRuntimeMarkerParser(execId);
+  const cwdLine = cwdMissingLine(execId);
+  let cwdMissing = false;
   let buffer = "";
   let received = 0;
   let done = false;
@@ -136,6 +148,10 @@ export function makeRuntimeTerminalFilter() {
         buffer = "";
         return out + rest;
       }
+      if (marker !== null && text === cwdLine) {
+        cwdMissing = true;
+        continue;
+      }
       if (text === RUNTIME_ENV_READY_MARKER) envReady = true;
       if (envReady) continue;
       rememberReason(text);
@@ -168,6 +184,7 @@ export function makeRuntimeTerminalFilter() {
     /** True once the shell has started or the scan gave up on it. */
     finished: () => done,
     marker: () => marker,
+    cwdMissing: () => cwdMissing,
     shell: () => shell,
     reason: () => reason,
   };
@@ -176,27 +193,33 @@ export function makeRuntimeTerminalFilter() {
 export function wrapRuntimeTerminalProcess(input: {
   readonly host: PtyAdapter.PtyProcess;
   readonly runtime: Pick<ProjectRuntimeConfig, "displayName" | "exec">;
+  readonly execId: string;
+  /** Where the terminal was to open, for the message when that folder isn't in the runtime. */
+  readonly runtimeCwd?: string;
   /**
    * Written once the wrapper reports echo is off. Input waits for the shell, so it can't mix in
    * and isn't read while the terminal is raw.
    */
   readonly envPreamble?: string;
   readonly stopInside: (marker: RuntimeProcessMarker) => void;
+  /** The launch ended with nothing left to stop, so its leftover record can go. */
+  readonly forget?: () => void;
   readonly onRuntimeFailure: (reason: string) => void;
 }): {
   readonly process: PtyAdapter.PtyProcess;
-  readonly handle: RuntimeTerminalHandle;
+  readonly handle: Omit<RuntimeTerminalHandle, "processTable">;
   /** Closes the terminal unsent if the wrapper isn't ready in time. */
   readonly envHandshake: Effect.Effect<void>;
 } {
   const { host } = input;
-  const filter = makeRuntimeTerminalFilter();
+  const filter = makeRuntimeTerminalFilter(input.execId);
   const shellSeen = Deferred.makeUnsafe<string>();
   const envSettled = Deferred.makeUnsafe<void>();
   const dataListeners = new Set<(data: string) => void>();
   let hostDataUnsubscribe: (() => void) | null = null;
   let exited = false;
   let stopStarted = false;
+  let stopRequested = false;
   let envState: "waiting" | "sent" | "open" | "abandoned" =
     input.envPreamble === undefined ? "open" : "waiting";
   let heldInput: Array<string | Buffer> = [];
@@ -211,6 +234,12 @@ export function wrapRuntimeTerminalProcess(input: {
     if (shell !== null) Deferred.doneUnsafe(shellSeen, Exit.succeed(shell));
   };
   const advanceEnv = () => {
+    if (envState === "waiting" && filter.finished() && !filter.envReady()) {
+      abandonEnv(
+        `${input.runtime.displayName} printed more than 8 KiB before the terminal was ready, so T3 Code closed it without sending its environment variables.`,
+      );
+      return;
+    }
     if (envState === "waiting" && filter.envReady()) {
       envState = "sent";
       host.write(input.envPreamble ?? "");
@@ -224,9 +253,13 @@ export function wrapRuntimeTerminalProcess(input: {
   };
 
   const runtimeFailed = (exitCode: number | null) =>
-    isRuntimeFailureExit(input.runtime, exitCode) && filter.shell() === null;
+    isRuntimeFailureExit(input.runtime, exitCode, filter.marker() !== null) &&
+    filter.shell() === null;
   const failureMessage = (exitCode: number | null): string | null => {
     if (envFailure !== null) return envFailure;
+    if (filter.cwdMissing()) {
+      return `${input.runtime.displayName} can't open this terminal: the folder ${input.runtimeCwd ?? "for this terminal"} doesn't exist inside the runtime.`;
+    }
     return runtimeFailed(exitCode)
       ? `${input.runtime.displayName} isn't available: ${filter.reason() ?? `exited with code ${exitCode}`}`
       : null;
@@ -241,6 +274,7 @@ export function wrapRuntimeTerminalProcess(input: {
     resize: (cols, rows) => host.resize(cols, rows),
     kill: (signal) => {
       host.kill(signal);
+      stopRequested = true;
       const marker = filter.marker();
       if (stopStarted || exited || marker === null) return;
       stopStarted = true;
@@ -254,6 +288,12 @@ export function wrapRuntimeTerminalProcess(input: {
         deliver(filter.push(chunk));
         advanceEnv();
         noteShell();
+        // The marker can arrive after the kill, even after the client has exited.
+        const marker = filter.marker();
+        if (stopRequested && !stopStarted && marker !== null) {
+          stopStarted = true;
+          input.stopInside(marker);
+        }
       });
       return () => {
         dataListeners.delete(callback);
@@ -265,12 +305,13 @@ export function wrapRuntimeTerminalProcess(input: {
         heldInput = [];
         Deferred.doneUnsafe(envSettled, Exit.void);
         deliver(filter.flush());
+        if (!stopStarted && !stopRequested) input.forget?.();
         if (runtimeFailed(event.exitCode)) input.onRuntimeFailure(filter.reason() ?? "");
         callback(event);
       }),
   };
 
-  const handle: RuntimeTerminalHandle = {
+  const handle: Omit<RuntimeTerminalHandle, "processTable"> = {
     shell: Deferred.await(shellSeen).pipe(
       Effect.timeoutOrElse({
         duration: SHELL_WAIT,
@@ -278,19 +319,26 @@ export function wrapRuntimeTerminalProcess(input: {
       }),
     ),
     failureMessage,
+    marker: filter.marker,
+    innerShell: filter.shell,
   };
 
-  const abandonEnv = () => {
+  function abandonEnv(message: string) {
     if (envState !== "waiting") return;
     envState = "abandoned";
     heldInput = [];
-    envFailure = `${input.runtime.displayName} didn't get the terminal ready within ${ENV_READY_WAIT_SECONDS} seconds, so T3 Code closed it without sending its environment variables.`;
+    envFailure = message;
     process.kill();
-  };
+  }
   const envHandshake = Deferred.await(envSettled).pipe(
     Effect.timeoutOrElse({
       duration: Duration.seconds(ENV_READY_WAIT_SECONDS),
-      orElse: () => Effect.sync(abandonEnv),
+      orElse: () =>
+        Effect.sync(() =>
+          abandonEnv(
+            `${input.runtime.displayName} didn't get the terminal ready within ${ENV_READY_WAIT_SECONDS} seconds, so T3 Code closed it without sending its environment variables.`,
+          ),
+        ),
     }),
   );
   return { process, handle, envHandshake };
@@ -318,15 +366,11 @@ export const make = Effect.gen(function* () {
   const projects = yield* ProjectStoreV2;
   const resolver = yield* ProjectRuntimeResolver;
   const runtimeService = yield* RuntimeService;
+  const cleanup = yield* RuntimeExecCleanup;
+  const runner = yield* ProcessRunner;
   const scope = yield* Effect.scope;
   const context = yield* Effect.context<ProcessRunner>();
   const runFork = Effect.runForkWith(context);
-
-  const lookupFailed = (cause: unknown) =>
-    new RuntimeTerminalError({
-      message: "Couldn't look up the project for this terminal, so it was not started.",
-      cause,
-    });
 
   const findProject = Effect.fn("RuntimeTerminal.findProject")(function* (input: {
     readonly threadId: string;
@@ -344,7 +388,13 @@ export const make = Effect.gen(function* () {
     readonly threadId: string;
     readonly cwd: string;
   }) {
-    const project = yield* findProject(input).pipe(Effect.mapError(lookupFailed));
+    const project = yield* findProject(input).pipe(
+      Effect.catch((cause) =>
+        Effect.logWarning("runtime-terminal.project-lookup-failed", { cause }).pipe(
+          Effect.as(null),
+        ),
+      ),
+    );
     if (project === null) return null;
     const resolution = yield* resolver.resolve({
       projectId: project.projectId,
@@ -366,12 +416,13 @@ export const make = Effect.gen(function* () {
       if (target === null) return Option.none();
       const { project, resolution } = target;
       if (resolution.kind === "missing") {
-        return yield* new RuntimeTerminalError({
-          message: new RuntimeMissingError({
+        return yield* runtimeService
+          .reportMissing({
             projectId: project.projectId,
-            runtimeId: resolution.runtimeId,
-          }).message,
-        });
+            projectRoot: project.workspaceRoot,
+            resolution,
+          })
+          .pipe(Effect.mapError((error) => new RuntimeTerminalError({ message: error.message })));
       }
 
       const ready = yield* runtimeService
@@ -397,6 +448,13 @@ export const make = Effect.gen(function* () {
             cause,
           }),
       });
+      const forget = cleanup.remember({
+        projectId: project.projectId,
+        runtimeId: ready.runtimeId,
+        projectRoot,
+        execId: exec.execId,
+        mode: "terminal",
+      });
       const host = yield* input
         .spawn({
           shell: exec.command,
@@ -408,6 +466,7 @@ export const make = Effect.gen(function* () {
             exec.clientEnv === undefined ? input.hostEnv : { ...input.hostEnv, ...exec.clientEnv },
         })
         .pipe(
+          Effect.tapError(() => Effect.sync(forget)),
           Effect.mapError(
             (error) => new RuntimeTerminalError({ message: error.message, cause: error }),
           ),
@@ -416,17 +475,13 @@ export const make = Effect.gen(function* () {
       const wrapped = wrapRuntimeTerminalProcess({
         host,
         runtime,
+        execId: exec.execId,
+        ...(exec.runtimeCwd === undefined ? {} : { runtimeCwd: exec.runtimeCwd }),
         ...(exec.ttyEnvPreamble === undefined ? {} : { envPreamble: exec.ttyEnvPreamble }),
         stopInside: (marker) => {
-          runFork(
-            stopInsideRuntime({ runtime, projectRoot, marker, mode: "terminal" }).pipe(
-              Effect.catchCause((cause) =>
-                Effect.logDebug("Stopping a runtime terminal failed", cause),
-              ),
-              Effect.forkIn(scope),
-            ),
-          );
+          runFork(cleanup.stopInside({ runtime, projectRoot, marker, mode: "terminal", forget }));
         },
+        forget,
         onRuntimeFailure: (reason) => {
           runFork(
             runtimeService
@@ -434,18 +489,41 @@ export const make = Effect.gen(function* () {
                 projectId: project.projectId,
                 code: runtime.exec.failureExitCode ?? null,
                 stderr: reason,
+                markerSeen: false,
               })
               .pipe(Effect.ignore, Effect.forkIn(scope)),
           );
         },
       });
       if (exec.ttyEnvPreamble !== undefined) yield* Effect.forkIn(wrapped.envHandshake, scope);
+      const listing = buildRuntimeProcessListCommand(runtime, projectRoot);
+      const scan = runner
+        .run({
+          command: listing.command,
+          args: listing.args,
+          timeout: PROCESS_SCAN_TIMEOUT,
+          timeoutBehavior: "timedOutResult",
+          maxOutputBytes: PROCESS_SCAN_MAX_BYTES,
+          outputMode: "truncate",
+        })
+        .pipe(
+          Effect.map((output) =>
+            output.timedOut || output.code !== 0
+              ? Option.none<string>()
+              : Option.some(output.stdout),
+          ),
+          Effect.orElseSucceed(() => Option.none<string>()),
+        );
+      const scanned = yield* Effect.cachedWithTTL(scan, RUNTIME_PROCESS_SCAN_INTERVAL);
+      const processTable = Effect.suspend(() =>
+        wrapped.handle.marker() === null ? Effect.succeed(Option.none<string>()) : scanned,
+      );
       return Option.some({
         process: wrapped.process,
         runtimeKey: target.key,
         shell: exec.command,
         shellLabel: `${runtime.displayName}: ${ttyArgs.join(" ")}`,
-        handle: wrapped.handle,
+        handle: { ...wrapped.handle, processTable },
       });
     },
   );

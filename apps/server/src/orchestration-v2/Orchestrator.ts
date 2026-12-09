@@ -97,6 +97,7 @@ import { expandAssistantCitationsForProvider } from "@t3tools/shared/assistantCi
 import { isProjectRuntimeRetryableFailure } from "@t3tools/shared/projectRuntimes";
 import {
   keepProviderSessionId,
+  sharedProviderSessionId,
   RuntimeSessions,
 } from "../projectRuntimes/sessions/RuntimeSessions.ts";
 import { modelSwitchSince } from "./modelSwitch.ts";
@@ -1957,12 +1958,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       ),
       Effect.orElseSucceed(() => undefined),
     );
-    return idAllocator.derive.providerSession({
-      providerInstanceId: input.providerInstanceId,
-      ...(runtime === undefined
-        ? {}
-        : { runtime: { runtimeId: runtime.runtimeId, projectRoot: runtime.projectRoot } }),
-    });
+    return sharedProviderSessionId(input.providerInstanceId, runtime);
   });
 
   const makeEvent =

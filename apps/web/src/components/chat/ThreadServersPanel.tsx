@@ -6,6 +6,7 @@ import {
   AuthTerminalOperateScope,
   type DiscoveredLocalServer,
   type EnvironmentId,
+  type ProjectId,
   type ThreadId,
 } from "@t3tools/contracts";
 import {
@@ -20,6 +21,7 @@ import { type MouseEvent, useState } from "react";
 
 import {
   resolveExternalServerUrl,
+  sharesEnvironmentMachine,
   tunnelsEnvironmentLoopback,
 } from "../../browser/browserTargetResolver";
 import { readLocalApi } from "../../localApi";
@@ -54,6 +56,7 @@ const serverKey = (server: DiscoveredLocalServer) => `${server.pid}:${server.por
 interface ThreadServersPanelProps {
   readonly environmentId: EnvironmentId;
   readonly threadId: ThreadId;
+  readonly projectId: ProjectId | null;
 }
 
 /** Local servers the thread's terminals and agent started. Hidden while none run. */
@@ -110,6 +113,13 @@ function ThreadServersList(props: ThreadServersPanelProps) {
     // Like links: modified and middle clicks go to the system browser.
     if (event.metaKey || event.ctrlKey || event.button === 1) {
       event.preventDefault();
+      const runtimeUrl = server.runtime?.url;
+      if (runtimeUrl !== undefined && sharesEnvironmentMachine(props.environmentId, locality)) {
+        await readLocalApi()
+          ?.shell.openExternal(runtimeUrl)
+          .catch((error: unknown) => reportFailure(gt`Unable to open in browser`, error));
+        return;
+      }
       // This machine's browser reaches another environment's loopback only through a forward.
       // Starting a forward runs the probe; only a confirmed local environment opens directly.
       const forwarding = forwardable && locality !== "local";
@@ -227,9 +237,11 @@ function ThreadServersList(props: ThreadServersPanelProps) {
                               context: "a remote dev server reachable on this machine's port",
                             })`Forwarded to :${{ port: forward.localPort }}`
                           : null,
-                        server.terminal === null
-                          ? gt({ context: "who started a dev server" })`Agent`
-                          : gt({ context: "who started a dev server" })`Terminal`,
+                        server.runtime != null
+                          ? gt({ context: "who started a dev server" })`Runtime`
+                          : server.terminal === null
+                            ? gt({ context: "who started a dev server" })`Agent`
+                            : gt({ context: "who started a dev server" })`Terminal`,
                         server.processName,
                       ]
                         .filter(Boolean)

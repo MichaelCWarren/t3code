@@ -11,13 +11,17 @@ A runtime is a container or dev environment that a project runs inside. When a p
 
 ## Auto
 
-**Auto** picks the first runtime in your list that has a detect path that exists in the project, such as `.devcontainer/devcontainer.json`. The row shows which runtime Auto picked and the path that matched. If nothing matches, the project runs on the host. The Docker presets have no detect path, so Auto never picks them; choose them in the project's **Run in**.
+**Auto** picks the first runtime in your list that has a detect path that exists in the project, such as `.devcontainer/devcontainer.json`. Relative detect paths are inside the project. Paths that start with `~`, such as the Devcontainer preset's `~/.dev/devcontainers/{name}`, are on the machine T3 Code runs on. The Dev Containers CLI preset detects `.devcontainer/devcontainer.json` and `.devcontainer.json`. The Docker Compose and Docker container presets have no detect path, so Auto never picks them; choose them in the project's **Run in**. The row shows which runtime Auto picked and the path that matched. If nothing matches, the project runs on the host.
 
 You can also set `runIn` in the project's [`t3.json`](./t3-json.md).
 
 ## Starting a runtime
 
-The first start of a runtime for a project has to come from you. Sending a message in one of the project's threads counts: the thread shows **Starting…** while the runtime builds, then runs the turn. You can also choose **Start runtime** from the **Runtime** row in thread details, or **Start** in the **Runtime** tab. Messages from agents, scheduled tasks, and guests never make that first start; until you have started it, their turns fail and ask you to start it. After that first start, T3 Code starts the runtime for that project on its own whenever it is needed. It does not ask again when the runtime's definition files, such as `devcontainer.json` or the compose file, change later. Removing the runtime from Settings withdraws this, so adding it back asks again.
+The first start of a runtime for a project has to come from you. Sending a message in one of the project's threads counts: the thread shows **Starting…** while the runtime builds, then runs the turn. You can also choose **Start runtime** from the **Runtime** row in thread details, or **Start** in the **Runtime** tab. Agents, scheduled tasks, and guests never make that first start; until you have started it, their turns fail and ask you to start it. After that, T3 Code starts the runtime for that project on its own whenever it is needed, and an agent can restart a runtime you have started before.
+
+T3 Code asks again after the runtime's commands or its definition files change, for example `.devcontainer/` or the dev preset's folder. The next start must then come from you.
+
+After you stop a runtime, nothing starts it again, not even an agent, until you start it or send a message. This holds across restarts. Removing the runtime from Settings withdraws your approval, so adding it back asks again.
 
 ## Same paths inside the runtime
 
@@ -25,18 +29,32 @@ The project folder, its worktrees folder, and T3 Code's attachments folder must 
 
 Claude and Codex keep their history in `~/.claude` and `~/.codex`. Mount these in the runtime user's home so that sessions there can resume earlier conversations. If one isn't shared, the thread shows a warning, and that provider still runs with its own history inside the runtime.
 
+Agents in a runtime reach T3 Code's tools through the runtime's host address. If the runtime can't reach it, the thread and the path check show a warning, and agents run without those tools.
+
 ## Environment variables
 
-T3 Code never sends the values under **Variables** to any connected app; they show as `••••••`, and saving keeps them. They are still stored in plain text in the server's settings file, so for a secret, add its name under **Passed through from this machine** instead. That forwards the variable from the environment T3 Code runs in.
+T3 Code never sends the values under **Variables** to any connected app; they show as `••••••`, and saving keeps them. They are still stored in plain text in the server's settings file, so for a secret, add its name under **Passed through from <environment>** instead. That forwards the variable from the environment T3 Code runs in.
 
-T3 Code also forwards its own `CLAUDE_`, `T3CODE_` and `MCP_` variables, such as `CLAUDE_CODE_OAUTH_TOKEN`. It skips the ones that point at a file, folder or program on this machine, such as `CLAUDE_CONFIG_DIR` or `CLAUDE_CODE_SHELL_PREFIX`, because that path usually doesn't exist in the runtime. If it does, add the name under **Passed through from this machine**.
+T3 Code also forwards its own `CLAUDE_`, `T3CODE_` and `MCP_` variables, such as `CLAUDE_CODE_OAUTH_TOKEN`. It skips the ones that point at a file, folder or program on this machine, such as `CLAUDE_CONFIG_DIR` or `CLAUDE_CODE_SHELL_PREFIX`, because that path usually doesn't exist in the runtime. If it does, add the name under **Passed through from <environment>**.
 
 ## Runtime tab
 
-A project that runs in a runtime shows a box icon in the sidebar, under the composer, and as a **Runtime** row in thread details. The color is the state: green is running, grey is stopped, amber is starting, and red is an error. Open the row to change **Run in** or start a stopped runtime.
+A project that runs in a runtime shows a box icon in the sidebar, under the composer, and as a **Runtime** row in thread details. The color is the state: green is running, grey is stopped, amber is starting, and red is an error. Open the row to change **Run in**, and to **Start**, **Retry** or **Stop** the runtime. The row also shows who stopped a stopped runtime, and has **Open Runtime tab**. **Stop** asks first, and agents, terminals and turns running in the runtime end, including ones started on other devices.
 
-Open the **Runtime** tab in the right panel to see the runtime's state, start, stop, or retry it, and read the last path check. The tab also shows each panel set up for the runtime, such as the job queue in the Devcontainer preset. A panel's command runs only while the tab is open, so nothing polls in the background. Turn on **Show running and queued counts in thread details** for a panel to count its running and queued rows on the **Runtime** row. Its command then also runs while that row is on screen and the runtime is running. The Devcontainer preset turns this on for its job queue. A panel can offer row actions, such as cancelling a job. They always ask before they run, and they run the command from your runtime settings.
+The row lists the runtime's listening servers (see below). A globe with a count shows on the row while there are any, and the links are in the row's menu. On the machine T3 Code runs on, a link opens the runtime's own address, such as a `.test` name. From anywhere else it opens T3 Code's preview, because those names only resolve on that machine.
+
+Open the **Runtime** tab in the right panel to see the runtime's state, start, stop, or retry it, and read the last path check. The tab also shows each panel set up for the runtime, such as the job queue in the Devcontainer preset. A panel's command runs only while the tab is open, so nothing polls in the background. Turn on **Show running and queued counts in thread details** for a panel to count its running and queued rows on the **Runtime** row. Its command then also runs while that row is on screen and the runtime is running. The Devcontainer preset turns this on for its job queue. A panel can offer row actions, such as cancelling a job. They always ask before they run, and they run the command from your runtime settings. A host panel that uses no project placeholders, like the Devcontainer job queue, is shared by every project on that runtime and runs once.
+
+## Servers and previews
+
+A runtime's **Ports** command (under **Settings → Runtimes**) lists the host ports its container publishes, and can give each one an address. The Docker presets come with one that lists ports only. Other presets have none, so add your own to see their servers.
+
+Ports that answer as a web page show under **Servers** in the project's threads, labelled **Runtime**, linking to that address when there is one, and as previews. They can't be stopped from T3 Code. While one answers, the project's agent sessions stay loaded.
+
+The command runs only while servers or previews are on screen or a session is idle-checked, and only while the runtime is running.
 
 ## If a runtime is removed
 
-Projects set to run in a runtime you remove show it as missing until you pick another **Run in**. They do not fall back to the host.
+A project whose **Run in**, or `runIn` in its `t3.json`, names a runtime this server doesn't have shows it as missing. Its turns, terminals, scripts and git changes fail with an error until you set **Run in** to Host or add the runtime. They do not fall back to the host. Git status still shows.
+
+Runtimes are not available when the T3 Code server runs on Windows. **Settings → Runtimes** says so there, and projects run on the host.

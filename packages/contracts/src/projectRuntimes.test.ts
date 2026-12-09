@@ -1,13 +1,20 @@
 import * as Schema from "effect/Schema";
 import { describe, expect, it } from "vite-plus/test";
 
+import { ProjectId } from "./baseSchemas.ts";
 import { AuthProvidersManageScope, AuthSettingsWriteScope } from "./auth.ts";
 import { PROJECT_RUNTIME_PRESETS } from "./projectRuntimePresets.ts";
 import {
   invalidProjectRuntimeIds,
+  PROJECT_RUNTIME_MIN_REFRESH_SECONDS,
   ProjectRuntimeConfig,
   type ProjectRuntimeId,
 } from "./projectRuntimes.ts";
+import {
+  RuntimeMissingError,
+  RuntimePathCheckError,
+  RuntimeStartNotApprovedError,
+} from "./projectRuntimeState.ts";
 import {
   DEFAULT_SERVER_SETTINGS,
   requiredScopesForServerSettingsPatch,
@@ -86,6 +93,30 @@ describe("PROJECT_RUNTIME_PRESETS", () => {
   });
 });
 
+describe("panel refresh floor", () => {
+  const panel = devPreset.runtime.panels![0]!;
+  const withRefresh = (refreshSeconds: number) => ({
+    ...devPreset.runtime,
+    panels: [{ ...panel, refreshSeconds }],
+  });
+
+  it("raises a saved refresh below the floor instead of dropping the runtime", () => {
+    const settings = { runtimes: { dev: withRefresh(1) } };
+    const decoded = decodeServerSettings(settings);
+
+    expect(Object.keys(decoded.runtimes ?? {})).toEqual(["dev"]);
+    expect(decoded.runtimes?.[runtimeId("dev")]?.panels?.[0]?.refreshSeconds).toBe(
+      PROJECT_RUNTIME_MIN_REFRESH_SECONDS,
+    );
+    expect(invalidProjectRuntimeIds(settings)).toEqual([]);
+  });
+
+  it("refuses a config built with a refresh below the floor", () => {
+    expect(() => decodeRuntimeConfig(withRefresh(1))).toThrow();
+    expect(() => decodeRuntimeConfig(withRefresh(2))).not.toThrow();
+  });
+});
+
 describe("requiredScopesForServerSettingsPatch", () => {
   it("asks for the providers scope when runtimes change", () => {
     expect(
@@ -97,5 +128,45 @@ describe("requiredScopesForServerSettingsPatch", () => {
     expect(requiredScopesForServerSettingsPatch({ runIn: "host" })).toEqual([
       AuthSettingsWriteScope,
     ]);
+  });
+});
+
+describe("runtime error text", () => {
+  const projectId = ProjectId.make("project-a");
+  const webOnlyUi = /thread details|Runtime tab|Settings →/;
+
+  it("tells a path problem's fix without naming web-only UI", () => {
+    const { message } = new RuntimePathCheckError({
+      runtimeId: "dev",
+      displayName: "Devcontainer (dev)",
+      projectName: "app",
+      hostLabel: "Host",
+      problems: [
+        {
+          label: "project",
+          hostPath: "/host/app",
+          runtimePath: "/work/app",
+          problem: "not-shared",
+        },
+      ],
+    });
+    expect(message).not.toMatch(webOnlyUi);
+    expect(message).toContain("path map entry");
+  });
+
+  it("tells a missing runtime's fix without naming web-only UI", () => {
+    const { message } = new RuntimeMissingError({ projectId, runtimeId: "dev" });
+    expect(message).not.toMatch(webOnlyUi);
+    expect(message).toContain("Host");
+  });
+
+  it("tells an unapproved start's fix without naming web-only UI", () => {
+    const { message } = new RuntimeStartNotApprovedError({
+      projectId,
+      runtimeId: "dev",
+      displayName: "Devcontainer (dev)",
+    });
+    expect(message).not.toMatch(webOnlyUi);
+    expect(message).toContain("send a message");
   });
 });

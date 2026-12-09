@@ -285,7 +285,11 @@ const handlers = {
         tabId,
       );
       const artifact = yield* claimPreviewRecording(scope.thread.threadId, response.result);
-      return { ...artifact, ...(response.toolIcon ? { toolIcon: response.toolIcon } : {}) };
+      return {
+        ...artifact,
+        path: McpInvocationContext.callerPathFromHost(scope, artifact.path),
+        ...(response.toolIcon ? { toolIcon: response.toolIcon } : {}),
+      };
     }),
   ),
 } satisfies McpToolAccess.Handlers<typeof PreviewToolkit.tools>;

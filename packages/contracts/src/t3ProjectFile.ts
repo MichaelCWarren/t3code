@@ -145,7 +145,7 @@ export const T3ProjectFile = Schema.Struct({
     trimmedNonEmpty(
       {
         description:
-          'Where this repository\'s agents, terminals and git run: "auto" picks the first configured runtime whose detect paths exist, "host" runs on this machine, any other value names a runtime from Settings → Runtimes. A per-project setting in T3 Code overrides this.',
+          'Where this repository\'s agents, terminals and git run: "auto" picks the first configured runtime whose detect paths exist, "host" runs directly on the T3 Code server\'s machine, any other value names a runtime configured on that server. A per-project setting in T3 Code overrides this.',
       },
       64,
     ),

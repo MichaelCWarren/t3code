@@ -15,6 +15,8 @@ import * as Layer from "effect/Layer";
 import * as Path from "effect/Path";
 import * as Schema from "effect/Schema";
 
+import { GitOnHost, runtimeGitTempDirectory } from "../../projectRuntimes/git/RuntimeGitRouter.ts";
+import { runtimeWorktreeProblem } from "../../projectRuntimes/git/withRuntimeWorktreeCheck.ts";
 import { branchNameFromHeadRef } from "../../vcs/gitRefs.ts";
 import * as VcsProcess from "../../vcs/VcsProcess.ts";
 
@@ -1552,6 +1554,28 @@ const make = Effect.gen(function* () {
         "--git-common-dir",
       ]);
       commonDir = resolvedCommonDir;
+      // A runtime sees the bundle only from a folder it shares with the host.
+      const runtimeTemp = yield* runtimeGitTempDirectory(repoRoot);
+      const bundlePath =
+        runtimeTemp === undefined
+          ? input.bundlePath
+          : yield* fileSystem
+              .makeTempDirectoryScoped({ directory: runtimeTemp, prefix: "t3-handoff-in-" })
+              .pipe(
+                Effect.tap((directory) =>
+                  fileSystem.copyFile(input.bundlePath, path.join(directory, "bundle")),
+                ),
+                Effect.map((directory) => path.join(directory, "bundle")),
+                Effect.mapError(
+                  (cause) =>
+                    new HandoffGitStepError({
+                      step: "fetch",
+                      detail:
+                        "The bundle could not be copied where the project's runtime can read it.",
+                      cause,
+                    }),
+                ),
+              );
       const hookDisables = yield* readConfiguredHookDisables(repoRoot);
       const noHooksEnv = withGitConfigs(
         {},
@@ -1565,7 +1589,7 @@ const make = Effect.gen(function* () {
       );
       // The bundle builds on commits the sender's base remote has; fetch them if missing.
       // This checkout may not track the branch yet, so try its other remotes after that one.
-      if (!(yield* ok(repoRoot, ["bundle", "verify", input.bundlePath]))) {
+      if (!(yield* ok(repoRoot, ["bundle", "verify", bundlePath]))) {
         const remotes = (yield* out(repoRoot, ["remote"]))
           .split(/\r?\n/)
           .filter((name) => name !== "");
@@ -1580,7 +1604,7 @@ const make = Effect.gen(function* () {
             [...NO_HOOKS_ARGS, "fetch", "--quiet", "--no-recurse-submodules", name],
             { allowNonZeroExit: true, env: noHooksEnv },
           );
-          verified = yield* ok(repoRoot, ["bundle", "verify", input.bundlePath]);
+          verified = yield* ok(repoRoot, ["bundle", "verify", bundlePath]);
           if (verified) break;
         }
         if (!verified) {
@@ -1589,7 +1613,7 @@ const make = Effect.gen(function* () {
       }
       // Older senders bundle no index; their moves reset the index to the tip as before.
       const hasStaged =
-        (yield* git(repoRoot, ["bundle", "list-heads", input.bundlePath, fetchedStaged], {
+        (yield* git(repoRoot, ["bundle", "list-heads", bundlePath, fetchedStaged], {
           allowNonZeroExit: true,
         })).stdout.trim() !== "";
       // Registered before fetch: a failing fetch can still leave the refs behind.
@@ -1608,7 +1632,7 @@ const make = Effect.gen(function* () {
           "--quiet",
           "--no-tags",
           "--no-recurse-submodules",
-          input.bundlePath,
+          bundlePath,
           // Forced: a try cut off mid-apply (a quit or crash) leaves this ref behind, and a
           // retry's new snapshot is not a fast-forward of it.
           `+${handoffRef(input.handoffId, "snapshot")}:${fetched}`,
@@ -1834,6 +1858,21 @@ const make = Effect.gen(function* () {
             ],
             { env: noHooksEnv },
           );
+          const problem = yield* runtimeWorktreeProblem({
+            cwd: repoRoot,
+            worktreePath: input.worktreePath,
+            listWorktrees: (cwd) =>
+              git(cwd, ["worktree", "list", "--porcelain", "-z"]).pipe(
+                Effect.map((listed) => listed.stdout),
+                Effect.provideService(GitOnHost, true),
+              ),
+          }).pipe(
+            Effect.provideService(FileSystem.FileSystem, fileSystem),
+            Effect.provideService(Path.Path, path),
+          );
+          if (problem !== undefined) {
+            return yield* new HandoffGitStepError({ step: "worktree", detail: problem });
+          }
           // The branch may have moved between the check above and the checkout.
           if ((yield* out(input.worktreePath, ["rev-parse", "HEAD"])) !== input.tip) {
             return yield* new HandoffGitStepError({
@@ -1915,6 +1954,7 @@ const make = Effect.gen(function* () {
       return { branch, undo: repoLocks.withLock(resolvedCommonDir, rollback) };
       // An interrupted apply is taken back like a failed one.
     }).pipe(
+      Effect.scoped,
       Effect.onError(() =>
         rolledBack
           ? Effect.void

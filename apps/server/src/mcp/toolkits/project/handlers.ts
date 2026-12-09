@@ -119,11 +119,12 @@ const projectWorktreePath = Effect.fn("mcp.assertProjectWorktree")(function* (
 ) {
   const git = yield* GitVcsDriver.GitVcsDriver;
   const fileSystem = yield* FileSystem.FileSystem;
+  const scope = yield* McpInvocationContext.McpInvocationContext;
   const real = (path: string) => fileSystem.realPath(path).pipe(Effect.orElseSucceed(() => null));
   const registered = yield* git
     .listWorktreePaths(workspaceRoot)
     .pipe(Effect.orElseSucceed((): ReadonlyArray<string> => []));
-  const requested = yield* real(worktreePath);
+  const requested = yield* real(McpInvocationContext.hostPathFromCaller(scope, worktreePath));
   for (const candidate of registered) {
     if (requested !== null && (yield* real(candidate)) === requested) return candidate;
   }
@@ -732,6 +733,7 @@ export const layer = McpToolAccess.toLayer(ProjectToolkit, {
     ({ workspaceRoot, ...input }) =>
       Effect.gen(function* () {
         const projects = yield* Project.ProjectService;
+        const scope = yield* McpInvocationContext.McpInvocationContext;
         if (workspaceRoot === undefined) {
           // Only updates record model defaults; reject defaults that creation would silently drop.
           if (
@@ -781,7 +783,12 @@ export const layer = McpToolAccess.toLayer(ProjectToolkit, {
           });
         const commandId = yield* newCommandId();
         const created = yield* projects
-          .create({ ...input, workspaceRoot, commandId, projectId: ProjectId.make(commandId) })
+          .create({
+            ...input,
+            workspaceRoot: McpInvocationContext.hostPathFromCaller(scope, workspaceRoot),
+            commandId,
+            projectId: ProjectId.make(commandId),
+          })
           .pipe(Effect.mapError(projectFailure));
         return (yield* withSavedProjectSettingsAfterCreate)(created);
       }),
@@ -820,16 +827,28 @@ export const layer = McpToolAccess.toLayer(ProjectToolkit, {
     (input) =>
       Effect.gen(function* () {
         const repositories = yield* Repositories.SourceControlRepositoryService;
+        const scope = yield* McpInvocationContext.McpInvocationContext;
         // Agents' MCP calls have their own long budget, and an aborted call interrupts git.
-        return yield* repositories.cloneRepository(input, { timeoutMs: null }).pipe(
-          Effect.mapError(
-            (error) =>
-              new OrchestratorMcpFailure({
-                code: "orchestration_error",
-                message: error.detail,
-              }),
-          ),
-        );
+        return yield* repositories
+          .cloneRepository(
+            {
+              ...input,
+              destinationPath: McpInvocationContext.hostPathFromCaller(
+                scope,
+                input.destinationPath,
+              ),
+            },
+            { timeoutMs: null },
+          )
+          .pipe(
+            Effect.mapError(
+              (error) =>
+                new OrchestratorMcpFailure({
+                  code: "orchestration_error",
+                  message: error.detail,
+                }),
+            ),
+          );
       }),
     // An existing destination is never adopted.
     { linkedCallers: "allowed" },

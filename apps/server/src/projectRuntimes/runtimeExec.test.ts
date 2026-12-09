@@ -10,13 +10,20 @@ import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
 import * as Path from "effect/Path";
-import { ProcessRunner, layer as processRunnerLayer } from "../processRunner.ts";
+import * as ChildProcessSpawner from "effect/process/ChildProcessSpawner";
+import {
+  ProcessRunner,
+  layer as processRunnerLayer,
+  type ProcessRunInput,
+} from "../processRunner.ts";
 import {
   buildRuntimeExec,
   buildRuntimeStopCommand,
-  isRuntimeCwdMissing,
+  cwdMissingLine,
+  inspectRuntimeStderr,
   isRuntimeFailureExit,
   makeRuntimeMarkerParser,
+  reapInsideRuntime,
   runtimeEnvironment,
   stopInsideRuntime,
   type RuntimeProcessMarker,
@@ -212,34 +219,34 @@ const EXEC_ENTRY = `T3_RUNTIME_EXEC=${EXEC_ID}`;
 it("parses the process marker without eating real output", () => {
   const marker = { pid: 12, pgid: 12, execId: EXEC_ID };
   for (const lineEnd of ["\n", "\r\n"]) {
-    const parser = makeRuntimeMarkerParser();
+    const parser = makeRuntimeMarkerParser(EXEC_ID);
     const first = parser.push(`T3_RUNTIME_PROCESS pid=12 pgid=12 exec=${EXEC_ID}${lineEnd}hello`);
     assert.deepEqual(first, { output: "hello", marker });
     assert.deepEqual(parser.push(" world"), { output: " world" });
   }
 
-  const split = makeRuntimeMarkerParser();
+  const split = makeRuntimeMarkerParser(EXEC_ID);
   assert.deepEqual(split.push("T3_RUNTIME_PRO"), { output: "" });
   assert.deepEqual(split.push("CESS pid=12 pg"), { output: "" });
   assert.deepEqual(split.push(`id=12 exec=${EXEC_ID}\nrest`), { output: "rest", marker });
 
-  const plain = makeRuntimeMarkerParser();
+  const plain = makeRuntimeMarkerParser(EXEC_ID);
   assert.deepEqual(plain.push("warning: something\nmore"), { output: "warning: something\nmore" });
   assert.deepEqual(plain.push("T3_RUNTIME_PROCESS pid=1 pgid=1\n"), {
     output: "T3_RUNTIME_PROCESS pid=1 pgid=1\n",
   });
 
-  const early = makeRuntimeMarkerParser();
+  const early = makeRuntimeMarkerParser(EXEC_ID);
   assert.deepEqual(early.push("hi"), { output: "hi" });
 
-  const badId = makeRuntimeMarkerParser();
+  const badId = makeRuntimeMarkerParser(EXEC_ID);
   assert.isUndefined(badId.push("T3_RUNTIME_PROCESS pid=1 pgid=1 exec=$(reboot)\n").marker);
 });
 
 it("finds the marker after an exec client's own warnings and keeps them", () => {
   const marker = { pid: 12, pgid: 12, execId: EXEC_ID };
   const warning = "WARN[0000] /app/compose.yaml: the attribute `version` is obsolete\n";
-  const parser = makeRuntimeMarkerParser();
+  const parser = makeRuntimeMarkerParser(EXEC_ID);
   assert.deepEqual(parser.push(warning), { output: warning });
   assert.isFalse(parser.decided());
   assert.deepEqual(parser.push(`T3_RUNTIME_PROCESS pid=12 pgid=12 exec=${EXEC_ID}\nagent`), {
@@ -250,14 +257,14 @@ it("finds the marker after an exec client's own warnings and keeps them", () => 
 });
 
 it("decides there is no marker once the leading lines run out", () => {
-  const parser = makeRuntimeMarkerParser();
+  const parser = makeRuntimeMarkerParser(EXEC_ID);
   const lines = Array.from({ length: 20 }, (_, index) => `warning ${index}\n`).join("");
   assert.deepEqual(parser.push(lines), { output: lines });
   assert.isTrue(parser.decided());
   const late = `T3_RUNTIME_PROCESS pid=12 pgid=12 exec=${EXEC_ID}\n`;
   assert.deepEqual(parser.push(late), { output: late });
 
-  const long = makeRuntimeMarkerParser();
+  const long = makeRuntimeMarkerParser(EXEC_ID);
   long.push("x".repeat(8 * 1024));
   assert.isTrue(long.decided());
 });
@@ -295,22 +302,86 @@ it.effect(
 
 it("gives each launch its own exec id, exported after the forwarded environment", () => {
   const ids = [0, 1].map(() => {
-    const script = buildRuntimeExec({
+    const command = buildRuntimeExec({
       runtime: runtimeWith(),
       projectRoot: "/work/app",
       command: "agent",
       args: [],
       env: { T3_RUNTIME_EXEC: "forwarded" },
       tty: true,
-    }).args.find((arg) => arg.includes("T3_RUNTIME_PROCESS"))!;
+    });
+    const script = command.args.find((arg) => arg.includes("T3_RUNTIME_PROCESS"))!;
     const printed = / exec=([0-9a-f-]{36})"/.exec(script)?.[1];
     const exported = /^export T3_RUNTIME_EXEC=([0-9a-f-]{36})$/m.exec(script)?.[1];
     assert.isDefined(printed);
     assert.equal(exported, printed);
+    assert.equal(command.execId, printed);
     assert.isAbove(script.indexOf("export T3_RUNTIME_EXEC="), script.indexOf('export "$t3line"'));
     return printed;
   });
   assert.notEqual(ids[0], ids[1]);
+});
+
+it("ignores a well-formed marker that carries another exec id", () => {
+  const other = "11111111-2222-4333-8444-555555555555";
+  const parser = makeRuntimeMarkerParser(EXEC_ID);
+  const foreign = `T3_RUNTIME_PROCESS pid=12 pgid=12 exec=${other}\n`;
+  assert.deepEqual(parser.push(foreign), { output: foreign });
+  assert.deepEqual(parser.push(`T3_RUNTIME_PROCESS pid=13 pgid=13 exec=${EXEC_ID}\n`), {
+    output: "",
+    marker: { pid: 13, pgid: 13, execId: EXEC_ID },
+  });
+});
+
+it("strips the tagged missing-folder line after the marker and flags it", () => {
+  const marker = { pid: 12, pgid: 12, execId: EXEC_ID };
+  const markerLine = `T3_RUNTIME_PROCESS pid=12 pgid=12 exec=${EXEC_ID}\n`;
+
+  const whole = makeRuntimeMarkerParser(EXEC_ID);
+  assert.deepEqual(whole.push(`${markerLine}${cwdMissingLine(EXEC_ID)}\nafter`), {
+    output: "after",
+    marker,
+  });
+  assert.isTrue(whole.cwdMissing());
+
+  const split = makeRuntimeMarkerParser(EXEC_ID);
+  assert.deepEqual(split.push(markerLine), { output: "", marker });
+  assert.deepEqual(split.push("T3_RUNTIME_CWD_MIS"), { output: "" });
+  assert.isFalse(split.settled());
+  assert.deepEqual(split.push(`SING exec=${EXEC_ID}\n`), { output: "" });
+  assert.isTrue(split.cwdMissing());
+  assert.isTrue(split.settled());
+
+  for (const line of ["T3_RUNTIME_CWD_MISSING", cwdMissingLine("another-id")]) {
+    const parser = makeRuntimeMarkerParser(EXEC_ID);
+    assert.deepEqual(parser.push(`${markerLine}${line}\n`), { output: `${line}\n`, marker });
+    assert.isFalse(parser.cwdMissing());
+  }
+
+  const quiet = makeRuntimeMarkerParser(EXEC_ID);
+  assert.deepEqual(quiet.push(`${markerLine}hello`), { output: "hello", marker });
+  assert.isTrue(quiet.decided());
+  assert.isFalse(quiet.cwdMissing());
+});
+
+it("reads a launch's stderr as a whole", () => {
+  const markerLine = `T3_RUNTIME_PROCESS pid=12 pgid=12 exec=${EXEC_ID}`;
+  assert.deepEqual(inspectRuntimeStderr(`${markerLine}\n${cwdMissingLine(EXEC_ID)}\n`, EXEC_ID), {
+    markerSeen: true,
+    cwdMissing: true,
+  });
+  assert.deepEqual(inspectRuntimeStderr(`${markerLine}\nboom`, EXEC_ID), {
+    markerSeen: true,
+    cwdMissing: false,
+  });
+  assert.deepEqual(inspectRuntimeStderr("container is gone", EXEC_ID), {
+    markerSeen: false,
+    cwdMissing: false,
+  });
+  assert.deepEqual(inspectRuntimeStderr(`${markerLine}\n`, "another-id"), {
+    markerSeen: false,
+    cwdMissing: false,
+  });
 });
 
 const procStat = (pid: number, comm: string, pgid: number, sid: number, state = "S") =>
@@ -318,28 +389,18 @@ const procStat = (pid: number, comm: string, pgid: number, sid: number, state = 
 
 const initStat = (pgid: number, sid = pgid) => procStat(1, "dev init", pgid, sid);
 
-// Runs the stop script with `kill` and `ps` stubbed, and /proc replaced by a fake directory.
-// An `environs` entry of null is a directory, so reading it fails even as root.
-const stopSignalSent = (input: {
-  readonly marker: Pick<RuntimeProcessMarker, "pid" | "pgid">;
-  readonly signal?: "TERM" | "KILL";
-  readonly protectedGroups?: ReadonlyArray<number>;
-  readonly mode?: RuntimeStopMode;
+interface FakeProc {
   readonly pid1Stat?: string | undefined;
   readonly psPgid?: string;
   readonly processes?: ReadonlyArray<string>;
   readonly selfInSession?: number;
   readonly selfEnviron?: string;
   readonly environs?: Readonly<Record<number, string | null>>;
-}) => {
-  const script = buildRuntimeStopCommand(
-    runtimeWith(),
-    "/work/app",
-    { ...input.marker, execId: EXEC_ID },
-    input.signal ?? "TERM",
-    input.protectedGroups,
-    input.mode,
-  ).args.at(-1)!;
+}
+
+// Runs a script with `kill` and `ps` stubbed, and /proc replaced by a fake directory.
+// An `environs` entry of null is a directory, so reading it fails even as root.
+const runAgainstFakeProc = (script: string, input: FakeProc) => {
   const dir = NodeFS.mkdtempSync(NodePath.join(NodeOS.tmpdir(), "t3-runtime-stop-"));
   const stubs = [
     'kill() { echo "kill $*"; }',
@@ -373,6 +434,26 @@ const stopSignalSent = (input: {
     NodeFS.rmSync(dir, { recursive: true, force: true });
   }
 };
+
+const stopSignalSent = (
+  input: FakeProc & {
+    readonly marker: Pick<RuntimeProcessMarker, "pid" | "pgid">;
+    readonly signal?: "TERM" | "KILL";
+    readonly protectedGroups?: ReadonlyArray<number>;
+    readonly mode?: RuntimeStopMode;
+  },
+) =>
+  runAgainstFakeProc(
+    buildRuntimeStopCommand(
+      runtimeWith(),
+      "/work/app",
+      { ...input.marker, execId: EXEC_ID },
+      input.signal ?? "TERM",
+      input.protectedGroups,
+      input.mode,
+    ).args.at(-1)!,
+    input,
+  );
 
 // dev's tracker (7) leads the group and the session; the command (42) runs in its group, and a
 // job (50) sits in its own group in the same session.
@@ -559,11 +640,13 @@ it("reads the session after the last paren of comm and never signals itself", ()
   );
 });
 
-it("treats only the configured failure exit code as a runtime failure", () => {
-  assert.isTrue(isRuntimeFailureExit(runtimeWith({ failureExitCode: 125 }), 125));
-  assert.isFalse(isRuntimeFailureExit(runtimeWith({ failureExitCode: 125 }), 1));
-  assert.isFalse(isRuntimeFailureExit(runtimeWith({ failureExitCode: 125 }), null));
-  assert.isFalse(isRuntimeFailureExit(runtimeWith(), 125));
+it("treats only the configured failure exit code, before any marker, as a runtime failure", () => {
+  const runtime = runtimeWith({ failureExitCode: 125 });
+  assert.isTrue(isRuntimeFailureExit(runtime, 125, false));
+  assert.isFalse(isRuntimeFailureExit(runtime, 125, true));
+  assert.isFalse(isRuntimeFailureExit(runtime, 1, false));
+  assert.isFalse(isRuntimeFailureExit(runtime, null, false));
+  assert.isFalse(isRuntimeFailureExit(runtimeWith(), 125, false));
 });
 
 const runThroughRuntime = (input: {
@@ -584,12 +667,13 @@ const runThroughRuntime = (input: {
       tty: false,
       ...(input.cwd === undefined ? {} : { cwd: input.cwd }),
     });
-    return yield* runner.run({
+    const result = yield* runner.run({
       command: exec.command,
       args: exec.args,
       stdin: `${exec.stdinPreamble ?? ""}${input.stdinAfterPreamble ?? ""}`,
       timeoutBehavior: "timedOutResult",
     });
+    return { ...result, execId: exec.execId };
   });
 
 it.live("delivers preamble env and later stdin, with the marker on stderr only", () =>
@@ -647,8 +731,9 @@ it.live("applies the cwd and reports a missing one", () =>
     assert.equal(here.stdout.trim(), real);
 
     const missing = yield* runThroughRuntime({ command: "pwd", cwd: path.join(real, "nope") });
-    assert.equal(missing.code, 1);
-    assert.isTrue(isRuntimeCwdMissing(missing.stderr));
+    assert.equal(missing.code, 126);
+    assert.isTrue(inspectRuntimeStderr(missing.stderr, missing.execId).cwdMissing);
+    assert.isTrue(inspectRuntimeStderr(missing.stderr, missing.execId).markerSeen);
     assert.equal(missing.stdout, "");
   }).pipe(Effect.scoped, Effect.provide(layer)),
 );
@@ -833,5 +918,168 @@ it.live("KILLs a detached grandchild that left the session but kept the exec id"
     });
     yield* closed;
     assert.isFalse(NodeFS.existsSync(`/proc/${pid}`) && groupAndSession(pid).state !== "Z");
+  }).pipe(Effect.scoped, Effect.provide(layer)),
+);
+
+const recordingRunner = () => {
+  const calls: Array<ProcessRunInput> = [];
+  const layer = Layer.succeed(
+    ProcessRunner,
+    ProcessRunner.of({
+      run: (input) =>
+        Effect.sync(() => {
+          calls.push(input);
+          return {
+            stdout: "",
+            stderr: "",
+            code: ChildProcessSpawner.ExitCode(0),
+            timedOut: false,
+            stdoutTruncated: false,
+            stderrTruncated: false,
+            stdoutInvalidUtf8: false,
+            stderrInvalidUtf8: false,
+          };
+        }),
+    }),
+  );
+  return { calls, layer };
+};
+
+it.effect("never signals pid 0 or 1 inside the runtime", () =>
+  Effect.gen(function* () {
+    for (const pid of [0, 1]) {
+      const { calls, layer: runner } = recordingRunner();
+      yield* stopInsideRuntime({
+        runtime: runtimeWith(),
+        projectRoot: "/work/app",
+        marker: { pid, pgid: 7, execId: EXEC_ID },
+      }).pipe(Effect.provide(runner));
+      assert.equal(calls.length, 0, `pid ${pid}`);
+    }
+    const { calls, layer: runner } = recordingRunner();
+    yield* stopInsideRuntime({
+      runtime: runtimeWith(),
+      projectRoot: "/work/app",
+      marker: { pid: 42, pgid: 7, execId: EXEC_ID },
+    }).pipe(Effect.provide(runner));
+    assert.isAbove(calls.length, 0);
+  }),
+);
+
+it("targets nothing in the stop script when the pid is 0 or 1", () => {
+  for (const pid of [0, 1]) {
+    const script = buildRuntimeStopCommand(
+      runtimeWith(),
+      "/work/app",
+      { pid, pgid: 7, execId: EXEC_ID },
+      "TERM",
+    ).args.at(-1)!;
+    assert.equal(runAgainstFakeProc(script, { pid1Stat: initStat(1) }), "");
+  }
+});
+
+const reapSignalsSent = (
+  input: FakeProc & { readonly execIds: ReadonlyArray<string>; readonly mode: RuntimeStopMode },
+) =>
+  Effect.gen(function* () {
+    const { calls, layer: runner } = recordingRunner();
+    yield* reapInsideRuntime({
+      runtime: runtimeWith(),
+      projectRoot: "/work/app",
+      execIds: input.execIds,
+      mode: input.mode,
+      graceSeconds: 0.2,
+    }).pipe(Effect.provide(runner));
+    if (calls.length === 0) return [];
+    const output = runAgainstFakeProc(calls[0]!.args.at(-1)!, input);
+    return output === "" ? [] : output.split("\n");
+  });
+
+const reapFixture = {
+  processes: [
+    procStat(90, "carrier", 90, 90),
+    procStat(91, "longer", 91, 91),
+    procStat(92, "prefixed", 92, 92),
+    procStat(93, "unreadable", 93, 93),
+    procStat(94, "gone", 94, 94, "Z"),
+    procStat(95, "other-launch", 95, 95),
+  ],
+  pid1Stat: initStat(1),
+  environs: {
+    1: `${EXEC_ENTRY}\0`,
+    90: `${EXEC_ENTRY}\0`,
+    91: `${EXEC_ENTRY}x\0`,
+    92: `X_${EXEC_ENTRY}\0`,
+    93: null,
+    94: `${EXEC_ENTRY}\0`,
+    95: "T3_RUNTIME_EXEC=11111111-2222-4333-8444-555555555555\0",
+  },
+  selfInSession: 99,
+  selfEnviron: EXEC_ENTRY,
+};
+
+it.effect("reaps only whole-entry exec id carriers, TERM then KILL in session mode", () =>
+  Effect.gen(function* () {
+    assert.deepEqual(
+      yield* reapSignalsSent({ ...reapFixture, execIds: [EXEC_ID], mode: "session" }),
+      ["kill -s TERM 90", "kill -s KILL 90"],
+    );
+  }),
+);
+
+it.effect("reaps a terminal's leftovers with HUP only", () =>
+  Effect.gen(function* () {
+    assert.deepEqual(
+      yield* reapSignalsSent({ ...reapFixture, execIds: [EXEC_ID], mode: "terminal" }),
+      ["kill -s HUP 90"],
+    );
+  }),
+);
+
+it.effect("reaps nothing for an id that is not a launch id", () =>
+  Effect.gen(function* () {
+    const { calls, layer: runner } = recordingRunner();
+    yield* reapInsideRuntime({
+      runtime: runtimeWith(),
+      projectRoot: "/work/app",
+      execIds: ["x'; reboot; '", "not-an-id"],
+      mode: "session",
+    }).pipe(Effect.provide(runner));
+    assert.equal(calls.length, 0);
+
+    assert.deepEqual(
+      yield* reapSignalsSent({
+        ...reapFixture,
+        execIds: ["22222222-3333-4444-8555-666666666666"],
+        mode: "session",
+      }),
+      [],
+    );
+  }),
+);
+
+it.live("a killed exec client leaves its process running until it is reaped", () =>
+  Effect.gen(function* () {
+    const { marker, leaderPid } = yield* launchInRuntime({
+      underTracker: true,
+      command: process.execPath,
+      args: ["-e", `setInterval(() => {}, 1000); process.stdout.write("ready\\n");`],
+      readyWhen: (stdout) => stdout.includes("ready"),
+    });
+    assert.isDefined(leaderPid);
+    assert.notEqual(leaderPid, marker.pid);
+    process.kill(leaderPid!, "SIGKILL");
+
+    const alive = () =>
+      NodeFS.existsSync(`/proc/${marker.pid}`) && groupAndSession(marker.pid).state !== "Z";
+    assert.isTrue(alive());
+    yield* reapInsideRuntime({
+      runtime: runtimeWith(),
+      projectRoot: "/",
+      execIds: [marker.execId],
+      mode: "session",
+      graceSeconds: 2,
+    });
+    assert.isFalse(alive());
   }).pipe(Effect.scoped, Effect.provide(layer)),
 );

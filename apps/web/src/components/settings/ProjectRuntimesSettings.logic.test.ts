@@ -40,6 +40,30 @@ describe("runtimeFromDraft", () => {
     },
   );
 
+  it("keeps the ports command and its timeout", () => {
+    const ports = { args: ["docker", "port", "{name}"], timeoutSeconds: 20 } as const;
+    const result = runtimeFromDraft(draftFromRuntime({ ...preset("docker").runtime, ports }));
+    expect(Result.isSuccess(result) && result.success.ports).toEqual(ports);
+  });
+
+  it("omits ports when the draft has no ports arguments", () => {
+    const result = runtimeFromDraft({
+      ...draftFromRuntime(preset("docker").runtime),
+      portsArgs: "",
+    });
+    expect(Result.isSuccess(result) && "ports" in result.success).toBe(false);
+  });
+
+  it("rejects a ports timeout without arguments", () => {
+    const issues = issuesOf({
+      ...draftFromRuntime(preset("docker").runtime),
+      portsArgs: "",
+      portsTimeoutSeconds: "20",
+    });
+    expect(Object.keys(issues)).toEqual(["ports.timeoutSeconds"]);
+    expect(issues["ports.timeoutSeconds"]).toBe("Add ports arguments, or clear the timeout.");
+  });
+
   it("keeps an unset field unset and an explicitly empty one empty", () => {
     const bare = runtimeFromDraft(draftFromRuntime(preset("docker").runtime));
     expect(Result.isSuccess(bare) && "routes" in bare.success).toBe(false);
@@ -97,6 +121,19 @@ describe("runtimeFromDraft", () => {
       "exec.failureExitCode",
       "panels.0.actions.1.id",
     ]);
+  });
+});
+
+describe("panel refresh interval", () => {
+  const withRefresh = (refreshSeconds: string) => ({
+    ...devDraft(),
+    panels: [{ ...newPanelDraft(), id: "main", title: "Main", args: "ps", refreshSeconds }],
+  });
+
+  it("refuses 1 second and saves 2", () => {
+    expect(Object.keys(issuesOf(withRefresh("1")))).toEqual(["panels.0.refreshSeconds"]);
+    const saved = runtimeFromDraft(withRefresh("2"));
+    expect(Result.isSuccess(saved) && saved.success.panels?.[0]?.refreshSeconds).toBe(2);
   });
 });
 

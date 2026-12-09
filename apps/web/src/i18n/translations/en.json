@@ -10656,6 +10656,7 @@
   "db2ab9179ba7afa9": "Could not stop server",
   "09592a930d28bb13": "Servers",
   "df16ec348abc57fe": ["Forwarded to :", ["port"]],
+  "d5552b00798f1b69": "Runtime",
   "7e061a21f32d4640": "Agent",
   "96dbbbeda9fe9308": "Terminal",
   "934e34d29c3f289b": ["Stop forwarding localhost:", ["port"]],
@@ -15279,6 +15280,13 @@
     ]
   ],
   "095a31bac63ac346": "Unable to update the thread pull request",
+  "714107a0f17404ac": [
+    "Agents in this runtime can't reach T3 Code at ",
+    ["url"],
+    ", so they run without T3 Code's tools. Check the runtime's host address."
+  ],
+  "8e7a65e6c7b04411": [["panel"], ": panel command failed"],
+  "b6c1f67f31a8c111": [["running"], " running, ", ["queued"], " queued"],
   "8ea93270a64cab1d": "Search project contents…",
   "3a69e037cacc240b": ["Search file contents in ", ["project"]],
   "add8167a1410648f": "Match case",
@@ -17501,6 +17509,7 @@
   "69ec1271f1d3fabd": "Play recording",
   "ff2669e4562b9ec4": "Recording playback position",
   "0be6b2546df12f66": "Stop",
+  "57ebf73ab6c55a26": "Open Runtime tab",
   "7dbd7e8943e8931f": "Opening microphone…",
   "efa31f38b611e912": "Could not play this recording. Try recording again.",
   "5e863511e8af63b1": "iPhone and iPad",
@@ -22771,20 +22780,23 @@
   "e7099a2abf7a2773": "tts text to speech speak read aloud Grok OpenRouter ElevenLabs voice playback",
   "9cbfb8fc9be6b579": ["Watching pull requests ", ["references"]],
   "8aa9ad39cfb09049": "Relay is limiting agent activity updates from this environment.",
-  "9f1a92a326387775": ["Thread moved to ", ["project"]],
-  "b1d00126c46931f7": [
-    ["folder"],
-    " belongs to archived project ",
-    ["owner"],
-    ", so the thread stays in ",
-    ["current"]
-  ],
   "6682207f411ac7a9": "See the runtime this project runs in, and its panels.",
   "a7b5526677a20ae6": "Run in",
-  "b6c1f67f31a8c111": [["running"], " running, ", ["queued"], " queued"],
+  "f4b3551756f27483": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " server listening"],
+        "other": [["count"], " servers listening"]
+      }
+    ]
+  ],
   "2bb3968e88f45660": ["Runtime: ", ["name"], ", ", ["state"], ". Open Run in"],
-  "0565fa0840bdfb20": "Show running and queued counts in thread details",
   "adbec3d0fb4d5626": "Set by this project's t3.json.",
+  "5a209a7b25fa4ad0": "Stopped by a person. T3 Code won't start it on its own until someone starts it or sends a message in this project.",
+  "66ec6f07c11c23b7": "Stopped by an agent. T3 Code won't start it on its own until someone starts it or sends a message in this project.",
+  "bd2529dcc47b49a5": "Servers",
   "aa770d5b7add2838": "Run in",
   "d8f870dc7abb9d6f": "Start runtime",
   "ffd760f65a190496": [["name"], " · ", ["state"]],
@@ -22810,6 +22822,7 @@
   "b0537628ad92ed53": "Not checked yet",
   "8f27575299bdf9c4": "details",
   "56b6715e6f29db4d": [["label"], " ", ["rowLabel"], "?"],
+  "ce9074989557af00": ["Runs: ", ["command"]],
   "198dcf022785a276": "The action failed",
   "2b212b55fb276bdf": "Could not reach the panel",
   "d7c7a8facb9518b7": "Show rows for",
@@ -22818,9 +22831,16 @@
   "21a392236b8f4581": "This thread",
   "a65ad03dda72be9a": "All",
   "a78ce968a17a2a07": "Nothing for this thread",
+  "79ed2878d8674a4c": "The panel's last refresh failed, so its rows may be out of date. Try again once it refreshes.",
+  "dc52d7844fd357fe": "T3 Code won't run this action: a value from the row starts with \"-\", so the command could read it as an option.",
+  "2b3cc2bcd02c6241": "This thread belongs to another project, so the panel can't run for it.",
   "9423af600e28cb76": "Could not start the runtime",
   "0f7ce3681701d53f": "Could not stop the runtime",
-  "0dfc29401b7d7a07": ["Stop ", ["name"], "? Sessions running in it will end."],
+  "15a940501763431d": [
+    "Stop ",
+    ["name"],
+    "? Agents, terminals and turns running in it end, including ones started from other devices."
+  ],
   "5745a51de651de15": "Show runtime",
   "051fb41262d2a37f": "Start runtime",
   "c61b7ab9e6bdca95": "Stop runtime",
@@ -22840,12 +22860,16 @@
   "3dfd43fc00bd947d": "Set by T3 inside the runtime",
   "7a586902e7adaf56": "Set by the run arguments",
   "8cf25c112208c6ac": "Passed with a flag",
-  "7da22e172e95ad32": "Passed through from this machine",
+  "46cc0528316620a3": ["Passed through from ", ["environment"]],
   "91aad11058a57bba": ["Default (", ["value"], ")"],
   "ea1ab87d89b0e4e7": "Runtime",
-  "0baa01b3a84398ba": "Host",
+  "858f5e41c32ed41a": "Host",
   "ebc2598ce32aa282": "Detect paths",
-  "43acfc2ff792ca38": "Auto picks the first runtime with a path that exists. Relative paths are inside the project; ~ is your home.",
+  "3d4e5d5578327888": [
+    "Auto picks the first runtime with a path that exists. Relative paths are inside the project; ~ is the home folder on ",
+    ["environment"],
+    "."
+  ],
   "6d786247ca2bdeae": [
     "One argument per line. Lines are never split on spaces. Placeholders: ",
     ["list"]
@@ -22859,6 +22883,9 @@
   "28931d28355d9ebc": "Stop arguments",
   "cd4963abff35d8b7": "Leave empty to hide Stop.",
   "3f65c92ca99e620d": "Stop timeout (seconds)",
+  "8ac327baa6e25ec6": "Ports arguments",
+  "2c75bc5d77e904a9": "Lists the host ports the runtime publishes, so its web servers show as previews. Leave empty for none.",
+  "5082f8ab1803ae3d": "Ports timeout (seconds)",
   "eb7770ab398e2479": "Run arguments",
   "8efe26b24af19e65": "T3 appends the command to run after these.",
   "61d024c0246a7292": "Terminal arguments",
@@ -22871,7 +22898,7 @@
   "de4ce962d1885cbb": "An exit code from 0 to 255 that means the runtime itself failed, not the command.",
   "4b600395ccdec9fc": "Connection",
   "f50143134b305d18": "Host address",
-  "50922957807fd5e6": "How the runtime reaches this machine.",
+  "63b4f10b98da0771": ["How the runtime reaches ", ["environment"], "."],
   "acae8a6e125a4c48": "Path map",
   "d6f507a2a6849a33": "Add path",
   "a0cbda5bf8e99f05": "Host path",
@@ -22912,6 +22939,7 @@
   "2d89c37551be35d8": "Fail",
   "616d3cbe9c474c13": "Leave empty when paths are the same inside the runtime.",
   "0a1101f6d7eedefc": "Remove panel",
+  "0565fa0840bdfb20": "Show running and queued counts in thread details",
   "69aa6268577880e8": "Remove action",
   "7ecaede3bde34ead": "Destructive",
   "8f29d7a4db5790c9": "Add panel",
@@ -22938,6 +22966,7 @@
   "96546a565acb98e7": "Enter a running pattern.",
   "a02cdb202a81cf90": "Enter a valid regular expression.",
   "c2db85788bb00e6b": "Add stop arguments, or clear the timeout.",
+  "deb54e8144274a95": "Add ports arguments, or clear the timeout.",
   "b588f7a27250931e": "Enter the flag that passes an environment variable.",
   "2c8d66f682c62f9a": [
     "Write each provider as driver=command, as in claudeAgent=claude. Fix \"",
@@ -22970,6 +22999,11 @@
   "c00e92ac1f18f51a": "Could not check which runtime Auto picks.",
   "c58574952724dd3b": "Create the folder, or correct the setting that points to it.",
   "ced1f7c57380d116": "Add a bind mount for this folder at the same path and rebuild, or add a path map entry.",
+  "23533b5770bde849": [
+    "Runtimes aren't supported when T3 Code runs on Windows. Projects on ",
+    ["environment"],
+    " run on the host."
+  ],
   "9ff7277b4738c61f": ["Discard unsaved changes to ", ["name"], "?"],
   "1250f3f6c203645f": [
     "Remove the ",

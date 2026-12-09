@@ -1,5 +1,10 @@
 import { it as effectIt } from "@effect/vitest";
-import { ThreadId, type DiscoveredLocalServer } from "@t3tools/contracts";
+import {
+  ProjectId,
+  type ProjectRuntimeId,
+  ThreadId,
+  type DiscoveredLocalServer,
+} from "@t3tools/contracts";
 import * as ProcessGroup from "@t3tools/provider-core/server/processGroup";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import * as ChildProcessSpawner from "effect/process/ChildProcessSpawner";
@@ -954,3 +959,109 @@ effectIt.effect.each(["linux-proc", "linux-lsof", "darwin"] as const)(
     }).pipe(Effect.scoped, Effect.provide(layer));
   },
 );
+
+const RUNTIME_PORT = 3001;
+const runtimeProjectId = ProjectId.make("runtime-project");
+const runtimeId = "dev" as ProjectRuntimeId;
+
+const htmlResponse = () => new Response("app", { headers: { "content-type": "text/html" } });
+
+const runtimeSource = (ports: ReadonlyArray<PortScanner.RuntimePort>) => Effect.succeed(ports);
+
+effectIt.effect(
+  "lists a published runtime port that answers as a page, with the runtime's URL",
+  () => {
+    const requests: string[] = [];
+    const fetchFn = ((input: Parameters<typeof globalThis.fetch>[0]) => {
+      requests.push(String(input));
+      return Promise.resolve(htmlResponse());
+    }) as typeof globalThis.fetch;
+    const layer = layerLsofScanner({ pid: () => 1234, fetch: fetchFn, stdout: () => "" });
+
+    return Effect.gen(function* () {
+      const scanner = yield* PortScanner.PortDiscovery;
+      yield* scanner.addRuntimePortSource(
+        runtimeSource([
+          { projectId: runtimeProjectId, runtimeId, port: RUNTIME_PORT, url: "https://app.test" },
+        ]),
+      );
+      const servers = yield* scanner.scan();
+      expect(servers).toHaveLength(1);
+      expect(servers[0]).toMatchObject({
+        port: RUNTIME_PORT,
+        url: `http://localhost:${RUNTIME_PORT}`,
+        pid: null,
+        terminal: null,
+        runtime: { projectId: runtimeProjectId, runtimeId, url: "https://app.test" },
+      });
+      expect(requests).toEqual([`http://localhost:${RUNTIME_PORT}/`]);
+      expect([...(yield* scanner.runtimeServerProjects)]).toEqual([runtimeProjectId]);
+    }).pipe(Effect.scoped, Effect.provide(layer));
+  },
+);
+
+effectIt.effect("leaves the runtime key off servers that no runtime published", () => {
+  const layer = layerLsofScanner({
+    pid: () => 1234,
+    fetch: (() => Promise.resolve(htmlResponse())) as typeof globalThis.fetch,
+  });
+
+  return Effect.gen(function* () {
+    const scanner = yield* ownedScanner();
+    yield* scanner.addRuntimePortSource(
+      runtimeSource([{ projectId: runtimeProjectId, runtimeId, port: RUNTIME_PORT }]),
+    );
+    const servers = yield* scanner.scan();
+    const owned = servers.find((server) => server.port === LSOF_TEST_PORT);
+    const published = servers.find((server) => server.port === RUNTIME_PORT);
+    expect(owned).toBeDefined();
+    expect(owned !== undefined && "runtime" in owned).toBe(false);
+    expect(published?.runtime).toEqual({ projectId: runtimeProjectId, runtimeId });
+  }).pipe(Effect.scoped, Effect.provide(layer));
+});
+
+effectIt.effect("does not list a published runtime port that answers 404", () => {
+  const layer = layerLsofScanner({
+    pid: () => 1234,
+    fetch: (() =>
+      Promise.resolve(new Response("not found", { status: 404 }))) as typeof globalThis.fetch,
+    stdout: () => "",
+  });
+
+  return Effect.gen(function* () {
+    const scanner = yield* PortScanner.PortDiscovery;
+    yield* scanner.addRuntimePortSource(
+      runtimeSource([{ projectId: runtimeProjectId, runtimeId, port: RUNTIME_PORT }]),
+    );
+    expect(yield* scanner.scan()).toHaveLength(0);
+    expect((yield* scanner.runtimeServerProjects).size).toBe(0);
+  }).pipe(Effect.scoped, Effect.provide(layer));
+});
+
+effectIt.effect("a source with no ports causes no listener scan and no request", () => {
+  let lsofRuns = 0;
+  let requests = 0;
+  const layer = layerLsofScanner({
+    pid: () => 1234,
+    fetch: (() => {
+      requests += 1;
+      return Promise.resolve(htmlResponse());
+    }) as typeof globalThis.fetch,
+    stdout: () => {
+      lsofRuns += 1;
+      return "";
+    },
+  });
+
+  return Effect.gen(function* () {
+    const scanner = yield* PortScanner.PortDiscovery;
+    // The first scan owes one listener read for agents that ran before a restart.
+    expect(yield* scanner.scan()).toHaveLength(0);
+    const afterStartupScan = lsofRuns;
+    yield* scanner.addRuntimePortSource(runtimeSource([]));
+    expect(yield* scanner.scan()).toHaveLength(0);
+    expect((yield* scanner.runtimeServerProjects).size).toBe(0);
+    expect(lsofRuns).toBe(afterStartupScan);
+    expect(requests).toBe(0);
+  }).pipe(Effect.scoped, Effect.provide(layer));
+});

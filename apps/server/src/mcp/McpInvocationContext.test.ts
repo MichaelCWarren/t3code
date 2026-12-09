@@ -105,3 +105,29 @@ it("acts at an administrator's ceiling for a client approved above it", () => {
     ).runtimeModeCeiling,
   ).toBe("auto");
 });
+
+it("maps caller paths with the scope's runtime path map and leaves them alone without one", () => {
+  const base: McpInvocationContext.McpInvocationScope = {
+    environmentId: EnvironmentId.make("environment-1"),
+    requestNamespace: "provider-session-1",
+    thread: undefined,
+    client: undefined,
+    capabilities: new Set(),
+    issuedAt: 1,
+  };
+  const mapped = { ...base, runtimePathMap: [{ hostPath: "/Users/me/app", runtimePath: "/work" }] };
+
+  expect(McpInvocationContext.hostPathFromCaller(mapped, "/work/src/a.ts")).toBe(
+    "/Users/me/app/src/a.ts",
+  );
+  expect(McpInvocationContext.callerPathFromHost(mapped, "/Users/me/app/src/a.ts")).toBe(
+    "/work/src/a.ts",
+  );
+  expect(McpInvocationContext.hostPathFromCaller(mapped, "/elsewhere/a.ts")).toBe(
+    "/elsewhere/a.ts",
+  );
+  expect(McpInvocationContext.hostPathFromCaller(base, "/work/src/a.ts")).toBe("/work/src/a.ts");
+  expect(McpInvocationContext.callerPathFromHost(base, "/Users/me/app/a.ts")).toBe(
+    "/Users/me/app/a.ts",
+  );
+});

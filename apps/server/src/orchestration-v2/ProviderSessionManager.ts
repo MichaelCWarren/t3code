@@ -543,12 +543,37 @@ export const layerWithOptions = (
       const threadCommands = yield* ThreadCommandExecutor.ThreadCommandExecutor;
       const agentScope = yield* AgentScope;
       const portDiscovery = yield* Effect.serviceOption(PortScanner.PortDiscovery);
+      const hasListeningRuntimeServerFor = (threadIds: ReadonlySet<ThreadId>) =>
+        Option.isNone(portDiscovery)
+          ? Effect.succeed(false)
+          : Effect.suspend(() => portDiscovery.value.runtimeServerProjects).pipe(
+              Effect.flatMap((runtimeProjects) =>
+                runtimeProjects.size === 0
+                  ? Effect.succeed(false)
+                  : Effect.forEach([...threadIds], (threadId) =>
+                      projectionStore.getThreadShell(threadId),
+                    ).pipe(
+                      Effect.map((shells) =>
+                        shells.some(
+                          (shell) => shell !== null && runtimeProjects.has(shell.projectId),
+                        ),
+                      ),
+                    ),
+              ),
+              Effect.catchCause(() => Effect.succeed(false)),
+            );
       const hasListeningAgentServerFor = (threadIds: ReadonlySet<ThreadId>) =>
         Option.isNone(portDiscovery) || threadIds.size === 0
           ? Effect.succeed(false)
-          : portDiscovery.value
-              .hasAgentServerForThreads(threadIds)
-              .pipe(Effect.catchCause(() => Effect.succeed(false)));
+          : Effect.all(
+              [
+                Effect.suspend(() => portDiscovery.value.hasAgentServerForThreads(threadIds)).pipe(
+                  Effect.catchCause(() => Effect.succeed(false)),
+                ),
+                hasListeningRuntimeServerFor(threadIds),
+              ],
+              { concurrency: "unbounded" },
+            ).pipe(Effect.map(([agent, runtime]) => agent || runtime));
       const installationGate = yield* ProviderInstallationGate.ProviderInstallationGate;
       // Labs flag, read live: Codex per turn (its shared session outlives a toggle), Claude per query.
       // Unreadable settings keep it off.

@@ -1,10 +1,20 @@
-import { EnvironmentId, ThreadId, type DiscoveredLocalServer } from "@t3tools/contracts";
+import {
+  EnvironmentId,
+  ProjectId,
+  ThreadId,
+  type DiscoveredLocalServer,
+  type ProjectRuntimeId,
+} from "@t3tools/contracts";
 import { expect, it, vi } from "vite-plus/test";
 import { page } from "vite-plus/test/browser";
 
 const shell = vi.hoisted(() => ({ openExternal: vi.fn(async (_url: string) => undefined) }));
 
 vi.mock("~/env", () => ({ isElectron: true }));
+vi.mock(import("@effect/atom-react"), async (importOriginal) => ({
+  ...(await importOriginal()),
+  useAtomValue: (() => true) as never,
+}));
 vi.mock(import("../../state/portForwards"), async (importOriginal) => ({
   ...(await importOriginal()),
   canForwardPorts: () => true,
@@ -25,7 +35,7 @@ vi.mock(import("../../state/environments"), async (importOriginal) => ({
   useEnvironment: (() => ({
     connection: { phase: "connected" },
     entry: { target: { _tag: "BearerConnectionTarget", connectionId: "saved:remote" } },
-    serverConfig: null,
+    serverConfig: { environment: { capabilities: { localServerStop: true } } },
   })) as never,
 }));
 vi.mock(import("../../localApi"), async (importOriginal) => ({
@@ -35,8 +45,20 @@ vi.mock(import("../../localApi"), async (importOriginal) => ({
 
 vi.mock(import("../../portDiscoveryState"), async (importOriginal) => ({
   ...(await importOriginal()),
-  useThreadDiscoveredPorts: () =>
-    Array.from(
+  useThreadDiscoveredPorts: () => [
+    {
+      pid: null,
+      port: 4000,
+      url: "http://localhost:4000",
+      terminal: null,
+      processName: null,
+      runtime: {
+        projectId: ProjectId.make("project-a"),
+        runtimeId: "dev" as ProjectRuntimeId,
+        url: "https://app.test",
+      },
+    } as DiscoveredLocalServer,
+    ...Array.from(
       { length: 10 },
       (_, index) =>
         ({
@@ -47,6 +69,7 @@ vi.mock(import("../../portDiscoveryState"), async (importOriginal) => ({
           processName: "node",
         }) as DiscoveredLocalServer,
     ),
+  ],
 }));
 
 import { render } from "../../../test/render";
@@ -56,6 +79,7 @@ const panel = (threadId: string) => (
   <ThreadServersPanel
     environmentId={EnvironmentId.make("env")}
     threadId={ThreadId.make(threadId)}
+    projectId={null}
   />
 );
 
@@ -66,4 +90,15 @@ it("opens a remote server in the system browser through the forward a modified c
   await vi.waitFor(() =>
     expect(shell.openExternal).toHaveBeenCalledWith("http://localhost:45000/"),
   );
+});
+
+it("labels a runtime's server Runtime and offers no stop for it", async () => {
+  await using _screen = await render(panel("a"));
+  await expect.element(page.getByText("Runtime", { exact: true })).toBeVisible();
+  await expect
+    .element(page.getByRole("button", { name: "Stop localhost:3000" }))
+    .toBeInTheDocument();
+  await expect
+    .element(page.getByRole("button", { name: "Stop localhost:4000" }))
+    .not.toBeInTheDocument();
 });

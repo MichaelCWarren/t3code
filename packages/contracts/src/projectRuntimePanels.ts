@@ -62,6 +62,7 @@ export type RuntimePanelSubscriptionInput = typeof RuntimePanelSubscriptionInput
 export const RuntimePanelCounts = Schema.Struct({
   running: Schema.Number,
   queued: Schema.Number,
+  error: Schema.optionalKey(Schema.NullOr(Schema.String)),
 });
 export type RuntimePanelCounts = typeof RuntimePanelCounts.Type;
 
@@ -106,6 +107,9 @@ export class RuntimePanelError extends Schema.TaggedError<RuntimePanelError>()(
       "unknown-panel",
       "unknown-action",
       "row-not-found",
+      "panel-failed",
+      "unsafe-row",
+      "thread-mismatch",
     ]),
   },
 ) {}

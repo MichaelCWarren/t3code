@@ -27,6 +27,7 @@ export const ProjectRuntimePathCheck = Schema.Union([
     problems: Schema.Array(RuntimePathProblem),
     checkedCount: Schema.Number,
     warning: Schema.optionalKey(Schema.Struct({ expected: Schema.String, actual: Schema.String })),
+    mcpUnreachable: Schema.optionalKey(Schema.Struct({ url: Schema.String })),
   }),
   Schema.TaggedStruct("SkippedNotRunning", {}),
   Schema.TaggedStruct("SkippedStatusFailed", {}),

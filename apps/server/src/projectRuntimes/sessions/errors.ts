@@ -32,6 +32,6 @@ export class RuntimeExecFailedError extends Schema.TaggedError<RuntimeExecFailed
   }
 
   override get message(): string {
-    return `${this.runtimeDisplayName} couldn't run the agent: ${this.reason.replace(/[.\s]+$/u, "")}. Check the runtime in Settings → Runtimes, then Retry.`;
+    return `${this.runtimeDisplayName} couldn't run the agent: ${this.reason.replace(/[.\s]+$/u, "")}. Check that ${this.runtimeDisplayName} is running and its commands work, then try again.`;
   }
 }

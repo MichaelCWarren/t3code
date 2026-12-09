@@ -4,7 +4,7 @@ const WRITES_MODULE =
   /(?:^|\/)(?:LayoutCommandApprovalWrites|RuntimeStartApprovalWrites)(?:\.ts)?$/u;
 
 const message =
-  "Only the client RPC a person's session calls records a person's approval (ws.ts), of a project's worktree layout command or of T3 Code starting its runtime. Nothing an agent can reach may import LayoutCommandApprovalWrites or RuntimeStartApprovalWrites: read approvals through LayoutCommandApprovals or RuntimeStartApprovals instead.";
+  "Only the client RPCs a person's session calls (ws.ts) record a person's approval, of a project's worktree layout command or of a runtime definition T3 Code may start on its own (by starting it, sending a message or launching a thread). Nothing an agent can reach may import LayoutCommandApprovalWrites or RuntimeStartApprovalWrites: read approvals through LayoutCommandApprovals or RuntimeStartApprovals instead.";
 
 const importsWrites = (source: unknown) =>
   typeof source === "object" &&

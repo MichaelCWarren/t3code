@@ -10,7 +10,6 @@ import type * as CodexClient from "effect-codex-app-server/client";
 import type { spawnClaudeProcessGroup } from "../../orchestration-v2/Adapters/ClaudeAdapterV2.ts";
 import {
   buildRuntimeExec,
-  isRuntimeCwdMissing,
   isRuntimeFailureExit,
   makeRuntimeMarkerParser,
   mapRuntimeArg,
@@ -55,20 +54,32 @@ const execFailure = (runtime: ProjectRuntimeConfig, cause: unknown) =>
 const lastStderrLine = (stderr: string): string =>
   runtimeFailureReason(stderr) ?? "the runtime itself failed";
 
+const missingFolderReason = (runtimeCwd: string | undefined) =>
+  `the folder ${runtimeCwd ?? "for this thread"} doesn't exist inside the runtime`;
+
 /**
- * An exit with the runtime's failure code is the runtime failing, unless the host group watcher
- * failed to enter a missing host folder (it exits with the same code), or the wrapper could not
- * enter the runtime folder.
+ * An exit with the runtime's failure code before the marker is the runtime failing, unless the
+ * host group watcher failed to enter a missing host folder (it exits with the same code). A
+ * missing runtime folder is its own failure and never the runtime's.
  */
 const classifyRuntimeExit = Effect.fn("agentLaunch.classifyRuntimeExit")(function* (input: {
   readonly runtime: ProjectRuntimeConfig;
   readonly exitCode: number | null;
   readonly stderr: string;
+  readonly markerSeen: boolean;
+  readonly cwdMissing: boolean;
+  readonly runtimeCwd: string | undefined;
   readonly hostCwd: string | undefined;
   readonly fileSystem: Pick<FileSystem.FileSystem, "exists">;
 }) {
-  if (!isRuntimeFailureExit(input.runtime, input.exitCode)) return undefined;
-  if (isRuntimeCwdMissing(input.stderr)) return undefined;
+  if (input.cwdMissing) {
+    return new RuntimeExecFailedError({
+      runtimeDisplayName: input.runtime.displayName,
+      exitCode: input.exitCode,
+      reason: missingFolderReason(input.runtimeCwd),
+    });
+  }
+  if (!isRuntimeFailureExit(input.runtime, input.exitCode, input.markerSeen)) return undefined;
   if (
     input.hostCwd !== undefined &&
     !(yield* input.fileSystem.exists(input.hostCwd).pipe(Effect.orElseSucceed(() => true)))
@@ -83,9 +94,10 @@ const classifyRuntimeExit = Effect.fn("agentLaunch.classifyRuntimeExit")(functio
 });
 
 /** Parses the stop marker off the front of stderr and keeps the rest for the caller. */
-const makeMarkerTap = (onMarker: (marker: RuntimeProcessMarker) => void) => {
-  const parser = makeRuntimeMarkerParser();
+const makeMarkerTap = (execId: string, onMarker: (marker: RuntimeProcessMarker) => void) => {
+  const parser = makeRuntimeMarkerParser(execId);
   return {
+    cwdMissing: parser.cwdMissing,
     strip: (chunk: string): string => {
       const parsed = parser.push(chunk);
       if (parsed.marker !== undefined) onMarker(parsed.marker);
@@ -116,7 +128,7 @@ export function claudeRuntimeSpawn(input: {
   readonly register: Parameters<typeof spawnClaudeProcessGroup>[4];
   readonly launchChild: Parameters<typeof spawnClaudeProcessGroup>[5];
 }): ClaudeRuntimeSpawn {
-  const { runtime, projectRoot, projectId } = input.target;
+  const { runtime, runtimeId, projectRoot, projectId } = input.target;
   const { spawnOptions } = input;
   let exec: ReturnType<typeof buildRuntimeExec>;
   try {
@@ -140,19 +152,37 @@ export function claudeRuntimeSpawn(input: {
   }
 
   let marker: RuntimeProcessMarker | undefined;
+  let stopWanted = false;
   let stopped = false;
   let stderrTail = "";
   let stderrClosed: () => void = () => {};
   const stderrDone = new Promise<void>((resolve) => (stderrClosed = resolve));
-  const markerTap = makeMarkerTap((found) => (marker = found));
+  const forgetExec = input.runtimeSessions.rememberExec({
+    projectId,
+    runtimeId,
+    projectRoot,
+    execId: exec.execId,
+    mode: "session",
+  });
+  // The exit can be reported before stderr is read, so a stop asked for early waits for the marker.
+  const stopInsideOnce = () => {
+    if (stopped || marker === undefined) return;
+    stopped = true;
+    input.runFork(
+      input.runtimeSessions.stopInside({ runtime, projectRoot, marker, forget: forgetExec }),
+    );
+  };
+  const markerTap = makeMarkerTap(exec.execId, (found) => {
+    marker = found;
+    if (stopWanted) stopInsideOnce();
+  });
   const keepStderr = (output: string) => {
     stderrTail = (stderrTail + output).slice(-STDERR_TAIL_CHARS);
     if (output !== "") input.onStderr(output);
   };
   const stopInside = () => {
-    if (stopped || marker === undefined) return;
-    stopped = true;
-    input.runFork(input.runtimeSessions.stopInside({ runtime, projectRoot, marker }));
+    stopWanted = true;
+    stopInsideOnce();
   };
 
   const child = input.spawnGroup(
@@ -167,6 +197,7 @@ export function claudeRuntimeSpawn(input: {
     (text) => keepStderr(markerTap.strip(text)),
     () => {
       keepStderr(markerTap.flush());
+      if (marker === undefined) forgetExec();
       stderrClosed();
       input.onStderrClose();
     },
@@ -183,12 +214,15 @@ export function claudeRuntimeSpawn(input: {
       runtime,
       exitCode: child.exitCode,
       stderr: stderrTail,
+      markerSeen: marker !== undefined,
+      cwdMissing: markerTap.cwdMissing(),
+      runtimeCwd: exec.runtimeCwd,
       hostCwd: spawnOptions.cwd,
       fileSystem: input.fileSystem,
     });
-    if (failure !== undefined) {
+    if (failure !== undefined && !markerTap.cwdMissing()) {
       yield* input.runtimeSessions
-        .reportExecExit({ projectId, code: child.exitCode, stderr: stderrTail })
+        .reportExecExit({ projectId, code: child.exitCode, stderr: stderrTail, markerSeen: false })
         .pipe(Effect.forkDetach);
     }
     return failure;
@@ -217,7 +251,7 @@ export const codexRuntimeAppServer = Effect.fn("agentLaunch.codexRuntimeAppServe
     readonly hostEnvironment: NodeJS.ProcessEnv;
     readonly runtimeSessions: RuntimeSessionsShape;
   }) {
-    const { runtime, projectRoot, projectId } = input.target;
+    const { runtime, runtimeId, projectRoot, projectId } = input.target;
     const exec = yield* Effect.try({
       try: () =>
         buildRuntimeExec({
@@ -238,21 +272,38 @@ export const codexRuntimeAppServer = Effect.fn("agentLaunch.codexRuntimeAppServe
     });
 
     let marker: RuntimeProcessMarker | undefined;
-    const markerTap = makeMarkerTap((found) => (marker = found));
+    const markerTap = makeMarkerTap(exec.execId, (found) => (marker = found));
     const decoder = new TextDecoder();
-    const stop = Effect.suspend(() =>
-      marker === undefined
-        ? Effect.void
-        : input.runtimeSessions.stopInside({ runtime, projectRoot, marker }),
-    );
+    const forgetExec = input.runtimeSessions.rememberExec({
+      projectId,
+      runtimeId,
+      projectRoot,
+      execId: exec.execId,
+      mode: "session",
+    });
+    const stop = Effect.suspend(() => {
+      if (marker === undefined) {
+        forgetExec();
+        return Effect.void;
+      }
+      return input.runtimeSessions.stopInside({
+        runtime,
+        projectRoot,
+        marker,
+        forget: forgetExec,
+      });
+    });
 
     const runtimeExit = (error: CodexErrors.CodexAppServerError) =>
       error._tag === "CodexAppServerProcessExitedError" &&
-      isRuntimeFailureExit(runtime, error.code ?? null)
+      isRuntimeFailureExit(runtime, error.code ?? null, marker !== undefined)
         ? error
         : undefined;
     // Wrapped, not replaced, so the result is still a `CodexAppServerError` for the client's types.
-    const asRuntimeFailure = (exited: CodexErrors.CodexAppServerProcessExitedError) =>
+    const asRuntimeFailure = (
+      exited: CodexErrors.CodexAppServerProcessExitedError,
+      reason = lastStderrLine(exited.stderr ?? ""),
+    ) =>
       new CodexErrors.CodexAppServerProcessExitedError({
         ...(exited.code === undefined ? {} : { code: exited.code }),
         ...(exited.pid === undefined ? {} : { pid: exited.pid }),
@@ -260,13 +311,16 @@ export const codexRuntimeAppServer = Effect.fn("agentLaunch.codexRuntimeAppServe
         cause: new RuntimeExecFailedError({
           runtimeDisplayName: runtime.displayName,
           exitCode: exited.code ?? null,
-          reason: lastStderrLine(exited.stderr ?? ""),
+          reason,
           cause: exited,
         }),
       });
     const mapFailure = <A>(effect: Effect.Effect<A, CodexErrors.CodexAppServerError>) =>
       effect.pipe(
         Effect.catch((error) => {
+          if (error._tag === "CodexAppServerProcessExitedError" && markerTap.cwdMissing()) {
+            return Effect.fail(asRuntimeFailure(error, missingFolderReason(exec.runtimeCwd)));
+          }
           const exited = runtimeExit(error);
           return exited === undefined
             ? Effect.fail(error)
@@ -275,6 +329,7 @@ export const codexRuntimeAppServer = Effect.fn("agentLaunch.codexRuntimeAppServe
                   projectId,
                   code: exited.code ?? null,
                   stderr: exited.stderr ?? "",
+                  markerSeen: false,
                 })
                 .pipe(Effect.forkDetach, Effect.andThen(Effect.fail(asRuntimeFailure(exited))));
         }),

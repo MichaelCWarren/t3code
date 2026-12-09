@@ -5,6 +5,8 @@ import {
   ProviderDriverKind,
   ProviderInstanceId,
   ProviderSessionId,
+  ProviderThreadId,
+  ThreadId,
   RuntimeUnavailableError,
   type OrchestrationV2DomainEvent,
   type ProjectRuntimeConfig,
@@ -15,17 +17,21 @@ import * as IdAllocator from "@t3tools/provider-core/server/IdAllocator";
 import type { McpProviderSessionConfig } from "@t3tools/provider-core/server/mcpSession";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
-import { ProcessRunner } from "../../processRunner.ts";
+import { RuntimeExecCleanup } from "../RuntimeExecCleanup.ts";
 import {
   ProjectRuntimeResolver,
+  runtimeMissingError,
   type ProjectRuntimeResolution,
 } from "../ProjectRuntimeResolver.ts";
 import { RuntimeService, type RuntimeProgressEvent, type RuntimeReady } from "../RuntimeService.ts";
+import { formatMcpUnreachableWarning } from "../runtimePathCheck.ts";
 import { RuntimeProviderUnsupportedError } from "./errors.ts";
 import {
+  hostPathFromRuntime,
   keepProviderSessionId,
   make,
   prepareRuntimeSession,
+  providerSessionIdForRunIn,
   runtimeFailureTitle,
   withRuntimeMcpEndpoint,
   type RuntimeStartNotice,
@@ -44,11 +50,16 @@ const withResolution = (resolution: ProjectRuntimeResolution) =>
     Effect.provide(
       Layer.mergeAll(
         Layer.mock(ProjectRuntimeResolver)({ resolve: () => Effect.succeed(resolution) }),
-        Layer.mock(RuntimeService)({}),
-        Layer.mock(ProcessRunner)({}),
+        failingMissing,
+        Layer.mock(RuntimeExecCleanup)({ remember: () => () => {} }),
       ),
     ),
   );
+
+const failingMissing = Layer.mock(RuntimeService)({
+  reportMissing: ({ projectId, resolution }) =>
+    Effect.fail(runtimeMissingError(projectId, resolution)),
+});
 
 const targetFor = (resolution: ProjectRuntimeResolution, driver: string) =>
   Effect.gen(function* () {
@@ -101,7 +112,10 @@ it.effect("refuses a provider that cannot run in a runtime", () =>
 
 it.effect("fails instead of falling back to the host when the runtime is missing", () =>
   Effect.gen(function* () {
-    const error = yield* targetFor({ kind: "missing", runtimeId }, "claudeAgent").pipe(Effect.flip);
+    const error = yield* targetFor(
+      { kind: "missing", runtimeId, from: "settings", reason: "not-configured" },
+      "claudeAgent",
+    ).pipe(Effect.flip);
     assert.equal(error._tag, "RuntimeMissingError");
     assert.equal((error as { code: string }).code, "t3_runtime_missing");
   }),
@@ -133,7 +147,7 @@ const readyCalls = (input: { readonly fail?: boolean; readonly ready?: RuntimeRe
                 ).pipe(Effect.as(input.ready ?? null));
           },
         }),
-        Layer.mock(ProcessRunner)({}),
+        Layer.mock(RuntimeExecCleanup)({ remember: () => () => {} }),
       ),
     ),
   );
@@ -152,11 +166,19 @@ const prepareInput = (
   runtimeSessions: sessions,
   providerSessions: {
     isLive: () => Effect.succeed(live),
-    release: () => Effect.sync(() => void calls.push("release")),
+    releaseUnlessBusy: () =>
+      Effect.sync(() => {
+        calls.push("release");
+        return true;
+      }),
+    otherWorkingThreads: () => Effect.succeed([]),
   },
   policy: { runtime: runtimeTarget },
   projectId,
   providerSessionId,
+  threadId: ThreadId.make("thread-1"),
+  providerThreadId: ProviderThreadId.make("provider-thread-1"),
+  throughRunOrdinal: 1,
   ...(notice === undefined ? {} : { notice }),
   ...(driver === undefined ? {} : { driver: ProviderDriverKind.make(driver) }),
 });
@@ -299,6 +321,64 @@ it.effect("releases a live session recorded under another key before checking", 
   }),
 );
 
+const busyProviderSessions = (released: Array<unknown>, otherThreads: ReadonlyArray<ThreadId>) => ({
+  isLive: () => Effect.succeed(true),
+  otherWorkingThreads: () => Effect.succeed(otherThreads),
+  releaseUnlessBusy: (input: {
+    readonly keepIf?: Effect.Effect<boolean>;
+    readonly ownProviderThreadIds: ReadonlyArray<ProviderThreadId>;
+    readonly throughRunOrdinal: number;
+  }) =>
+    Effect.gen(function* () {
+      const keep = input.keepIf === undefined ? false : yield* input.keepIf;
+      if (!keep) {
+        released.push({
+          ownProviderThreadIds: input.ownProviderThreadIds,
+          throughRunOrdinal: input.throughRunOrdinal,
+        });
+      }
+      return !keep;
+    }),
+});
+
+it.effect("hands the thread's own provider thread and run ordinal to the release", () =>
+  Effect.gen(function* () {
+    const { calls, sessions } = readyCalls();
+    const ready = yield* sessions;
+    ready.recordSessionKey(providerSessionId, "host");
+    const released: Array<unknown> = [];
+    yield* prepareRuntimeSession({
+      ...prepareInput(ready, calls, true),
+      providerSessions: busyProviderSessions(released, []),
+    });
+    assert.deepEqual(released, [
+      {
+        ownProviderThreadIds: [ProviderThreadId.make("provider-thread-1")],
+        throughRunOrdinal: 1,
+      },
+    ]);
+    assert.deepEqual(calls, ["ensureReady"]);
+  }),
+);
+
+it.effect("refuses to release a session another thread is working on", () =>
+  Effect.gen(function* () {
+    const { calls, sessions } = readyCalls();
+    const ready = yield* sessions;
+    ready.recordSessionKey(providerSessionId, "host");
+    const released: Array<unknown> = [];
+    const error = yield* prepareRuntimeSession({
+      ...prepareInput(ready, calls, true),
+      providerSessions: busyProviderSessions(released, [ThreadId.make("thread-2")]),
+    }).pipe(Effect.flip);
+    assert.equal((error as { code?: string }).code, "t3_runtime_exec_failed");
+    assert.include(error.message, "another thread is still using the agent session");
+    assert.deepEqual(released, []);
+    assert.deepEqual(calls, []);
+    assert.equal(ready.sessionKey(providerSessionId), "host");
+  }),
+);
+
 it.effect("passes a runtime failure through with its code", () =>
   Effect.gen(function* () {
     const { calls, sessions } = readyCalls({ fail: true });
@@ -363,3 +443,198 @@ it("points the MCP endpoint at the runtime's host address", () => {
   assert.equal(viaDocker?.authorizationHeader, "Bearer token");
   assert.strictEqual(withRuntimeMcpEndpoint(session, {}), session);
 });
+
+const gatewaySession = {
+  endpoint: "http://127.0.0.1:3773/mcp",
+  authorizationHeader: "Bearer token",
+  tools: {
+    fingerprint: "fingerprint-1",
+    servers: [
+      {
+        name: "github",
+        transport: {
+          type: "http",
+          url: "http://127.0.0.1:3773/mcp/up/github",
+          headers: [{ name: "Authorization", value: "Bearer token", sensitive: true }],
+        },
+      },
+      { name: "remote", transport: { type: "http", url: "https://api.example.com/mcp" } },
+      { name: "local", transport: { type: "stdio", command: "node", args: ["server.js"] } },
+    ],
+  },
+} as unknown as McpProviderSessionConfig;
+
+it("points gateway-routed MCP servers at the runtime's host address too", () => {
+  const rewritten = withRuntimeMcpEndpoint(gatewaySession, {
+    runtime: { ...target, runtime: { ...runtime, hostAddress: "host.docker.internal" } },
+  });
+  const [github, remote, local] = rewritten!.tools!.servers;
+  assert.deepEqual(github, {
+    name: "github",
+    transport: {
+      type: "http",
+      url: "http://host.docker.internal:3773/mcp/up/github",
+      headers: [{ name: "Authorization", value: "Bearer token", sensitive: true }],
+    },
+  });
+  assert.deepEqual(remote, gatewaySession.tools!.servers[1]);
+  assert.deepEqual(local, gatewaySession.tools!.servers[2]);
+  assert.equal(rewritten!.tools!.fingerprint, "fingerprint-1");
+  const { hostAddress: _, ...withoutHostAddress } = runtime;
+  assert.strictEqual(
+    withRuntimeMcpEndpoint(gatewaySession, {
+      runtime: { ...target, runtime: withoutHostAddress },
+    }),
+    gatewaySession,
+  );
+});
+
+it("derives the session id from the run-in, leaving a per-thread id alone", () => {
+  const codex = ProviderInstanceId.make("codex");
+  const perThread = ProviderSessionId.make("session-per-thread");
+  assert.equal(
+    providerSessionIdForRunIn(hostShared, codex, { runtimeId, projectRoot }),
+    runtimeShared,
+  );
+  assert.equal(providerSessionIdForRunIn(runtimeShared, codex, undefined), hostShared);
+  assert.equal(providerSessionIdForRunIn(perThread, codex, { runtimeId, projectRoot }), perThread);
+});
+
+it.effect("warns that the runtime cannot reach T3 Code", () =>
+  Effect.gen(function* () {
+    const { written, notice } = yield* recordingNotice;
+    const url = "http://host.docker.internal:3773/mcp";
+    const { calls, sessions } = readyCalls({
+      ready: {
+        runtimeId,
+        runtime,
+        source: "chosen",
+        projectRoot,
+        runtimeProjectRoot: projectRoot,
+        pathCheck: { problems: [], checkedCount: 3, mcpUnreachable: { url } },
+      },
+    });
+    yield* prepareRuntimeSession(
+      prepareInput(yield* sessions, calls, false, notice, target, "claudeAgent"),
+    );
+    const payloads = written.flat().map((event) => (event as { payload: object }).payload);
+    assert.deepInclude(payloads.at(-1)!, {
+      type: "system_notice",
+      title: "Runtime can't reach T3 Code",
+      message: formatMcpUnreachableWarning(runtime.displayName, url),
+      level: "warning",
+    });
+  }).pipe(Effect.provide(IdAllocator.layer)),
+);
+
+it.effect("records the runtime a thread's agent runs in, and forgets it on the host", () =>
+  Effect.gen(function* () {
+    const { calls, sessions } = readyCalls();
+    const ready = yield* sessions;
+    const threadId = ThreadId.make("thread-1");
+    yield* prepareRuntimeSession(prepareInput(ready, calls, false));
+    assert.deepEqual(ready.threadRuntime(threadId), target);
+    yield* prepareRuntimeSession({
+      ...prepareInput(ready, calls, false),
+      providerSessionId: ProviderSessionId.make("session-host"),
+      policy: {},
+    });
+    assert.isUndefined(ready.threadRuntime(threadId));
+  }),
+);
+
+it.effect("knows whether the runtime sees the default Claude home", () =>
+  Effect.gen(function* () {
+    const unsharedClaudeHome = {
+      runtimeId,
+      runtime,
+      source: "chosen" as const,
+      projectRoot,
+      runtimeProjectRoot: projectRoot,
+      pathCheck: {
+        problems: [],
+        checkedCount: 3,
+        unsharedHomes: [
+          {
+            label: "claudeHome" as const,
+            hostPath: "/Users/me/.claude",
+            runtimePath: "~/.claude",
+            problem: "missing" as const,
+          },
+        ],
+      },
+    };
+    const unshared = readyCalls({ ready: unsharedClaudeHome });
+    const unsharedSessions = yield* unshared.sessions;
+    assert.isFalse(unsharedSessions.sharesProviderHome(target, "claudeHome"));
+    yield* prepareRuntimeSession(
+      prepareInput(unsharedSessions, unshared.calls, false, undefined, target, "claudeAgent"),
+    );
+    assert.isFalse(unsharedSessions.sharesProviderHome(target, "claudeHome"));
+
+    const shared = readyCalls();
+    const sharedSessions = yield* shared.sessions;
+    yield* prepareRuntimeSession(
+      prepareInput(sharedSessions, shared.calls, false, undefined, target, "claudeAgent"),
+    );
+    assert.isTrue(sharedSessions.sharesProviderHome(target, "claudeHome"));
+
+    const instanceHome = { label: "claudeHome" as const, hostPath: "/Users/me/.claude-work" };
+    assert.isTrue(unsharedSessions.sharesProviderHome({ ...target, instanceHome }, "claudeHome"));
+  }),
+);
+
+it("maps an agent's runtime path back to the host", () => {
+  const mapped: ProjectRuntimeTarget = {
+    ...target,
+    runtime: {
+      ...runtime,
+      pathMap: [{ hostPath: "/Users/me/w/app", runtimePath: "/workspaces/app" }],
+    },
+  };
+  assert.equal(hostPathFromRuntime("/workspaces/app/src/a.ts", mapped), "/Users/me/w/app/src/a.ts");
+  assert.equal(hostPathFromRuntime("/elsewhere/a.ts", mapped), "/elsewhere/a.ts");
+  assert.isUndefined(hostPathFromRuntime(undefined, mapped));
+  assert.equal(hostPathFromRuntime("/workspaces/app/a.ts", undefined), "/workspaces/app/a.ts");
+});
+
+it.effect("hands launches and stops to the cleanup service and forwards the marker flag", () =>
+  Effect.gen(function* () {
+    const remembered: Array<string> = [];
+    const stopped: Array<number> = [];
+    const reported: Array<boolean> = [];
+    const sessions = yield* make.pipe(
+      Effect.provide(
+        Layer.mergeAll(
+          Layer.mock(ProjectRuntimeResolver)({}),
+          Layer.mock(RuntimeService)({
+            reportExecExit: (input) => Effect.sync(() => void reported.push(input.markerSeen)),
+          }),
+          Layer.mock(RuntimeExecCleanup)({
+            remember: (launch) => {
+              remembered.push(launch.execId);
+              return () => {};
+            },
+            stopInside: (input) => Effect.sync(() => void stopped.push(input.marker.pid)),
+          }),
+        ),
+      ),
+    );
+    sessions.rememberExec({
+      projectId,
+      runtimeId,
+      projectRoot,
+      execId: "exec-1",
+      mode: "session",
+    });
+    yield* sessions.stopInside({
+      runtime,
+      projectRoot,
+      marker: { pid: 42, pgid: 42, execId: "exec-1" },
+    });
+    yield* sessions.reportExecExit({ projectId, code: 125, stderr: "", markerSeen: false });
+    assert.deepEqual(remembered, ["exec-1"]);
+    assert.deepEqual(stopped, [42]);
+    assert.deepEqual(reported, [false]);
+  }),
+);

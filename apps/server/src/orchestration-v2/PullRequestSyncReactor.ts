@@ -23,6 +23,7 @@ import {
   sourceControlDefinitions,
 } from "../sourceControl/sourceControlDefinitions.ts";
 import * as Cause from "effect/Cause";
+import { BackgroundGit } from "../projectRuntimes/git/RuntimeGitRouter.ts";
 import * as Clock from "effect/Clock";
 import * as Context from "effect/Context";
 import * as SecureRandom from "effect/crypto/SecureRandom";
@@ -860,6 +861,7 @@ export const make = Effect.gen(function* () {
       return pullRequests.withSharedProjectReads(sweep(scope));
     }).pipe(
       Effect.provideService(VcsProcess.Background, true),
+      Effect.provideService(BackgroundGit, true),
       Effect.catchCause(logSkipped("pull request sync sweep failed", {})),
     ),
   );

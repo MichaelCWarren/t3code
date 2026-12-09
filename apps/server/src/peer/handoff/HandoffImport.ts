@@ -15,6 +15,8 @@ import {
 } from "../../attachmentStore.ts";
 import * as ServerConfig from "../../config.ts";
 import type * as ThreadImportService from "../../orchestration-v2/ThreadImportService.ts";
+import * as ServerEnvironment from "../../environment/ServerEnvironment.ts";
+import { runtimeGitStartRefusal } from "../../projectRuntimes/git/RuntimeGitRouter.ts";
 import * as ServerSettings from "../../serverSettings.ts";
 import { resolveWorktreesDirectory } from "../../worktreesDirectory.ts";
 import * as HandoffGit from "./HandoffGit.ts";
@@ -50,6 +52,7 @@ const make = Effect.gen(function* () {
   const fileSystem = yield* FileSystem.FileSystem;
   const git = yield* HandoffGit.HandoffGit;
   const uploadOwners = yield* PendingUploadOwners.PendingUploadOwners;
+  const environment = yield* ServerEnvironment.ServerEnvironment;
 
   const applyBundle: HandoffImport["Service"]["applyBundle"] = Effect.fn(
     "HandoffImport.applyBundle",
@@ -83,6 +86,18 @@ const make = Effect.gen(function* () {
       Effect.andThen(uploadOwners.forget(input.bundle.attachmentId)),
     );
     return yield* Effect.gen(function* () {
+      const refusal = yield* runtimeGitStartRefusal(input.repoRoot);
+      if (refusal !== undefined) {
+        const { label } = yield* environment.getDescriptor;
+        const why =
+          refusal.reason === "stopped"
+            ? "was stopped there and is not started automatically"
+            : "has not been approved to start there yet";
+        return yield* new OrchestratorMcpFailure({
+          code: "invalid_request",
+          message: `${label} can't take this move yet: the project's runtime ${refusal.runtimeName} ${why}. Start the runtime on ${label} once, then move the thread again.`,
+        });
+      }
       const currentSettings = yield* settings.getSettings.pipe(
         Effect.mapError(
           () =>

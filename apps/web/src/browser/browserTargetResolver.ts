@@ -8,6 +8,8 @@ import { isLocalLoopbackHost, isPrivateNetworkHost } from "@t3tools/shared/hostC
 
 import type { ConnectionTarget } from "@t3tools/client-runtime/connection";
 
+import type { ForwardLocality } from "~/state/portForwards";
+
 import { isDesktopLocalConnectionTarget } from "~/connection/desktopLocal";
 import { isElectron } from "~/env";
 import { readPreparedConnection } from "~/state/session";
@@ -68,6 +70,18 @@ const reachesEnvironmentLoopback = (target: ConnectionTarget): boolean =>
 /** Desktop carries every other environment's loopback traffic through the preview tunnel. */
 export const tunnelsEnvironmentLoopback = (target: ConnectionTarget | undefined): boolean =>
   isElectron && !(target !== undefined && reachesEnvironmentLoopback(target));
+
+/** Whether a `.test` name or loopback port of the environment's server resolves on this client. */
+export const sharesEnvironmentMachine = (
+  environmentId: EnvironmentId,
+  forwardLocality: ForwardLocality,
+): boolean => {
+  if (forwardLocality === "local") return true;
+  const connection = readPreparedConnection(environmentId);
+  if (!connection) return false;
+  if (reachesEnvironmentLoopback(connection.target)) return true;
+  return !isElectron && isLocalLoopbackHost(new URL(connection.httpBaseUrl).hostname);
+};
 
 const resolveLoopbackUrlOrThrow = (
   environmentId: EnvironmentId,

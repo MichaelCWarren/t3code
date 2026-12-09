@@ -38,6 +38,7 @@ import { ProjectToolkit } from "../../mcp/toolkits/project/tools.ts";
 import * as ProjectionStore from "../../orchestration-v2/ProjectionStore.ts";
 import * as ThreadManagement from "../../orchestration-v2/ThreadManagementService.ts";
 import * as ServerEnvironment from "../../environment/ServerEnvironment.ts";
+import { runtimeGitTempDirectory } from "../../projectRuntimes/git/RuntimeGitRouter.ts";
 import * as ProjectService from "../../project/ProjectService.ts";
 import * as RepositoryIdentityResolver from "../../project/RepositoryIdentityResolver.ts";
 import { forkParked } from "../../serverActivation.ts";
@@ -426,15 +427,20 @@ const make = Effect.gen(function* () {
                   Effect.provideService(Path.Path, path),
                 )
               : [];
-      const tempDir = yield* fileSystem.makeTempDirectoryScoped({ prefix: "t3-handoff-" }).pipe(
-        Effect.mapError(
-          () =>
-            new ThreadHandoffError({
-              reason: "failed",
-              message: "No temp space for the move.",
-            }),
-        ),
-      );
+      const tempDir = yield* fileSystem
+        .makeTempDirectoryScoped({
+          prefix: "t3-handoff-",
+          directory: cwd === undefined ? undefined : yield* runtimeGitTempDirectory(cwd),
+        })
+        .pipe(
+          Effect.mapError(
+            () =>
+              new ThreadHandoffError({
+                reason: "failed",
+                message: "No temp space for the move.",
+              }),
+          ),
+        );
       const packed =
         cwd === undefined
           ? undefined
