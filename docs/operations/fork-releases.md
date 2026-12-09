@@ -2,6 +2,15 @@
 
 This fork follows upstream nightlies on its own, and ships self-signed macOS arm64 builds plus linux-arm64 CLI archives from its own releases. The work is done by [fork-checks.yml](../../.github/workflows/fork-checks.yml), [fork-release.yml](../../.github/workflows/fork-release.yml), [fork-sync.yml](../../.github/workflows/fork-sync.yml), and [fork-sync-resolve.yml](../../.github/workflows/fork-sync-resolve.yml).
 
+## Running without GitHub Actions
+
+When Actions can't run on the fork, run both jobs by hand. The scripts make the same versions, assets, and update feed as the workflows.
+
+- **Sync**, in the dev container: `scripts/fork/sync.sh`. It merges the newest upstream nightly tag on the `fork-sync` branch in `.worktrees/fork-sync`, runs the Fork checks suite, and fast-forwards `main`. If the merge conflicts, it stops and lists the files. Resolve them there by the resolver's rule (upstream wins unless a fork change must survive), commit, and run it again. `--skip-checks` skips the suite.
+- **Release**, on the Mac: `scripts/fork/release.sh`. The dev container picks the version, writes the notes, and builds the JS bundle and the CLI archive. The Mac only packages and signs the bundle as the DMG. Then the container publishes. If the newest release already ships `main`, it stops. Pass a commit in `main` to build it anyway, for example to roll back. Each step also runs on its own, see `scripts/fork/release.sh --help`.
+
+The Mac needs Apple's Command Line Tools 26 and the certificate from setup step 2 in `~/t3code-fork-signing` (or set `FORK_SIGNING_DIR`). Packaging still runs on Node and pnpm, and the resource monitor needs Rust, so the script downloads those into `~/.cache/t3code-fork-release` and uses them only there. Nothing goes on your PATH, and deleting that folder removes them. The first build asks for your password to trust the certificate for code signing.
+
 ## One-time setup
 
 1. **Enable Actions on the fork.** Open `https://github.com/MichaelCWarren/t3code/actions` and click "I understand my workflows, go ahead and enable them". Until you do, GitHub lists no workflows, and the `gh workflow` commands below find nothing.
