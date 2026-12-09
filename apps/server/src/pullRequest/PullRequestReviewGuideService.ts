@@ -34,6 +34,7 @@ import * as ProviderRegistry from "../provider/ProviderRegistry.ts";
 import * as ServerSettings from "../serverSettings.ts";
 import * as TextGeneration from "../textGeneration/TextGeneration.ts";
 import * as GitVcsDriver from "../vcs/GitVcsDriver.ts";
+import { GitOnHost } from "../projectRuntimes/git/RuntimeGitRouter.ts";
 import { PATCH_RENDER_PREFIX_ARGS } from "../vcs/GitVcsDriverCore.ts";
 import * as PullRequestService from "./PullRequestService.ts";
 import { ownPullRequestRepositories, pullRequestSyncKey } from "./pullRequestSyncKey.ts";
@@ -416,6 +417,8 @@ const make = Effect.gen(function* () {
         ),
       ),
       Effect.scoped,
+      // The scratch checkout sits in the host's worktrees folder, which a runtime need not mount.
+      Effect.provideService(GitOnHost, true),
     );
     const guide: PullRequestReviewGuide = {
       headSha,

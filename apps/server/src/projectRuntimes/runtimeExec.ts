@@ -104,9 +104,13 @@ export const runtimeFailureReason = (text: string): string | undefined =>
     .findLast((line) => line !== "")
     ?.slice(0, REASON_MAX_CHARS);
 
-export interface RuntimeExecCommand {
+export interface RuntimeShellCommand {
   readonly command: string;
   readonly args: ReadonlyArray<string>;
+}
+
+export interface RuntimeExecCommand extends RuntimeShellCommand {
+  readonly execId: string;
   /** Written to the child's stdin before anything else, so secrets stay off `ps`. */
   readonly stdinPreamble?: string;
   /** Written to the PTY only after the wrapper prints the ready marker, which it does once echo is off. */
@@ -185,6 +189,8 @@ const READ_ENV_FROM_TTY = [
   'stty "$t3tty"',
 ];
 
+export const cwdMissingLine = (execId: string) => `${CWD_MISSING_MARKER} exec=${execId}`;
+
 const wrapperScript = (options: {
   readonly envSource: "stdin" | "tty" | "none";
   readonly cwd?: string;
@@ -202,7 +208,8 @@ const wrapperScript = (options: {
     ...(options.cwd === undefined
       ? []
       : [
-          `cd -- ${shellQuote(options.cwd)} 2>/dev/null || { echo ${CWD_MISSING_MARKER} >&2; exit 1; }`,
+          // 126 is the shell's "command could not run"; the tagged line is what identifies this case.
+          `cd -- ${shellQuote(options.cwd)} 2>/dev/null || { echo "${cwdMissingLine(options.execId)}" >&2; exit 126; }`,
         ]),
     'exec "$@"',
   ].join("\n");
@@ -261,9 +268,10 @@ export function buildRuntimeExec(input: BuildRuntimeExecInput): RuntimeExecComma
   if (envFlag !== undefined && env.length > 0) assertNameOnlyEnvFlag(runtime, expanded[0]!);
   const flagNames = envFlag === undefined ? [] : env.flatMap(([name]) => [envFlag, name]);
   const envSource = innerEnvSource(modes.env === "inner", input.tty, env.length);
+  const execId = SecureRandom.uuidV4Unsafe();
   const script = wrapperScript({
     envSource,
-    execId: SecureRandom.uuidV4Unsafe(),
+    execId,
     ...(modes.cwd === "inner" && runtimeCwd !== undefined ? { cwd: runtimeCwd } : {}),
   });
   const outerArgs = insertBeforeTrailingSeparator(expanded, flagNames);
@@ -271,6 +279,7 @@ export function buildRuntimeExec(input: BuildRuntimeExecInput): RuntimeExecComma
   return {
     command: outerArgs[0]!,
     args: [...outerArgs.slice(1), "sh", "-c", script, "t3-runtime", input.command, ...input.args],
+    execId,
     ...(envSource === "stdin" ? { stdinPreamble: envPreamble(env) } : {}),
     ...(envSource === "tty" ? { ttyEnvPreamble: envPreamble(env) } : {}),
     ...(flagNames.length > 0 ? { clientEnv: Object.fromEntries(env) } : {}),
@@ -289,17 +298,41 @@ const couldBeMarker = (text: string) =>
 
 /**
  * Exec clients can print their own warnings before the wrapper's marker, so it is looked for in a
- * bounded run of leading lines. Once that run passes without it, there is no marker.
+ * bounded run of leading lines. Once that run passes without it, there is no marker. Only a marker
+ * carrying this launch's exec id counts. The line after the marker may be the tagged missing-folder line.
  */
-export function makeRuntimeMarkerParser() {
+export function makeRuntimeMarkerParser(execId: string) {
+  const cwdLine = cwdMissingLine(execId);
   let decided = false;
   let atLineStart = true;
   let held = "";
   let scannedLines = 0;
   let scannedChars = 0;
+  let checkingCwd = false;
+  let cwdHeld = "";
+  let cwdMissing = false;
+  const couldBeCwdLine = (text: string) =>
+    (cwdLine.startsWith(text) || text.startsWith(cwdLine)) && text.length <= cwdLine.length + 1;
+  const afterMarker = (chunk: string): string => {
+    if (!checkingCwd) return chunk;
+    const text = cwdHeld + chunk;
+    cwdHeld = "";
+    if (text === "") return "";
+    const newline = text.indexOf("\n");
+    if (newline < 0 && couldBeCwdLine(text)) {
+      cwdHeld = text;
+      return "";
+    }
+    checkingCwd = false;
+    if (newline >= 0 && text.slice(0, newline).replace(/\r$/, "") === cwdLine) {
+      cwdMissing = true;
+      return text.slice(newline + 1);
+    }
+    return text;
+  };
   return {
     push(chunk: string): { output: string; marker?: RuntimeProcessMarker } {
-      if (decided) return { output: chunk };
+      if (decided) return { output: afterMarker(chunk) };
       let text = held + chunk;
       held = "";
       let output = "";
@@ -313,11 +346,12 @@ export function makeRuntimeMarkerParser() {
           atLineStart && newline >= 0
             ? MARKER_LINE.exec(text.slice(0, newline).replace(/\r$/, ""))
             : null;
-        if (match !== null) {
+        if (match !== null && match[3] === execId) {
           decided = true;
+          checkingCwd = true;
           return {
-            output: output + text.slice(newline + 1),
-            marker: { pid: Number(match[1]), pgid: Number(match[2]), execId: match[3]! },
+            output: output + afterMarker(text.slice(newline + 1)),
+            marker: { pid: Number(match[1]), pgid: Number(match[2]), execId },
           };
         }
         const end = newline < 0 ? text.length : newline + 1;
@@ -335,34 +369,51 @@ export function makeRuntimeMarkerParser() {
     },
     /** True once the marker was found or the scan gave up on it. */
     decided: () => decided,
-    /** Ends the scan, returning a partial line held back in case it was the marker. */
+    /** True once nothing more is held or inspected, so output can bypass the parser. */
+    settled: () => decided && !checkingCwd && held === "",
+    /** True once the tagged missing-folder line was seen right after the marker. */
+    cwdMissing: () => cwdMissing,
+    /** Ends the scan, returning a partial line held back in case it was the marker or the cwd line. */
     flush(): string {
       decided = true;
-      const rest = held;
+      checkingCwd = false;
+      const rest = held + cwdHeld;
       held = "";
+      cwdHeld = "";
       return rest;
     },
   };
 }
 
+/** Exit 125 is the runtime's failure only when this launch's marker never appeared. */
 export const isRuntimeFailureExit = (
   runtime: Pick<ProjectRuntimeConfig, "exec">,
   code: number | null,
-): boolean => code !== null && runtime.exec.failureExitCode === code;
+  markerSeen: boolean,
+): boolean => !markerSeen && code !== null && runtime.exec.failureExitCode === code;
 
-export const isRuntimeCwdMissing = (stderr: string): boolean =>
-  stderr.split("\n").some((line) => line.trim() === CWD_MISSING_MARKER);
+/** For callers that hold the whole stderr of one launch. */
+export const inspectRuntimeStderr = (
+  stderr: string,
+  execId: string,
+): { readonly markerSeen: boolean; readonly cwdMissing: boolean } => {
+  const parser = makeRuntimeMarkerParser(execId);
+  const { marker } = parser.push(stderr.endsWith("\n") ? stderr : `${stderr}\n`);
+  return { markerSeen: marker !== undefined, cwdMissing: parser.cwdMissing() };
+};
 
 const DIAGNOSTICS_MAX_CHARS = 2_000;
 
-/** The trimmed tail of command output, without the wrapper's own marker line. */
+/** The trimmed tail of command output; with an `execId`, without that launch's marker and folder lines. */
 export const runtimeDiagnostics = (
   stderr: string,
   fallback = "",
+  execId?: string,
 ): { readonly diagnostics?: string } => {
-  const text = makeRuntimeMarkerParser().push(
-    stderr.endsWith("\n") ? stderr : `${stderr}\n`,
-  ).output;
+  const text =
+    execId === undefined
+      ? stderr
+      : makeRuntimeMarkerParser(execId).push(stderr.endsWith("\n") ? stderr : `${stderr}\n`).output;
   const trimmed = (text.trim() === "" ? fallback : text).trim();
   return trimmed === "" ? {} : { diagnostics: trimmed.slice(-DIAGNOSTICS_MAX_CHARS) };
 };
@@ -373,6 +424,7 @@ const processGroupTargetScript = (
   marker: RuntimeProcessMarker,
   protectedGroups: ReadonlyArray<number>,
 ) => {
+  if (marker.pid <= 1) return "exit 0";
   const pidOnly = [`t3target=${marker.pid}`, "t3session="];
   if (marker.pgid <= 1 || protectedGroups.includes(marker.pgid)) return pidOnly.join("\n");
   return [
@@ -451,7 +503,7 @@ const buildInRuntimeShell = (
   runtime: ProjectRuntimeConfig,
   projectRoot: string,
   script: string,
-): RuntimeExecCommand => {
+): RuntimeShellCommand => {
   const outer = expandExecArgs(runtime, projectRoot, projectRoot, runtime.exec.args);
   return { command: outer[0]!, args: [...outer.slice(1), "sh", "-c", script] };
 };
@@ -463,7 +515,7 @@ export function buildRuntimeStopCommand(
   signal: "TERM" | "KILL",
   protectedGroups: ReadonlyArray<number> = [],
   mode: RuntimeStopMode = "session",
-): RuntimeExecCommand {
+): RuntimeShellCommand {
   return buildInRuntimeShell(
     runtime,
     projectRoot,
@@ -478,7 +530,7 @@ const buildWaitForExitCommand = (
   graceSeconds: number,
   protectedGroups: ReadonlyArray<number>,
   mode: RuntimeStopMode,
-): RuntimeExecCommand => {
+): RuntimeShellCommand => {
   const polls = Math.max(1, Math.ceil(graceSeconds / STOP_POLL_SECONDS));
   return buildInRuntimeShell(
     runtime,
@@ -497,10 +549,11 @@ export const stopInsideRuntime = Effect.fn("runtimeExec.stopInside")(function* (
 }) {
   const runner = yield* ProcessRunner;
   const { runtime, projectRoot, marker } = input;
+  if (marker.pid <= 1) return;
   const graceSeconds = input.graceSeconds ?? 5;
   const protectedGroups = input.protectedGroups ?? [];
   const mode = input.mode ?? "session";
-  const run = (command: RuntimeExecCommand) =>
+  const run = (command: RuntimeShellCommand) =>
     runner.run({
       command: command.command,
       args: command.args,
@@ -540,9 +593,99 @@ export const stopInsideRuntime = Effect.fn("runtimeExec.stopInside")(function* (
   });
 
   const terminated = yield* run(commands.terminate);
-  if (isRuntimeFailureExit(runtime, terminated.code)) return;
+  if (isRuntimeFailureExit(runtime, terminated.code, false)) return;
   const waited = yield* run(commands.wait);
-  if (isRuntimeFailureExit(runtime, waited.code)) return;
+  if (isRuntimeFailureExit(runtime, waited.code, false)) return;
   if (waited.code === 0) return;
   yield* run(commands.kill);
 });
+
+const EXEC_ID_PATTERN = /^[0-9a-f-]{36}$/;
+
+const reapCollectScript = (execIds: ReadonlyArray<string>) =>
+  [
+    "t3_collect() {",
+    "t3pids=",
+    "for t3dir in /proc/[0-9]*; do",
+    "t3pid=${t3dir##*/}",
+    '[ "$t3pid" != "$$" ] && [ "$t3pid" != 1 ] || continue',
+    '{ read -r t3stat < "$t3dir/stat"; } 2>/dev/null || continue',
+    "t3rest=${t3stat##*) }",
+    "set -- $t3rest",
+    '[ "$1" != Z ] || continue',
+    `{ tr '\\000' '\\n' < "$t3dir/environ"; } 2>/dev/null | grep -qxF ${execIds.map((id) => `-e ${shellQuote(`${EXEC_ENV_NAME}=${id}`)}`).join(" ")} || continue`,
+    't3pids="$t3pids $t3pid"',
+    "done",
+    "}",
+  ].join("\n");
+
+/**
+ * Signals what a launch left inside the runtime, found only by its exec id. A terminal's leftovers
+ * get HUP, as closing the terminal would, so `nohup` jobs survive.
+ */
+export const reapInsideRuntime = Effect.fn("runtimeExec.reapInside")(function* (input: {
+  readonly runtime: ProjectRuntimeConfig;
+  readonly projectRoot: string;
+  readonly execIds: ReadonlyArray<string>;
+  readonly mode: RuntimeStopMode;
+  readonly graceSeconds?: number;
+}) {
+  const execIds = input.execIds.filter((id) => EXEC_ID_PATTERN.test(id));
+  if (execIds.length === 0) return;
+  const runner = yield* ProcessRunner;
+  const graceSeconds = input.graceSeconds ?? 5;
+  const polls = Math.max(1, Math.ceil(graceSeconds / STOP_POLL_SECONDS));
+  const signalAll = (signal: string) =>
+    `for t3pid in $t3pids; do kill -s ${signal} "$t3pid" 2>/dev/null; done`;
+  const script = [
+    reapCollectScript(execIds),
+    "t3_collect",
+    ...(input.mode === "terminal"
+      ? [signalAll("HUP")]
+      : [
+          signalAll("TERM"),
+          `i=0; while [ "$i" -lt ${polls} ]; do t3_collect; [ -n "$t3pids" ] || exit 0; sleep ${STOP_POLL_SECONDS}; i=$((i+1)); done`,
+          "t3_collect",
+          signalAll("KILL"),
+        ]),
+  ].join("\n");
+  const command = yield* Effect.try({
+    try: () => buildInRuntimeShell(input.runtime, input.projectRoot, script),
+    catch: (cause) =>
+      new RuntimeExecFailedError({
+        runtimeDisplayName: input.runtime.displayName,
+        exitCode: null,
+        reason: cause instanceof Error ? cause.message : String(cause),
+        cause,
+      }),
+  });
+  yield* runner.run({
+    command: command.command,
+    args: command.args,
+    timeout: Duration.seconds(STOP_RUN_SLACK_SECONDS + graceSeconds),
+    timeoutBehavior: "timedOutResult",
+    maxOutputBytes: 65_536,
+    outputMode: "truncate",
+  });
+});
+
+/** Prints `pid ppid comm` for every live, non-zombie process in the runtime. */
+export const buildRuntimeProcessListCommand = (
+  runtime: ProjectRuntimeConfig,
+  projectRoot: string,
+): RuntimeShellCommand =>
+  buildInRuntimeShell(
+    runtime,
+    projectRoot,
+    [
+      "for t3dir in /proc/[0-9]*; do",
+      '{ read -r t3stat < "$t3dir/stat"; } 2>/dev/null || continue',
+      "t3comm=${t3stat#*(}",
+      "t3comm=${t3comm%)*}",
+      "t3rest=${t3stat##*) }",
+      "set -- $t3rest",
+      '[ "$1" != Z ] || continue',
+      'echo "${t3dir##*/} $2 $t3comm"',
+      "done",
+    ].join("\n"),
+  );

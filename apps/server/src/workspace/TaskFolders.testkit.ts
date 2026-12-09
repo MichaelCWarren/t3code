@@ -34,6 +34,8 @@ export interface TaskFoldersTestState {
   onApprovalRead?: Effect.Effect<void>;
   /** Runs after each listing of a repository's branches, in the fiber that asked. */
   onBranchListing?: Effect.Effect<void>;
+  /** Collects the process each layout command is about to spawn. */
+  layoutRuns?: Array<VcsProcess.VcsProcessInput>;
   /** Runs before each layout command starts, while it holds the project's turn. */
   onLayoutCommand?: Effect.Effect<void>;
   /** Runs in place of forgetting a task folder's record. */
@@ -152,11 +154,11 @@ export const layerTaskFoldersWithGit = (
           Effect.map(VcsProcess.VcsProcess, (processes) =>
             VcsProcess.VcsProcess.of({
               run: (input) =>
-                Effect.suspend(() =>
-                  input.operation === "TaskFolders.worktreeLayout"
-                    ? (state.onLayoutCommand ?? Effect.void)
-                    : Effect.void,
-                ).pipe(Effect.andThen(processes.run(input))),
+                Effect.suspend(() => {
+                  if (input.operation !== "TaskFolders.worktreeLayout") return Effect.void;
+                  state.layoutRuns?.push(input);
+                  return state.onLayoutCommand ?? Effect.void;
+                }).pipe(Effect.andThen(processes.run(input))),
             }),
           ),
         ).pipe(Layer.provide(VcsProcess.layer.pipe(Layer.provide(NodeServices.layer)))),

@@ -1707,7 +1707,8 @@ const layerUnusedConfigRpcServices = Layer.mergeAll(
   Layer.mock(ThreadWorktreeRestore)({}),
   Layer.mock(LayoutCommandApprovalWrites.LayoutCommandApprovalWrites)({}),
   Layer.mock(RuntimeStartApprovalWrites.RuntimeStartApprovalWrites)({
-    approveForClientCommand: () => Effect.void,
+    withClientCommandApproval: (_command, dispatch) => dispatch,
+    withLaunchApproval: (_projectId, launch) => launch,
   }),
   Layer.mock(WorkspaceFileSystem.WorkspaceFileSystem)({}),
   Layer.mock(WorktreeSetupTracker.WorktreeSetupTracker)({}),

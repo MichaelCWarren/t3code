@@ -20,6 +20,7 @@ import { SharedTooltipTrigger } from "../ui/shared-tooltip";
 import { Spinner } from "../ui/spinner";
 import { Switch } from "../ui/switch";
 import { runtimePathProblemFix } from "./ProjectRuntimesSettings.logic";
+import { McpUnreachableLine } from "../runtime/McpUnreachableLine";
 
 type TestState =
   | { readonly status: "checking" }
@@ -220,6 +221,9 @@ function TestResult({
               <T>Every folder is shared.</T>
             </p>
           ) : null}
+          {pathCheck.mcpUnreachable === undefined ? null : (
+            <McpUnreachableLine url={pathCheck.mcpUnreachable.url} />
+          )}
         </div>
       ) : null}
     </div>

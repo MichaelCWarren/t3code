@@ -42,6 +42,7 @@ import * as EffectAcpErrors from "effect-acp/errors";
 import * as ServerConfig from "../config.ts";
 import {
   prepareRuntimeSession,
+  providerSessionIdForRunIn,
   runtimeFailureTitle,
   RuntimeSessions,
 } from "../projectRuntimes/sessions/RuntimeSessions.ts";
@@ -1150,7 +1151,6 @@ export const layer: Layer.Layer<
         return;
       }
       const inheritedBackgroundTurnItems = inheritedBackgroundResult.success;
-      const providerSessionId = providerThread.providerSessionId;
       const runControls = makeRunControls({
         threadId: projection.thread.id,
         runId: run.id,
@@ -1186,6 +1186,11 @@ export const layer: Layer.Layer<
         return;
       }
       const resolvedRuntimePolicy = resolvedPolicy.success;
+      const providerSessionId = providerSessionIdForRunIn(
+        providerThread.providerSessionId,
+        run.providerInstanceId,
+        resolvedRuntimePolicy.runtime,
+      );
       if (!(yield* isCurrentAttemptInStatus("starting"))) return;
       const prepared = yield* Effect.result(
         prepareRuntimeSession({
@@ -1194,6 +1199,9 @@ export const layer: Layer.Layer<
           policy: resolvedRuntimePolicy,
           projectId: projection.thread.projectId,
           providerSessionId,
+          threadId: projection.thread.id,
+          providerThreadId: providerThread.id,
+          throughRunOrdinal: run.ordinal,
           driver: providerThread.driver,
           notice: {
             eventSink,
@@ -1220,7 +1228,8 @@ export const layer: Layer.Layer<
       const abandonedTurn = abandonedTurns.at(-1)?.turn;
       let providerTurns = projection.providerTurns;
       if (abandonedTurn !== undefined) {
-        const liveSession = yield* providerSessions.get(providerSessionId);
+        // The abandoned turn ran in the session this thread had stored, not the one for the current Run in.
+        const liveSession = yield* providerSessions.get(providerThread.providerSessionId);
         if (Option.isSome(liveSession)) {
           // The run already ended without stopping its provider — a failed start, an
           // ignored Stop, or an interrupt that never confirmed. Recover that exact

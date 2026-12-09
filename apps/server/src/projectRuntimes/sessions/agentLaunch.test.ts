@@ -42,13 +42,20 @@ const targetFor = (runtime: ProjectRuntimeConfig): ProjectRuntimeTarget => ({
   runtime,
 });
 
+// The launch builds its own exec id; fake stderr is written with EXEC_ID and answers with the real one.
+const execIdIn = (args: ReadonlyArray<unknown>) =>
+  /exec=([0-9a-f-]{36})/.exec(args.map(String).join("\n"))![1]!;
+
 const recordingSessions = () => {
   const stopped: Array<RuntimeProcessMarker> = [];
   const reports = Deferred.makeUnsafe<number | null>();
   const sessions: RuntimeSessionsShape = {
     ...RuntimeSessions.defaultValue(),
     stopInside: ({ marker }) => Effect.sync(() => void stopped.push(marker)),
-    reportExecExit: ({ code }) => Deferred.succeed(reports, code).pipe(Effect.asVoid),
+    reportExecExit: ({ code, markerSeen }) => {
+      assert.isFalse(markerSeen);
+      return Deferred.succeed(reports, code).pipe(Effect.asVoid);
+    },
   };
   return { sessions, stopped, reports };
 };
@@ -112,15 +119,16 @@ const launchClaude = (input: {
       return child as never;
     },
   });
+  const execId = execIdIn(launched[0]!.args);
   const exit = (code: number, stderrText: string) =>
     Effect.promise(async () => {
       const closed = new Promise<void>((resolve) => child.stderr.once("close", () => resolve()));
-      child.stderr.end(stderrText);
+      child.stderr.end(stderrText.replaceAll(EXEC_ID, execId));
       await closed;
       child.exitCode = code;
       child.emit("exit", code);
     }).pipe(Effect.andThen(Effect.all(forked, { discard: true })));
-  return { child, launched, spawned, stderr, exit, ...recorded };
+  return { child, launched, spawned, stderr, exit, execId, forked, ...recorded };
 };
 
 describe("claudeRuntimeSpawn", () => {
@@ -226,7 +234,7 @@ describe("claudeRuntimeSpawn", () => {
           runtime: runtimeWith({}, input.failureExitCode),
           ...(input.hostCwdExists === undefined ? {} : { hostCwdExists: input.hostCwdExists }),
         });
-        yield* launch.exit(input.code, input.stderr ?? `${MARKER_LINE}docker daemon is down\n`);
+        yield* launch.exit(input.code, input.stderr ?? "docker daemon is down\n");
         return { launch, failure: yield* launch.spawned.classifyExit };
       });
 
@@ -251,14 +259,28 @@ describe("claudeRuntimeSpawn", () => {
       }),
     );
 
-    it.effect("calls a missing runtime-side folder a workspace problem", () =>
+    it.effect("calls a missing runtime-side folder its own failure, not the runtime's", () =>
       Effect.gen(function* () {
-        const { failure } = yield* classify({
+        const { launch, failure } = yield* classify({
+          failureExitCode: 125,
+          code: 126,
+          stderr: `${MARKER_LINE}T3_RUNTIME_CWD_MISSING exec=${EXEC_ID}\n`,
+        });
+        assert.instanceOf(failure, RuntimeExecFailedError);
+        assert.include(failure?.reason, "doesn't exist inside the runtime");
+        assert.isFalse(yield* Deferred.isDone(launch.reports));
+      }),
+    );
+
+    it.effect("does not call an exit 125 after the marker a runtime failure", () =>
+      Effect.gen(function* () {
+        const { launch, failure } = yield* classify({
           failureExitCode: 125,
           code: 125,
-          stderr: `${MARKER_LINE}T3_RUNTIME_CWD_MISSING\n`,
+          stderr: `${MARKER_LINE}docker daemon is down\n`,
         });
         assert.isUndefined(failure);
+        assert.isFalse(yield* Deferred.isDone(launch.reports));
       }),
     );
 
@@ -280,8 +302,26 @@ describe("claudeRuntimeSpawn", () => {
       Effect.gen(function* () {
         const launch = launchClaude({ runtime: runtimeWith() });
         yield* launch.exit(0, `${MARKER_LINE}bye\n`);
-        assert.deepEqual(launch.stopped, [{ pid: 10, pgid: 10, execId: EXEC_ID }]);
+        assert.deepEqual(launch.stopped, [{ pid: 10, pgid: 10, execId: launch.execId }]);
         assert.deepEqual(launch.stderr, ["bye\n"]);
+      }),
+    );
+
+    it.effect("stops inside once the marker arrives after the exit", () =>
+      Effect.gen(function* () {
+        const launch = launchClaude({ runtime: runtimeWith() });
+        launch.child.emit("exit", 0);
+        yield* Effect.all(launch.forked, { discard: true });
+        assert.deepEqual(launch.stopped, []);
+        yield* Effect.promise(async () => {
+          const closed = new Promise<void>((resolve) =>
+            launch.child.stderr.once("close", () => resolve()),
+          );
+          launch.child.stderr.end(MARKER_LINE.replaceAll(EXEC_ID, launch.execId));
+          await closed;
+        });
+        yield* Effect.all(launch.forked, { discard: true });
+        assert.deepEqual(launch.stopped, [{ pid: 10, pgid: 10, execId: launch.execId }]);
       }),
     );
 
@@ -314,13 +354,13 @@ describe("codexRuntimeAppServer", () => {
     };
   };
 
-  const fakeHandle = (stderr: string) => {
+  const fakeHandle = (stderr: string, execId = EXEC_ID) => {
     const written: Array<string> = [];
     const handle = {
       stdin: Sink.forEach((chunk: Uint8Array) =>
         Effect.sync(() => void written.push(new TextDecoder().decode(chunk))),
       ),
-      stderr: Stream.make(encoder.encode(stderr)),
+      stderr: Stream.make(encoder.encode(stderr.replaceAll(EXEC_ID, execId))),
     };
     return { handle, written };
   };
@@ -386,7 +426,8 @@ describe("codexRuntimeAppServer", () => {
     Effect.gen(function* () {
       const { server, stopped } = open(runtimeWith());
       const opened = yield* server;
-      const { handle } = fakeHandle(`${MARKER_LINE}app-server ready\n`);
+      const execId = execIdIn(opened.command.args);
+      const { handle } = fakeHandle(`${MARKER_LINE}app-server ready\n`, execId);
       const wrapped = opened.wrapHandle(handle as never);
       const chunks = yield* Stream.runCollect(wrapped.stderr);
       assert.equal(
@@ -394,14 +435,19 @@ describe("codexRuntimeAppServer", () => {
         "app-server ready\n",
       );
       yield* opened.stop;
-      assert.deepEqual(stopped, [{ pid: 10, pgid: 10, execId: EXEC_ID }]);
+      assert.deepEqual(stopped, [{ pid: 10, pgid: 10, execId }]);
     }),
   );
 
   describe("awaitTermination", () => {
-    const terminate = (code: number) =>
+    const terminate = (code: number, input: { readonly markerSeen?: boolean } = {}) =>
       Effect.gen(function* () {
         const { server, reports } = open(runtimeWith({}, 125));
+        const opened = yield* server;
+        if (input.markerSeen === true) {
+          const { handle } = fakeHandle(MARKER_LINE, execIdIn(opened.command.args));
+          yield* Stream.runDrain(opened.wrapHandle(handle as never).stderr);
+        }
         const exited = new CodexErrors.CodexAppServerProcessExitedError({
           code,
           stderr: `warming up\nruntime is unreachable\n`,
@@ -410,9 +456,7 @@ describe("codexRuntimeAppServer", () => {
           awaitTermination: Effect.fail(exited),
           request: () => Effect.fail(exited),
         };
-        const error = yield* (yield* server)
-          .mapClient(client as never)
-          .awaitTermination.pipe(Effect.flip);
+        const error = yield* opened.mapClient(client as never).awaitTermination.pipe(Effect.flip);
         return { error, exited, reports };
       });
 
@@ -422,6 +466,14 @@ describe("codexRuntimeAppServer", () => {
         assert.deepEqual(runtimeFailureIn(error)?.code, "t3_runtime_exec_failed");
         assert.include(runtimeFailureIn(error)?.message ?? "", "runtime is unreachable");
         assert.equal(yield* Deferred.await(reports), 125);
+      }),
+    );
+
+    it.effect("leaves an exit 125 after the marker unchanged", () =>
+      Effect.gen(function* () {
+        const { error, exited, reports } = yield* terminate(125, { markerSeen: true });
+        assert.strictEqual(error, exited);
+        assert.isFalse(yield* Deferred.isDone(reports));
       }),
     );
 

@@ -9,6 +9,7 @@ import {
 } from "@t3tools/contracts";
 import { makeDrainableWorker } from "@t3tools/shared/DrainableWorker";
 import * as Cause from "effect/Cause";
+import { BackgroundGit } from "../projectRuntimes/git/RuntimeGitRouter.ts";
 import * as Context from "effect/Context";
 import * as SecureRandom from "effect/crypto/SecureRandom";
 import * as DateTime from "effect/DateTime";
@@ -534,6 +535,7 @@ export const make = Effect.gen(function* () {
       return synchronize(request);
     }).pipe(
       Effect.provideService(GitVcsDriver.BackgroundGitWork, true),
+      Effect.provideService(BackgroundGit, true),
       Effect.catchCauseIf(
         (cause) => !Cause.hasInterruptsOnly(cause),
         (cause) =>

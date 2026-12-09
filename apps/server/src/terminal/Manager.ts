@@ -47,6 +47,7 @@ import {
 import { makeKeyedCoalescingWorker } from "@t3tools/shared/KeyedCoalescingWorker";
 import * as KeyedLock from "@t3tools/shared/KeyedLock";
 import { AgentScope } from "@t3tools/shared/AgentScope";
+import { isHostTerminalId } from "@t3tools/shared/terminalLabels";
 import { stripAppImageRuntimeEnv } from "@t3tools/shared/appImageRuntimeEnv";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import { SpawnExecutableResolution, mergePathEntries } from "@t3tools/shared/shell";
@@ -398,11 +399,20 @@ interface TerminalSessionState {
   startupError: string | null;
 }
 
-// A runtime session's pid is the exec client on the host; its shell and jobs live in the runtime.
+// A runtime session's pid is the exec client on the host; its shell and jobs live in the runtime,
+// so they are inspected through the handle instead.
 const hasInspectablePid = (
   session: TerminalSessionState,
 ): session is TerminalSessionState & { pid: number } =>
   session.status === "running" && Number.isInteger(session.pid) && session.runtime === null;
+
+type RuntimeTerminalSession = TerminalSessionState & {
+  pid: number;
+  runtime: RuntimeTerminalHandle;
+};
+
+const hasRuntimeHandle = (session: TerminalSessionState): session is RuntimeTerminalSession =>
+  session.status === "running" && Number.isInteger(session.pid) && session.runtime !== null;
 
 interface TerminalGrid {
   readonly cols: number;
@@ -1105,6 +1115,21 @@ function deriveSubprocessInspectResult(
     processIds: [...processIds],
   };
 }
+
+/** None when the runtime's processes can't be listed. Inner pids are not host pids, so none are returned. */
+const inspectRuntimeSession = (session: RuntimeTerminalSession) =>
+  Effect.map(session.runtime.processTable, (table) => {
+    const marker = session.runtime.marker();
+    if (Option.isNone(table) || marker === null)
+      return Option.none<TerminalSubprocessInspectResult>();
+    const result = deriveSubprocessInspectResult(
+      parsePosixProcessTable(table.value),
+      marker.pid,
+      session.runtime.innerShell(),
+      "linux",
+    );
+    return Option.some({ ...result, processIds: [] });
+  });
 
 // Field 8 of /proc/<pid>/stat is the tty's foreground process group; comm (field 2) may hold spaces or parens.
 function parseProcStatForegroundProcessGroup(stat: string): number | null {
@@ -3479,7 +3504,7 @@ export const makeWithOptions = Effect.fn("TerminalManager.makeWithOptions")(func
     spawnEnv: NodeJS.ProcessEnv,
     session: TerminalSessionState,
   ) {
-    if (options.runtimeTerminal !== undefined) {
+    if (options.runtimeTerminal !== undefined && !isHostTerminalId(session.terminalId)) {
       const launched = yield* options.runtimeTerminal.launch({
         threadId: session.threadId,
         cwd: session.cwd,
@@ -3783,47 +3808,51 @@ export const makeWithOptions = Effect.fn("TerminalManager.makeWithOptions")(func
         process: session.process,
         mark: terminalActivityMark(session),
       }));
+    const runtimeSessions = [...state.sessions.values()]
+      .filter(hasRuntimeHandle)
+      .map((session) => ({
+        session,
+        terminalPid: session.pid,
+        process: session.process,
+        mark: terminalActivityMark(session),
+      }));
 
-    if (runningSessions.length === 0) return undefined;
-    const snapshotEveryTicks = Math.min(
-      ...runningSessions.map(({ session }) => quietSnapshotEveryTicks(session)),
-    );
-    if (skippedQuietTicks < snapshotEveryTicks - 1) {
-      skippedQuietTicks += 1;
-      return { snapshotSucceeded: true, queryElapsedMs: 0 };
+    if (runningSessions.length === 0 && runtimeSessions.length === 0) return undefined;
+    let hostInspector: TerminalSubprocessInspector | undefined;
+    let snapshotSucceeded = true;
+    let queryElapsedMs = 0;
+    if (runningSessions.length > 0) {
+      const snapshotEveryTicks = Math.min(
+        ...runningSessions.map(({ session }) => quietSnapshotEveryTicks(session)),
+      );
+      if (skippedQuietTicks < snapshotEveryTicks - 1) {
+        skippedQuietTicks += 1;
+      } else {
+        skippedQuietTicks = 0;
+        const acquired = yield* acquireSubprocessInspector(PROCESS_TABLE_QUERY_TIMEOUT);
+        queryElapsedMs = acquired.queryElapsedMs;
+        if (Result.isFailure(acquired.inspector)) {
+          yield* Effect.logWarning("failed to snapshot processes for terminal subprocess polling", {
+            reason: acquired.inspector.failure,
+          });
+          quietSessions = new WeakMap();
+          snapshotSucceeded = false;
+        } else {
+          hostInspector = acquired.inspector.success;
+          snapshotSucceeded = acquired.snapshotSucceeded;
+        }
+      }
     }
-    skippedQuietTicks = 0;
 
-    const { inspector, snapshotSucceeded, queryElapsedMs } = yield* acquireSubprocessInspector(
-      PROCESS_TABLE_QUERY_TIMEOUT,
-    );
-    if (Result.isFailure(inspector)) {
-      yield* Effect.logWarning("failed to snapshot processes for terminal subprocess polling", {
-        reason: inspector.failure,
-      });
-      quietSessions = new WeakMap();
-      return { snapshotSucceeded: false, queryElapsedMs };
-    }
-
-    const subprocessInspector = inspector.success;
     const checkSubprocessActivity = Effect.fn("terminal.checkSubprocessActivity")(function* (
       candidate: (typeof runningSessions)[number],
+      inspectResult: Option.Option<TerminalSubprocessInspectResult>,
+      isHostSession: boolean,
     ) {
       const { session, terminalPid, process } = candidate;
       let mark = candidate.mark;
       const previous = quietSessions.get(session);
       quietSessions.delete(session);
-      const inspectResult = yield* subprocessInspector(terminalPid, session.shell).pipe(
-        Effect.asSome,
-        Effect.catch((reason) =>
-          Effect.logWarning("failed to check terminal subprocess activity", {
-            threadId: session.threadId,
-            terminalId: session.terminalId,
-            terminalPid,
-            reason,
-          }).pipe(Effect.as(Option.none<TerminalSubprocessInspectResult>())),
-        ),
-      );
 
       if (
         Option.isNone(inspectResult) ||
@@ -3835,11 +3864,13 @@ export const makeWithOptions = Effect.fn("TerminalManager.makeWithOptions")(func
       }
 
       const next = inspectResult.value;
-      yield* registerTerminalProcesses({
-        threadId: session.threadId,
-        terminalId: session.terminalId,
-        processIds: next.processIds,
-      });
+      if (isHostSession) {
+        yield* registerTerminalProcesses({
+          threadId: session.threadId,
+          terminalId: session.terminalId,
+          processIds: next.processIds,
+        });
+      }
       const nextChildLabel = next.hasRunningSubprocess ? next.childCommand : null;
       const event = yield* modifyManagerState((state) => {
         const liveSession: Option.Option<TerminalSessionState> = Option.fromNullishOr(
@@ -3884,6 +3915,7 @@ export const makeWithOptions = Effect.fn("TerminalManager.makeWithOptions")(func
         ? `${nextChildLabel}:${next.processIds.toSorted((a, b) => a - b).join(",")}`
         : null;
       if (
+        isHostSession &&
         snapshotSucceeded &&
         session.status === "running" &&
         session.pid === terminalPid &&
@@ -3904,10 +3936,34 @@ export const makeWithOptions = Effect.fn("TerminalManager.makeWithOptions")(func
       }
     });
 
-    yield* Effect.forEach(runningSessions, checkSubprocessActivity, {
-      concurrency: "unbounded",
-      discard: true,
-    });
+    const inspector = hostInspector;
+    if (inspector !== undefined) {
+      yield* Effect.forEach(
+        runningSessions,
+        (candidate) =>
+          inspector(candidate.terminalPid, candidate.session.shell).pipe(
+            Effect.asSome,
+            Effect.catch((reason) =>
+              Effect.logWarning("failed to check terminal subprocess activity", {
+                threadId: candidate.session.threadId,
+                terminalId: candidate.session.terminalId,
+                terminalPid: candidate.terminalPid,
+                reason,
+              }).pipe(Effect.as(Option.none<TerminalSubprocessInspectResult>())),
+            ),
+            Effect.flatMap((inspected) => checkSubprocessActivity(candidate, inspected, true)),
+          ),
+        { concurrency: "unbounded", discard: true },
+      );
+    }
+    yield* Effect.forEach(
+      runtimeSessions,
+      (candidate) =>
+        Effect.flatMap(inspectRuntimeSession(candidate.session), (inspected) =>
+          checkSubprocessActivity(candidate, inspected, false),
+        ),
+      { concurrency: "unbounded", discard: true },
+    );
 
     return { snapshotSucceeded, queryElapsedMs };
   });
@@ -4088,6 +4144,7 @@ export const makeWithOptions = Effect.fn("TerminalManager.makeWithOptions")(func
       runtimeEnvChanged ||
       liveSession.worktreePath !== nextWorktreePath ||
       (liveSession.process !== null &&
+        !isHostTerminalId(liveSession.terminalId) &&
         (yield* runtimeKeyFor(liveSession.threadId, input.cwd).pipe(
           Effect.orElseSucceed(() => liveSession.runtimeKey),
         )) !== liveSession.runtimeKey);
@@ -4972,7 +5029,7 @@ export const makeWithOptions = Effect.fn("TerminalManager.makeWithOptions")(func
       Effect.gen(function* () {
         const running = (yield* sessionsForThread(input.threadId)).filter(
           (session): session is TerminalSessionState & { pid: number } =>
-            hasInspectablePid(session) &&
+            (hasInspectablePid(session) || hasRuntimeHandle(session)) &&
             (input.terminalId === undefined || session.terminalId === input.terminalId),
         );
         if (running.length === 0) return;
@@ -4980,21 +5037,37 @@ export const makeWithOptions = Effect.fn("TerminalManager.makeWithOptions")(func
           running.map((session) => [session.terminalId, terminalActivityMark(session)]),
         );
         // Inspect now so commands started after the last poll still protect their terminals.
-        const { inspector: inspectorResult } = yield* acquireSubprocessInspector(
-          platform === "win32" ? CLOSE_IDLE_QUERY_TIMEOUT.win32 : CLOSE_IDLE_QUERY_TIMEOUT.posix,
-        );
-        const inspector = yield* Effect.fromResult(inspectorResult);
+        const inspector = running.some(hasInspectablePid)
+          ? yield* Effect.fromResult(
+              (yield* acquireSubprocessInspector(
+                platform === "win32"
+                  ? CLOSE_IDLE_QUERY_TIMEOUT.win32
+                  : CLOSE_IDLE_QUERY_TIMEOUT.posix,
+              )).inspector,
+            )
+          : undefined;
+        const closeIfIdle = (
+          session: (typeof running)[number],
+          result: TerminalSubprocessInspectResult,
+        ) =>
+          result.hasRunningSubprocess ||
+          terminalActivityMark(session) !== marks.get(session.terminalId)
+            ? Effect.void
+            : closeSession(input.threadId, session.terminalId, false);
         yield* Effect.forEach(
           running,
           (session) =>
-            inspector(session.pid, session.shell).pipe(
-              Effect.flatMap((result) =>
-                result.hasRunningSubprocess ||
-                terminalActivityMark(session) !== marks.get(session.terminalId)
-                  ? Effect.void
-                  : closeSession(input.threadId, session.terminalId, false),
-              ),
-            ),
+            hasRuntimeHandle(session)
+              ? inspectRuntimeSession(session).pipe(
+                  Effect.flatMap((result) =>
+                    Option.isNone(result) ? Effect.void : closeIfIdle(session, result.value),
+                  ),
+                )
+              : inspector === undefined
+                ? Effect.void
+                : inspector(session.pid, session.shell).pipe(
+                    Effect.flatMap((result) => closeIfIdle(session, result)),
+                  ),
           { discard: true },
         );
       }),
@@ -5052,7 +5125,7 @@ export const makeWithOptions = Effect.fn("TerminalManager.makeWithOptions")(func
       input.threadId,
       Effect.gen(function* () {
         const running = (yield* sessionsForThread(input.threadId)).filter(
-          (session) => session.process !== null,
+          (session) => session.process !== null && !isHostTerminalId(session.terminalId),
         );
         if (running.length === 0) return;
         const runtimeKey = yield* runtimeKeyFor(input.threadId, input.cwd);
@@ -5093,20 +5166,32 @@ export const makeWithOptions = Effect.fn("TerminalManager.makeWithOptions")(func
     // Settling closes stopOnSettle sessions, so their work must not hold settlement back.
     const running = (yield* sessionsForThread(input.threadId)).filter(
       (session): session is TerminalSessionState & { pid: number } =>
-        hasInspectablePid(session) && !session.stopOnSettle,
+        (hasInspectablePid(session) || hasRuntimeHandle(session)) && !session.stopOnSettle,
     );
     if (running.length === 0) return false;
-    const { inspector } = yield* acquireSubprocessInspector(
-      platform === "win32" ? CLOSE_IDLE_QUERY_TIMEOUT.win32 : CLOSE_IDLE_QUERY_TIMEOUT.posix,
-    );
+    const inspector = running.some(hasInspectablePid)
+      ? (yield* acquireSubprocessInspector(
+          platform === "win32" ? CLOSE_IDLE_QUERY_TIMEOUT.win32 : CLOSE_IDLE_QUERY_TIMEOUT.posix,
+        )).inspector
+      : undefined;
     // A failed process query falls back to the last poll's answer.
-    const isActive = (session: (typeof running)[number]) =>
-      Result.isFailure(inspector)
+    const isActive = (session: (typeof running)[number]) => {
+      if (hasRuntimeHandle(session)) {
+        return inspectRuntimeSession(session).pipe(
+          Effect.map((result) =>
+            Option.isNone(result)
+              ? session.hasRunningSubprocess
+              : result.value.hasRunningSubprocess,
+          ),
+        );
+      }
+      return inspector === undefined || Result.isFailure(inspector)
         ? Effect.succeed(session.hasRunningSubprocess)
         : inspector.success(session.pid, session.shell).pipe(
             Effect.map((result) => result.hasRunningSubprocess),
             Effect.orElseSucceed(() => session.hasRunningSubprocess),
           );
+    };
     return Option.isSome(yield* Effect.findFirst(running, isActive));
   });
 

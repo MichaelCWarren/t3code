@@ -1,8 +1,18 @@
-import type { ProjectId, ProjectRuntimeConfig, ProjectRuntimeId } from "@t3tools/contracts";
-import { RUN_IN_AUTO, RUN_IN_HOST } from "@t3tools/contracts";
+import type {
+  ProjectId,
+  ProjectRuntimeConfig,
+  ProjectRuntimeId,
+  ServerSettings,
+  T3ProjectFile,
+} from "@t3tools/contracts";
+import { RUN_IN_AUTO, RUN_IN_HOST, RuntimeMissingError } from "@t3tools/contracts";
 import { expandHomePath } from "@t3tools/provider-core/server/pathExpansion";
 import * as HostProcess from "@t3tools/shared/HostProcess";
-import { expandProjectRuntimeArgs, projectRuntimeById } from "@t3tools/shared/projectRuntimes";
+import {
+  expandProjectRuntimeArgs,
+  hasProjectRuntimes,
+  projectRuntimeById,
+} from "@t3tools/shared/projectRuntimes";
 import {
   resolveProjectFileBackedSetting,
   resolveProjectSettings,
@@ -24,20 +34,44 @@ export type ProjectRuntimeResolution =
       readonly source: "auto" | "chosen";
       readonly runtimeId: ProjectRuntimeId;
       readonly runtime: ProjectRuntimeConfig;
-      /** The expanded path that made Auto pick this runtime. */
+      /** Where a chosen runtime was picked: only `settings` is the person's own choice. */
+      readonly from?: "t3.json" | "settings";
+      /** The first of the runtime's own detect paths that exists: the definition it was picked or approved by. */
       readonly detectPath?: string;
     }
   // A chosen id that is not configured must not fall back to the host: the user picked a runtime.
-  | { readonly kind: "missing"; readonly runtimeId: string };
+  | {
+      readonly kind: "missing";
+      readonly runtimeId: string;
+      readonly from: "t3.json" | "settings";
+      readonly reason: "not-configured" | "windows-host";
+    };
+
+export const runtimeMissingError = (
+  projectId: ProjectId,
+  resolution: Extract<ProjectRuntimeResolution, { kind: "missing" }>,
+) =>
+  new RuntimeMissingError({
+    projectId,
+    runtimeId: resolution.runtimeId,
+    from: resolution.from,
+    reason: resolution.reason,
+  });
+
+interface ResolveInput {
+  readonly projectId: ProjectId | null;
+  readonly workspaceRoot: string;
+}
 
 export class ProjectRuntimeResolver extends Context.Service<
   ProjectRuntimeResolver,
   {
     /** `workspaceRoot` is the project's root, not a thread worktree. Never fails. */
-    readonly resolve: (input: {
-      readonly projectId: ProjectId | null;
-      readonly workspaceRoot: string;
-    }) => Effect.Effect<ProjectRuntimeResolution>;
+    readonly resolve: (input: ResolveInput) => Effect.Effect<ProjectRuntimeResolution>;
+    /** Results in input order. Reads settings once and loads each workspace root's t3.json once. */
+    readonly resolveAll: (
+      inputs: ReadonlyArray<ResolveInput>,
+    ) => Effect.Effect<ReadonlyArray<ProjectRuntimeResolution>>;
     /** The first runtime, in settings order, with a detect path that exists. Never fails. */
     readonly detect: (input: { readonly workspaceRoot: string }) => Effect.Effect<{
       readonly runtimeId: ProjectRuntimeId;
@@ -68,53 +102,116 @@ const make = Effect.gen(function* () {
     return (yield* fs.exists(absolute).pipe(Effect.orElseSucceed(() => false))) ? absolute : null;
   });
 
-  const detect: ProjectRuntimeResolver["Service"]["detect"] = Effect.fn(
-    "ProjectRuntimeResolver.detect",
-  )(function* ({ workspaceRoot }) {
-    const settings = yield* settingsService.getSettings.pipe(Effect.orDie);
+  const matchedDetectPath = Effect.fn("ProjectRuntimeResolver.matchedDetectPath")(function* (
+    runtime: ProjectRuntimeConfig,
+    workspaceRoot: string,
+  ) {
+    for (const detectPath of runtime.detect?.paths ?? []) {
+      const matched = yield* existingDetectPath(detectPath, workspaceRoot);
+      if (matched !== null) return matched;
+    }
+    return null;
+  });
+
+  const detectIn = Effect.fn("ProjectRuntimeResolver.detectIn")(function* (
+    settings: ServerSettings,
+    workspaceRoot: string,
+  ) {
     for (const [runtimeId, runtime] of Object.entries(settings.runtimes ?? {})) {
-      for (const detectPath of runtime.detect?.paths ?? []) {
-        const matched = yield* existingDetectPath(detectPath, workspaceRoot);
-        if (matched !== null) {
-          return { runtimeId: runtimeId as ProjectRuntimeId, runtime, detectPath: matched };
-        }
+      const detectPath = yield* matchedDetectPath(runtime, workspaceRoot);
+      if (detectPath !== null) {
+        return { runtimeId: runtimeId as ProjectRuntimeId, runtime, detectPath };
       }
     }
     return null;
   });
 
-  const resolve: ProjectRuntimeResolver["Service"]["resolve"] = Effect.fn(
-    "ProjectRuntimeResolver.resolve",
-  )(function* ({ projectId, workspaceRoot }) {
+  const detect: ProjectRuntimeResolver["Service"]["detect"] = Effect.fn(
+    "ProjectRuntimeResolver.detect",
+  )(function* ({ workspaceRoot }) {
     const settings = yield* settingsService.getSettings.pipe(Effect.orDie);
-    const projectFile = Option.getOrNull(yield* projectFileLoader.load(workspaceRoot));
-    const { value: runIn } = resolveProjectFileBackedSetting(
+    return yield* detectIn(settings, workspaceRoot);
+  });
+
+  const resolveWith = Effect.fn("ProjectRuntimeResolver.resolveWith")(function* (
+    settings: ServerSettings,
+    projectFile: T3ProjectFile | null,
+    { projectId, workspaceRoot }: ResolveInput,
+  ) {
+    const { value: runIn, source } = resolveProjectFileBackedSetting(
       "runIn",
       resolveProjectSettings(settings, projectId).settings.runIn,
       projectFile,
     );
+    const from = source === "t3.json" ? "t3.json" : "settings";
     const runtimes = settings.runtimes ?? {};
+    const onWindows = yield* HostProcess.isWindows;
 
     if (runIn === RUN_IN_HOST) return { kind: "host", source: "chosen" } as const;
     if (runIn !== RUN_IN_AUTO) {
+      if (onWindows) {
+        return { kind: "missing", runtimeId: runIn, from, reason: "windows-host" } as const;
+      }
       const runtime = projectRuntimeById(runtimes, runIn);
-      return runtime === undefined
-        ? ({ kind: "missing", runtimeId: runIn } as const)
-        : ({
-            kind: "runtime",
-            source: "chosen",
-            runtimeId: runIn as ProjectRuntimeId,
-            runtime,
-          } as const);
+      if (runtime === undefined) {
+        return { kind: "missing", runtimeId: runIn, from, reason: "not-configured" } as const;
+      }
+      const detectPath = yield* matchedDetectPath(runtime, workspaceRoot);
+      return {
+        kind: "runtime",
+        source: "chosen",
+        from,
+        runtimeId: runIn as ProjectRuntimeId,
+        runtime,
+        ...(detectPath === null ? {} : { detectPath }),
+      } as const;
     }
 
-    const detected = yield* detect({ workspaceRoot });
-    return detected === null
-      ? ({ kind: "host", source: "auto" } as const)
+    if (onWindows && !hasProjectRuntimes(runtimes))
+      return { kind: "host", source: "auto" } as const;
+    const detected = yield* detectIn(settings, workspaceRoot);
+    if (detected === null) return { kind: "host", source: "auto" } as const;
+    return onWindows
+      ? ({
+          kind: "missing",
+          runtimeId: detected.runtimeId,
+          from,
+          reason: "windows-host",
+        } as const)
       : ({ kind: "runtime", source: "auto", ...detected } as const);
   });
 
-  return ProjectRuntimeResolver.of({ resolve, detect });
+  const resolve: ProjectRuntimeResolver["Service"]["resolve"] = Effect.fn(
+    "ProjectRuntimeResolver.resolve",
+  )(function* (input) {
+    const settings = yield* settingsService.getSettings.pipe(Effect.orDie);
+    const projectFile = Option.getOrNull(yield* projectFileLoader.load(input.workspaceRoot));
+    return yield* resolveWith(settings, projectFile, input);
+  });
+
+  const resolveAll: ProjectRuntimeResolver["Service"]["resolveAll"] = Effect.fn(
+    "ProjectRuntimeResolver.resolveAll",
+  )(function* (inputs) {
+    if (inputs.length === 0) return [];
+    const settings = yield* settingsService.getSettings.pipe(Effect.orDie);
+    const roots = [...new Set(inputs.map((input) => input.workspaceRoot))];
+    const files = new Map<string, T3ProjectFile | null>();
+    yield* Effect.forEach(
+      roots,
+      (root) =>
+        projectFileLoader.load(root).pipe(
+          Effect.map((loaded) => {
+            files.set(root, Option.getOrNull(loaded));
+          }),
+        ),
+      { concurrency: 4, discard: true },
+    );
+    return yield* Effect.forEach(inputs, (input) =>
+      resolveWith(settings, files.get(input.workspaceRoot) ?? null, input),
+    );
+  });
+
+  return ProjectRuntimeResolver.of({ resolve, resolveAll, detect });
 });
 
 export const layer = Layer.effect(ProjectRuntimeResolver, make);

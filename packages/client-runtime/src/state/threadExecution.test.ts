@@ -483,6 +483,15 @@ describe("runtime failure retry", () => {
     expect(runtimeRetryRunId(projection)).toBe(failed.id);
   });
 
+  it.each(["t3_runtime_provider_unsupported", "t3_runtime_missing"])(
+    "does not offer a retry for %s, which retrying cannot fix",
+    (code) => {
+      const { projection } = failedRunWithCode(code);
+      expect(deriveResumableRunId(projection, deriveThreadRuntime(projection))).toBeNull();
+      expect(runtimeRetryRunId(projection)).toBeNull();
+    },
+  );
+
   it("does not resume a failed run with another error code", () => {
     const { projection } = failedRunWithCode("provider_error_x");
     expect(deriveResumableRunId(projection, deriveThreadRuntime(projection))).toBeNull();

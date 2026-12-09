@@ -51,7 +51,8 @@ const pageSource = Effect.fn("HtmlToolkit.pageSource")(function* (input: {
       message: "Pass html instead of path: only full-access threads may pass a path.",
     });
   }
-  return { path: input.path, localImages };
+  const scope = yield* McpInvocationContext.McpInvocationContext;
+  return { path: McpInvocationContext.hostPathFromCaller(scope, input.path), localImages };
 });
 
 const handlers = {

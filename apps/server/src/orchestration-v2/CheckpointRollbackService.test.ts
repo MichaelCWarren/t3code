@@ -51,6 +51,7 @@ import type * as ProviderAdapter from "@t3tools/provider-core/server/ProviderAda
 import * as ProviderSessionManager from "./ProviderSessionManager.ts";
 import * as RuntimePolicy from "./RuntimePolicy.ts";
 import { layerNoTaskFolders } from "./ProviderTurnStartService.testkit.ts";
+import { RuntimeProviderUnsupportedError } from "../projectRuntimes/sessions/errors.ts";
 import {
   RuntimeSessions,
   type RuntimeSessionsShape,
@@ -636,7 +637,12 @@ it.effect("fails a rollback until a person starts the project's runtime, then st
             ),
       sessionKey: () => undefined,
       recordSessionKey: () => {},
+      threadRuntime: () => undefined,
+      recordThreadRuntime: () => {},
+      recordUnsharedHomes: () => {},
+      sharesProviderHome: () => true,
       stopInside: () => Effect.void,
+      rememberExec: () => () => {},
       reportExecExit: () => Effect.void,
     };
     const projection = {
@@ -724,7 +730,7 @@ it.effect("fails a rollback until a person starts the project's runtime, then st
       const error = yield* rollback.pipe(Effect.flip);
       assert.include(
         CheckpointRollbackService.rollbackFailureClientMessage(error),
-        `${displayName} is stopped. Start it from thread details`,
+        `${displayName} is stopped. T3 Code starts a runtime on its own only after a person starts it`,
       );
       assert.equal(open.mock.calls.length, 0);
 
@@ -733,6 +739,107 @@ it.effect("fails a rollback until a person starts the project's runtime, then st
       assert.equal(starts, 1);
       assert.equal(open.mock.calls.length, 1);
     }).pipe(Effect.provide(testLayer), Effect.provideService(RuntimeSessions, runtimeSessions));
+  }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+);
+
+it.effect("refuses a provider the runtime can't run before recreating a missing worktree", () =>
+  Effect.gen(function* () {
+    const fileSystem = yield* FileSystem.FileSystem;
+    const path = yield* Path.Path;
+    const workspaceRoot = yield* fileSystem.realPath(
+      yield* fileSystem.makeTempDirectoryScoped({ prefix: "t3-rollback-unsupported-" }),
+    );
+    const worktreesDir = path.join(workspaceRoot, "worktrees");
+    const worktreePath = path.join(worktreesDir, "repo", "feature");
+    const threadId = ThreadId.make("rollback-unsupported");
+    const projectId = ProjectId.make("rollback-unsupported-project");
+    const providerThreadId = ProviderThreadId.make("rollback-unsupported-provider-thread");
+    const providerInstanceId = ProviderInstanceId.make("rollback-unsupported-provider");
+    const checkpointId = CheckpointId.make("rollback-unsupported-checkpoint");
+    const scopeId = CheckpointScopeId.make("rollback-unsupported-scope");
+    const unsupported = new RuntimeProviderUnsupportedError({
+      providerLabel: "Grok Build",
+      runtimeDisplayName: "Devcontainer (dev)",
+    });
+    const pruneWorktrees = vi.fn(() => Effect.die("must not prune before the provider check"));
+    const createWorktree = vi.fn(() => Effect.die("must not recreate before the provider check"));
+    const open = vi.fn(() => Effect.die("must not open a session"));
+    const projection = {
+      thread: {
+        id: threadId,
+        projectId,
+        worktreePath,
+        branch: "feature/rollback-unsupported",
+        activeProviderThreadId: providerThreadId,
+        modelSelection: { instanceId: providerInstanceId, model: "test-model" },
+        deletedAt: null,
+      },
+      providerThread: {
+        id: providerThreadId,
+        providerSessionId: ProviderSessionId.make("rollback-unsupported-session"),
+        providerInstanceId,
+      },
+      providerSession: undefined,
+      checkpoint: { id: checkpointId, scopeId, status: "ready", appRunOrdinal: 0 },
+      scope: { id: scopeId, cwd: worktreePath },
+      runsToRollback: [],
+      targetAttempt: undefined,
+      rolledBackAttemptIds: [],
+      staleCheckpoints: [],
+      rootNodes: [],
+      providerTurns: [],
+    } as unknown as ProjectionStore.ProjectionCheckpointRollbackContext;
+    const testLayer = CheckpointRollbackService.layer.pipe(
+      Layer.provide(
+        Layer.mergeAll(
+          ThreadCommandExecutor.layer,
+          NodeServices.layer,
+          Layer.mock(ServerConfig.ServerConfig)({ worktreesDir } as never),
+          ServerSettings.layerTest(),
+          Layer.mock(ProjectStore.ProjectStoreV2)({
+            get: () => Effect.succeedSome({ workspaceRoot } as never),
+          }),
+          layerNoTaskFolders,
+          Layer.mock(GitWorkflow.GitWorkflowService)({ pruneWorktrees, createWorktree }),
+          Layer.mock(CheckpointService.CheckpointServiceV2)({
+            discardRepositorySnapshots: () => Effect.void,
+            restore: () => Effect.void,
+          }),
+          Layer.mock(EventSink.EventSinkV2)({ write: () => Effect.succeed([]) }),
+          IdAllocator.layer,
+          Layer.mock(ProjectionStore.ProjectionStoreV2)({
+            getThread: () => Effect.succeed(projection.thread),
+            getCheckpointRollbackContext: () => Effect.succeed(projection),
+            getShellSnapshot: () =>
+              Effect.succeed({
+                schemaVersion: 1,
+                snapshotSequence: 0,
+                threads: [],
+                archivedThreads: [],
+              }),
+          }),
+          Layer.mock(ProviderSessionManager.ProviderSessionManagerV2)({
+            checkCompatible: () => Effect.void,
+            open,
+          }),
+          Layer.mock(RuntimePolicy.RuntimePolicyV2)({ resolve: () => Effect.fail(unsupported) }),
+        ),
+      ),
+    );
+    yield* Effect.gen(function* () {
+      const service = yield* CheckpointRollbackService.CheckpointRollbackServiceV2;
+      const error = yield* service
+        .execute({ threadId, providerThreadId, checkpointId, scopeId, restoreFiles: true })
+        .pipe(Effect.flip);
+      assert.equal(
+        CheckpointRollbackService.rollbackFailureClientMessage(error),
+        unsupported.message,
+      );
+      assert.equal(pruneWorktrees.mock.calls.length, 0);
+      assert.equal(createWorktree.mock.calls.length, 0);
+      assert.equal(open.mock.calls.length, 0);
+      assert.isFalse(yield* fileSystem.exists(worktreePath));
+    }).pipe(Effect.provide(testLayer));
   }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
 );
 

@@ -1865,10 +1865,6 @@ const WsThreadsMoveWorkspaceRpc = Rpc.make(WS_METHODS.threadsMoveWorkspace, {
   success: Schema.Struct({
     projectId: ProjectId,
     cwd: TrimmedNonEmptyString,
-    /** Set when a directory move joined the project that owns the directory. */
-    adoptedProjectId: Schema.optional(ProjectId),
-    /** Set when the directory belongs to an archived project, so the thread stayed put. */
-    archivedOwnerProjectId: Schema.optional(ProjectId),
   }),
   error: Schema.Union([OrchestrationDispatchCommandError, EnvironmentAuthorizationError]),
 });

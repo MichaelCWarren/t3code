@@ -1,9 +1,11 @@
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import * as HostProcess from "@t3tools/shared/HostProcess";
-import { assert, it } from "@effect/vitest";
+import { assert, describe, it } from "@effect/vitest";
 import {
   type ManagedPolicyDocument,
+  ProjectRuntimeId,
+  type ProjectRuntimeTarget,
   type ProjectTrackedFolder,
   ThreadId,
 } from "@t3tools/contracts";
@@ -18,6 +20,10 @@ import * as Queue from "effect/Queue";
 import type * as Scope from "effect/Scope";
 
 import * as ServerConfig from "../config.ts";
+import {
+  GitRuntimeRouterSlot,
+  type GitRuntimeRouter,
+} from "../projectRuntimes/git/RuntimeGitRouter.ts";
 import * as GitVcsDriver from "../vcs/GitVcsDriver.ts";
 import * as TaskFolders from "./TaskFolders.ts";
 import * as TaskFolderStore from "./TaskFolderStore.ts";
@@ -517,6 +523,81 @@ it.live("keeps a checkout that gained work while its folder's remove command wai
     }),
   ),
 );
+
+describe("the layout command's launcher", () => {
+  const layoutRouter = (target: ProjectRuntimeTarget | undefined) =>
+    ({
+      current: {
+        worktreeLayoutTarget: () => Effect.succeed(target),
+      } as unknown as GitRuntimeRouter,
+    }) as const;
+
+  const layoutProject = Effect.gen(function* () {
+    const { fileSystem, path, tmp, repository } = yield* fixture;
+    const shop = path.join(tmp, "shop");
+    const api = yield* repository("shop/api");
+    yield* fileSystem.writeFileString(
+      path.join(shop, "t3.json"),
+      JSON.stringify({ worktreeLayout: { create: "echo layout" } }),
+    );
+    return { shop, api };
+  });
+
+  it.live("runs the layout command through the runtime launcher for a runtime project", () =>
+    withState((state) =>
+      Effect.gen(function* () {
+        const { shop, api } = yield* layoutProject;
+        state.workspaceRoot = shop;
+        state.trackedFolders = tracked(api);
+        state.layoutRuns = [];
+        yield* approveLayoutCommands;
+        const target: ProjectRuntimeTarget = {
+          projectId,
+          projectRoot: shop,
+          runtimeId: ProjectRuntimeId.make("dev"),
+          runtime: {
+            displayName: "Devcontainer (dev)",
+            status: { args: ["true"], runningPattern: "running" },
+            start: { args: ["true"] },
+            exec: { args: ["rt-exec", "--"] },
+            pathMap: [{ hostPath: shop, runtimePath: "/workspace/shop" }],
+          },
+        };
+        // The launcher is not installed here, so the command fails to start; the spawn is what counts.
+        yield* create("feature", [{ path: api }]).pipe(
+          Effect.provideService(GitRuntimeRouterSlot, layoutRouter(target)),
+          Effect.flip,
+        );
+        const [run] = state.layoutRuns!;
+        assert.equal(run?.command, "rt-exec");
+        const args = run!.args;
+        assert.deepStrictEqual(args.slice(-3), ["sh", "-c", "echo layout"]);
+        assert.include(args, "T3_PROJECT_ROOT=/workspace/shop");
+        assert.include(args, "T3_WORKTREE_REPOSITORIES=/workspace/shop/api");
+        assert.equal(args[args.indexOf("T3_PROJECT_ROOT=/workspace/shop") - 1], "env");
+      }),
+    ),
+  );
+
+  it.live("runs the layout command with sh -c for a host project", () =>
+    withState((state) =>
+      Effect.gen(function* () {
+        const { shop, api } = yield* layoutProject;
+        state.workspaceRoot = shop;
+        state.trackedFolders = tracked(api);
+        state.layoutRuns = [];
+        yield* approveLayoutCommands;
+        yield* create("feature", [{ path: api }]).pipe(
+          Effect.provideService(GitRuntimeRouterSlot, layoutRouter(undefined)),
+        );
+        const [run] = state.layoutRuns!;
+        assert.notEqual(run?.command, "rt-exec");
+        assert.deepStrictEqual(run?.args.slice(-2), ["-c", "echo layout"]);
+        assert.equal(run?.env?.T3_PROJECT_ROOT, shop);
+      }),
+    ),
+  );
+});
 
 it.live("leaves a project's layout commands out for a request that may not run them", () =>
   withState((state) =>

@@ -2,6 +2,7 @@ import { assert, it } from "@effect/vitest";
 import {
   PROJECT_RUNTIME_PRESETS,
   ProjectId,
+  ThreadId,
   type ProjectRuntimeConfig,
   type ProjectRuntimeId,
   type RuntimePanelCounts,
@@ -73,6 +74,11 @@ const scenario = <A, E>(
     readonly runtime?: ProjectRuntimeConfig;
     readonly resolution?: ProjectRuntimeResolution;
     readonly runtimeState?: "running" | "stopped";
+    /** The project and worktree of every thread; `null` is a draft thread with no shell. */
+    readonly threadShell?: {
+      readonly projectId: ProjectId;
+      readonly worktreePath: string | null;
+    } | null;
     /** Receives the 0-based call number and the command it runs. */
     readonly script: (call: number, input: ProcessRunInput) => ProcessRunOutput;
   },
@@ -80,9 +86,11 @@ const scenario = <A, E>(
     readonly panels: RuntimePanels.RuntimePanels["Service"];
     readonly calls: ReadonlyArray<ProcessRunInput>;
     readonly runtimeStarts: () => number;
+    readonly reports: ReadonlyArray<{ readonly code: number | null; readonly markerSeen: boolean }>;
   }) => Effect.Effect<A, E>,
 ) => {
   const calls: Array<ProcessRunInput> = [];
+  const reports: Array<{ code: number | null; markerSeen: boolean }> = [];
   let runtimeStarts = 0;
   const runtime = options.runtime ?? devRuntime;
   const row = { projectId, title: "app", workspaceRoot: "/work/app" };
@@ -111,12 +119,17 @@ const scenario = <A, E>(
                   runtime,
                 },
               ),
+            resolveAll: (inputs) =>
+              Effect.succeed(
+                inputs.map(() => options.resolution ?? { kind: "host", source: "auto" }),
+              ),
             detect: () => Effect.succeed(null),
           }),
         ),
         Layer.mock(RuntimeService)({
           runState: () => Effect.succeed(options.runtimeState ?? "running"),
-          reportExecExit: () => Effect.void,
+          reportExecExit: ({ code, markerSeen }) =>
+            Effect.sync(() => void reports.push({ code, markerSeen })),
           ensureReady: () =>
             Effect.sync(() => {
               runtimeStarts += 1;
@@ -129,13 +142,15 @@ const scenario = <A, E>(
             }),
         }),
         Layer.mock(ProjectStoreV2)({ get: () => Effect.succeedSome(row as never) }),
-        Layer.mock(ProjectionStoreV2)({ getThreadShell: () => Effect.succeed(null) }),
+        Layer.mock(ProjectionStoreV2)({
+          getThreadShell: () => Effect.succeed((options.threadShell ?? null) as never),
+        }),
       ),
     ),
   );
   return Effect.gen(function* () {
     const panels = yield* RuntimePanels.RuntimePanels;
-    return yield* body({ panels, calls, runtimeStarts: () => runtimeStarts });
+    return yield* body({ panels, calls, reports, runtimeStarts: () => runtimeStarts });
   }).pipe(Effect.provide(layer), Effect.scoped);
 };
 
@@ -247,8 +262,8 @@ it.effect("counts publish only when the number of running or queued rows changes
         yield* TestClock.adjust(`${REFRESH_SECONDS * 2} seconds`);
         assert.equal(calls.length, 3);
         assert.deepEqual(counts, [
-          { running: 0, queued: 1 },
-          { running: 0, queued: 2 },
+          { running: 0, queued: 1, error: null },
+          { running: 0, queued: 2, error: null },
         ]);
         yield* Fiber.interrupt(fiber);
       }),
@@ -269,7 +284,10 @@ it.effect("a subscription for another runtime fails with runtime-mismatch and ru
 
 it.effect("a missing runtime fails with unknown-runtime and runs nothing", () =>
   scenario(
-    { resolution: { kind: "missing", runtimeId: "dev" }, script: changingScript },
+    {
+      resolution: { kind: "missing", runtimeId: "dev", from: "settings", reason: "not-configured" },
+      script: changingScript,
+    },
     ({ panels, calls }) =>
       Effect.gen(function* () {
         const error = yield* Effect.flip(Stream.runDrain(panels.stream(subscription)));
@@ -286,38 +304,43 @@ const cancelInput = {
   actionId: "cancel",
 };
 
-const seedCache = (panels: RuntimePanels.RuntimePanels["Service"]) =>
-  Effect.gen(function* () {
-    const { fiber } = yield* collect(panels);
-    yield* Fiber.interrupt(fiber);
-  });
-
 const cancelScript = (cancelOutput: ProcessRunOutput) => (call: number, input: ProcessRunInput) =>
   input.args?.[0] === "cancel" ? cancelOutput : output({ stdout: panelJson(["job-7"]) });
 
+const isCancel = (input: ProcessRunInput) => input.args?.[0] === "cancel";
+
+/** Lets the poller woken by an action run its poll. */
+const settle = Effect.gen(function* () {
+  yield* Effect.yieldNow;
+  yield* Effect.yieldNow;
+  yield* Effect.yieldNow;
+});
+
 it.effect(
-  "runAction rejects an undeclared action and an uncached row without running anything",
+  "runAction rejects an undeclared action and an unlisted row without running anything",
   () =>
     scenario({ script: cancelScript(output()) }, ({ panels, calls }) =>
       Effect.gen(function* () {
-        yield* seedCache(panels);
+        const { fiber } = yield* collect(panels);
         const runsBefore = calls.length;
         const undeclared = yield* Effect.flip(
           panels.runAction({ ...cancelInput, actionId: "nuke" }),
         );
         assert.equal(undeclared.reason, "unknown-action");
-        const uncached = yield* Effect.flip(panels.runAction({ ...cancelInput, rowId: "job-99" }));
-        assert.equal(uncached.reason, "row-not-found");
+        const unlisted = yield* Effect.flip(panels.runAction({ ...cancelInput, rowId: "job-99" }));
+        assert.equal(unlisted.reason, "row-not-found");
         assert.equal(calls.length, runsBefore);
+        yield* Fiber.interrupt(fiber);
       }),
     ),
 );
 
-it.effect("runAction runs the preset's cancel command, then reruns the panel at once", () =>
+it.effect("runAction runs the preset's cancel command, then wakes the poller at once", () =>
   scenario({ script: cancelScript(output()) }, ({ panels, calls }) =>
     Effect.gen(function* () {
-      yield* seedCache(panels);
+      const { fiber } = yield* collect(panels);
       const result = yield* panels.runAction(cancelInput);
+      yield* settle;
       assert.deepEqual(result, { _tag: "Succeeded" });
       assert.equal(calls.length, 3);
       assert.deepEqual(
@@ -325,20 +348,83 @@ it.effect("runAction runs the preset's cancel command, then reruns the panel at 
         ["usherd", "cancel", "job-7", "--note", "Cancelled from T3"],
       );
       assert.deepEqual(calls[2]?.args, ["status", "--format", "t3-panel"]);
+      yield* Fiber.interrupt(fiber);
     }),
   ),
 );
 
-it.effect("a failed runAction returns the stderr line and still reruns the panel at once", () =>
+it.effect("a failed runAction returns the stderr line and still wakes the poller at once", () =>
   scenario({ script: cancelScript(exit(1, "unknown job\n")) }, ({ panels, calls }) =>
     Effect.gen(function* () {
-      yield* seedCache(panels);
+      const { fiber } = yield* collect(panels);
       const result = yield* panels.runAction(cancelInput);
+      yield* settle;
       assert.deepEqual(result, { _tag: "Failed", message: "unknown job", exitCode: 1 });
       assert.equal(calls.length, 3);
+      yield* Fiber.interrupt(fiber);
     }),
   ),
 );
+
+it.effect("runAction with no subscriber polls once to check the row and leaves no cache", () =>
+  scenario({ script: cancelScript(output()) }, ({ panels, calls }) =>
+    Effect.gen(function* () {
+      const result = yield* panels.runAction(cancelInput);
+      assert.deepEqual(result, { _tag: "Succeeded" });
+      yield* settle;
+      assert.equal(calls.length, 2);
+      assert.isTrue(isCancel(calls[1]!));
+
+      const { updates, fiber } = yield* collect(panels);
+      assert.equal(calls.length, 3);
+      assert.equal(updates.length, 1);
+      yield* Fiber.interrupt(fiber);
+    }),
+  ),
+);
+
+it.effect("runAction refuses with panel-failed once the last poll failed, and runs nothing", () => {
+  let polls = 0;
+  return scenario(
+    {
+      script: (_call, input) => {
+        if (isCancel(input)) return output();
+        polls += 1;
+        return polls === 1 ? output({ stdout: panelJson(["job-7"]) }) : exit(1, "usher down\n");
+      },
+    },
+    ({ panels, calls }) =>
+      Effect.gen(function* () {
+        const { fiber } = yield* collect(panels);
+        yield* TestClock.adjust(`${REFRESH_SECONDS} seconds`);
+        const error = yield* Effect.flip(panels.runAction(cancelInput));
+        assert.equal(error.reason, "panel-failed");
+        assert.equal(calls.filter(isCancel).length, 0);
+        yield* Fiber.interrupt(fiber);
+      }),
+  );
+});
+
+it.effect("runAction with no subscriber rejects a row the fresh poll no longer lists", () => {
+  let polls = 0;
+  return scenario(
+    {
+      script: (_call, input) => {
+        if (isCancel(input)) return output();
+        polls += 1;
+        return output({ stdout: panelJson([polls === 1 ? "job-7" : "job-8"]) });
+      },
+    },
+    ({ panels, calls }) =>
+      Effect.gen(function* () {
+        const { fiber } = yield* collect(panels);
+        yield* Fiber.interrupt(fiber);
+        const error = yield* Effect.flip(panels.runAction(cancelInput));
+        assert.equal(error.reason, "row-not-found");
+        assert.equal(calls.filter(isCancel).length, 0);
+      }),
+  );
+});
 
 it.effect("a runtime panel on a stopped runtime reports it and never starts the runtime", () =>
   scenario(
@@ -358,6 +444,277 @@ it.effect("a runtime panel on a stopped runtime reports it and never starts the 
         assert.equal(calls.length, 0);
         assert.equal(runtimeStarts(), 0);
         yield* Fiber.interrupt(fiber);
+      }),
+  ),
+);
+
+const runtimePanelRuntime: ProjectRuntimeConfig = {
+  ...devRuntime,
+  panels: [{ ...devRuntime.panels![0]!, runIn: "runtime" }],
+};
+
+const execIdIn = (input: ProcessRunInput) =>
+  /exec=([0-9a-f-]{36})/.exec((input.args ?? []).join("\n"))![1]!;
+
+const markerFor = (input: ProcessRunInput) =>
+  `T3_RUNTIME_PROCESS pid=5 pgid=5 exec=${execIdIn(input)}\n`;
+
+it.effect("an exit 125 before the marker is reported as the runtime failing", () =>
+  scenario(
+    { runtime: runtimePanelRuntime, script: () => exit(125, "container is gone\n") },
+    ({ panels, reports }) =>
+      Effect.gen(function* () {
+        const { updates, fiber } = yield* collect(panels);
+        assert.deepEqual(reports, [{ code: 125, markerSeen: false }]);
+        assert.include(updates[0]?.error ?? "", "container is gone");
+        yield* Fiber.interrupt(fiber);
+      }),
+  ),
+);
+
+it.effect("an exit 125 after the marker is the command's own and reports nothing", () =>
+  scenario(
+    {
+      runtime: runtimePanelRuntime,
+      script: (_call, input) => exit(125, `${markerFor(input)}boom\n`),
+    },
+    ({ panels, reports }) =>
+      Effect.gen(function* () {
+        const { updates, fiber } = yield* collect(panels);
+        assert.deepEqual(reports, []);
+        assert.include(updates[0]?.error ?? "", "boom");
+        assert.notInclude(updates[0]?.error ?? "", "T3_RUNTIME_PROCESS");
+        yield* Fiber.interrupt(fiber);
+      }),
+  ),
+);
+
+it.effect("a missing folder inside the runtime keeps its own message and reports nothing", () =>
+  scenario(
+    {
+      runtime: runtimePanelRuntime,
+      script: (_call, input) =>
+        exit(126, `${markerFor(input)}T3_RUNTIME_CWD_MISSING exec=${execIdIn(input)}\n`),
+    },
+    ({ panels, reports }) =>
+      Effect.gen(function* () {
+        const { updates, fiber } = yield* collect(panels);
+        assert.deepEqual(reports, []);
+        assert.include(
+          updates[0]?.error ?? "",
+          "The project folder is not available in the runtime",
+        );
+        yield* Fiber.interrupt(fiber);
+      }),
+  ),
+);
+
+it.effect("counts report a first poll that fails as zero with the error", () =>
+  scenario({ script: () => exit(127, "usher: not found") }, ({ panels }) =>
+    Effect.gen(function* () {
+      const counts: Array<RuntimePanelCounts> = [];
+      const fiber = yield* panels.streamCounts(subscription).pipe(
+        Stream.runForEach((update) => Effect.sync(() => void counts.push(update))),
+        Effect.forkChild,
+      );
+      yield* settle;
+      assert.deepEqual(counts, [{ running: 0, queued: 0, error: "usher: not found (exit 127)" }]);
+      yield* Fiber.interrupt(fiber);
+    }),
+  ),
+);
+
+it.effect("counts report a later failure with the last good counts, then clear on recovery", () =>
+  scenario(
+    {
+      script: (call) =>
+        call === 1 ? exit(127, "usher: not found") : output({ stdout: panelJson(["job-1"]) }),
+    },
+    ({ panels }) =>
+      Effect.gen(function* () {
+        const counts: Array<RuntimePanelCounts> = [];
+        const fiber = yield* panels.streamCounts(subscription).pipe(
+          Stream.runForEach((update) => Effect.sync(() => void counts.push(update))),
+          Effect.forkChild,
+        );
+        yield* settle;
+        yield* TestClock.adjust(`${REFRESH_SECONDS * 2} seconds`);
+        assert.deepEqual(counts, [
+          { running: 0, queued: 1, error: null },
+          { running: 0, queued: 1, error: "usher: not found (exit 127)" },
+          { running: 0, queued: 1, error: null },
+        ]);
+        yield* Fiber.interrupt(fiber);
+      }),
+  ),
+);
+
+const threadId = ThreadId.make("thread-a");
+const threadRuntime: ProjectRuntimeConfig = {
+  ...devRuntime,
+  panels: [
+    {
+      ...devRuntime.panels![0]!,
+      args: ["usherd", "status", "--format", "t3-panel", "--thread", "{threadId}"],
+    },
+  ],
+};
+const threadSubscription = { ...subscription, threadId };
+const otherProject = ProjectId.make("project-b");
+
+it.effect("a subscriber returning after everyone left does not see the stale snapshot", () =>
+  scenario(
+    {
+      runtime: threadRuntime,
+      threadShell: { projectId, worktreePath: null },
+      script: changingScript,
+    },
+    ({ panels }) =>
+      Effect.gen(function* () {
+        const first = yield* collect(panels, threadSubscription);
+        yield* Fiber.interrupt(first.fiber);
+        const second = yield* collect(panels, threadSubscription);
+        assert.deepEqual(
+          second.updates[0]?.result?.sections[0]?.rows.map((row) => row.id),
+          ["job-1"],
+        );
+        yield* Fiber.interrupt(second.fiber);
+      }),
+  ),
+);
+
+it.effect("a thread from another project fails runAction and stream with thread-mismatch", () =>
+  scenario(
+    {
+      runtime: threadRuntime,
+      threadShell: { projectId: otherProject, worktreePath: "/work/other" },
+      script: cancelScript(output()),
+    },
+    ({ panels, calls }) =>
+      Effect.gen(function* () {
+        const action = yield* Effect.flip(panels.runAction({ ...cancelInput, threadId }));
+        assert.equal(action.reason, "thread-mismatch");
+        const streaming = yield* Stream.runDrain(panels.stream(threadSubscription)).pipe(
+          Effect.forkChild,
+        );
+        yield* settle;
+        const streamed = streaming.pollUnsafe();
+        assert.isDefined(streamed);
+        assert.include(JSON.stringify(streamed), "thread-mismatch");
+        assert.equal(calls.length, 0);
+      }),
+  ),
+);
+
+it.effect("a thread with no shell still runs the action in the project root", () =>
+  scenario(
+    { runtime: threadRuntime, threadShell: null, script: cancelScript(output()) },
+    ({ panels, calls }) =>
+      Effect.gen(function* () {
+        const result = yield* panels.runAction({ ...cancelInput, threadId });
+        assert.deepEqual(result, { _tag: "Succeeded" });
+        assert.equal(calls.filter(isCancel).length, 1);
+      }),
+  ),
+);
+
+it.effect("an action receives the thread id even when the panel does not use it", () =>
+  scenario(
+    {
+      runtime: {
+        ...devRuntime,
+        panels: [
+          {
+            ...devRuntime.panels![0]!,
+            actions: {
+              cancel: {
+                ...devRuntime.panels![0]!.actions!.cancel!,
+                args: ["usherd", "cancel", "{rowId}", "--thread", "{threadId}"],
+              },
+            },
+          },
+        ],
+      },
+      threadShell: { projectId, worktreePath: "/work/app-wt" },
+      script: cancelScript(output()),
+    },
+    ({ panels, calls }) =>
+      Effect.gen(function* () {
+        const result = yield* panels.runAction({ ...cancelInput, threadId });
+        assert.deepEqual(result, { _tag: "Succeeded" });
+        assert.deepEqual(calls.find(isCancel)?.args, ["cancel", "job-7", "--thread", "thread-a"]);
+      }),
+  ),
+);
+
+const dashRowRuntime = (runIn: "host" | "runtime"): ProjectRuntimeConfig => ({
+  ...devRuntime,
+  panels: [
+    {
+      ...devRuntime.panels![0]!,
+      actions: { cancel: { ...devRuntime.panels![0]!.actions!.cancel!, runIn } },
+    },
+  ],
+});
+
+const dashRowScript = (_call: number, input: ProcessRunInput) =>
+  input.args?.includes("status") === true && input.args.includes("t3-panel")
+    ? output({ stdout: panelJson(["-rf"]) })
+    : output();
+
+it.effect("a host action on a row id starting with a dash fails unsafe-row and runs nothing", () =>
+  scenario({ runtime: dashRowRuntime("host"), script: dashRowScript }, ({ panels, calls }) =>
+    Effect.gen(function* () {
+      const error = yield* Effect.flip(panels.runAction({ ...cancelInput, rowId: "-rf" }));
+      assert.equal(error.reason, "unsafe-row");
+      assert.equal(calls.length, 1);
+    }),
+  ),
+);
+
+it.effect("a runtime action on a row id starting with a dash runs", () =>
+  scenario({ runtime: dashRowRuntime("runtime"), script: dashRowScript }, ({ panels, calls }) =>
+    Effect.gen(function* () {
+      const result = yield* panels.runAction({ ...cancelInput, rowId: "-rf" });
+      assert.deepEqual(result, { _tag: "Succeeded" });
+      assert.equal(calls.length, 2);
+      assert.include(calls[1]?.args ?? [], "-rf");
+    }),
+  ),
+);
+
+it.effect("projects sharing a runtime share one poller for the usher panel", () =>
+  scenario({ script: changingScript }, ({ panels, calls }) =>
+    Effect.gen(function* () {
+      const first = yield* collect(panels);
+      const second = yield* collect(panels, { ...subscription, projectId: otherProject });
+      assert.equal(calls.length, 1);
+      yield* TestClock.adjust(`${REFRESH_SECONDS} seconds`);
+      assert.equal(calls.length, 2);
+      yield* Fiber.interrupt(first.fiber);
+      yield* Fiber.interrupt(second.fiber);
+    }),
+  ),
+);
+
+it.effect("a panel that uses a project placeholder polls once per project", () =>
+  scenario(
+    {
+      runtime: {
+        ...devRuntime,
+        panels: [{ ...devRuntime.panels![0]!, args: ["usherd", "status", "{projectRoot}"] }],
+      },
+      script: changingScript,
+    },
+    ({ panels, calls }) =>
+      Effect.gen(function* () {
+        const first = yield* collect(panels);
+        const second = yield* collect(panels, { ...subscription, projectId: otherProject });
+        assert.equal(calls.length, 2);
+        yield* TestClock.adjust(`${REFRESH_SECONDS} seconds`);
+        assert.equal(calls.length, 4);
+        yield* Fiber.interrupt(first.fiber);
+        yield* Fiber.interrupt(second.fiber);
       }),
   ),
 );

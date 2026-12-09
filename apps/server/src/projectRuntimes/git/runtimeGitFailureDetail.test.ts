@@ -1,7 +1,7 @@
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { assert, describe, it } from "@effect/vitest";
-import { GitCommandError } from "@t3tools/contracts";
+import { GitCommandError, ProjectId, RuntimeMissingError } from "@t3tools/contracts";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as PlatformError from "effect/PlatformError";
@@ -33,6 +33,16 @@ describe("runtimeGitFailureDetail", () => {
   it("returns the runtime's message from a nested cause chain", () => {
     assert.equal(runtimeGitFailureDetail(spawnFailure), unavailable.message);
     assert.equal(runtimeGitFailureDetail({ cause: { cause: unavailable } }), unavailable.message);
+  });
+
+  it("returns the message of a missing runtime in the cause chain", () => {
+    const missing = new RuntimeMissingError({
+      projectId: ProjectId.make("project-a"),
+      runtimeId: "dev",
+      from: "t3.json",
+      reason: "not-configured",
+    });
+    assert.equal(runtimeGitFailureDetail({ cause: { cause: missing } }), missing.message);
   });
 
   it("returns undefined when no runtime error is in the chain", () => {

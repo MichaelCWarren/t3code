@@ -43,6 +43,7 @@ import {
   defaultInstanceIdForDriver,
   isOrchestrationV2WorkActive,
   type OrchestrationV2GoalCommand,
+  type ProjectRuntimeTarget,
   mcpServerVariableRecord,
   OrchestrationV2ProviderGoal,
   parseGoalCommand,
@@ -62,8 +63,9 @@ import * as HostProcess from "@t3tools/shared/HostProcess";
 import { codexRuntimeAppServer } from "../../projectRuntimes/sessions/agentLaunch.ts";
 import {
   RuntimeSessions,
+  hostPathFromRuntime,
   runtimeCwd,
-  runtimeMcpEndpoint,
+  withRuntimeMcpEndpoint,
 } from "../../projectRuntimes/sessions/RuntimeSessions.ts";
 import {
   COMPUTER_USE_TOOL_SOURCE,
@@ -150,7 +152,7 @@ import {
   shouldPersistProviderEvent,
 } from "../../provider/EventNdjsonLogger.ts";
 import * as ProviderEventLoggers from "@t3tools/provider-core/server/ProviderEventLoggers";
-import { resolveCodexLaunchArgs } from "../../provider/codexLaunchArgs.ts";
+import { codexAppServerArgs, resolveCodexLaunchArgs } from "../../provider/codexLaunchArgs.ts";
 import {
   mergeProviderInstanceEnvironment,
   withVendorCliInstallPath,
@@ -237,19 +239,25 @@ function codexFileChangePatch(
 }
 
 // The prompt states the operation being approved; Codex's `reason` goes to the item's `reason`.
-function codexFileChangeApprovalPrompt(input: {
-  readonly grantRoot?: string | null;
-  readonly fileChanges?: CodexFileChangeKinds;
-}): string | undefined {
-  const entries = Object.entries(input.fileChanges ?? {}).toSorted(([left], [right]) =>
-    left.localeCompare(right),
-  );
+function codexFileChangeApprovalPrompt(
+  input: {
+    readonly grantRoot?: string | null;
+    readonly fileChanges?: CodexFileChangeKinds;
+  },
+  runtime: ProjectRuntimeTarget | undefined,
+): string | undefined {
+  const entries = Object.entries(input.fileChanges ?? {})
+    .map(([path, change]) => [hostPathFromRuntime(path, runtime), change] as const)
+    .toSorted(([left], [right]) => left.localeCompare(right));
   // The card scrolls, so every path is listed.
   const described = entries.map(([path, change]) => {
-    const movePath = change.type === "update" ? change.move_path : undefined;
+    const movePath = hostPathFromRuntime(
+      change.type === "update" ? change.move_path : undefined,
+      runtime,
+    );
     return movePath ? `${change.type} ${path} -> ${movePath}` : `${change.type} ${path}`;
   });
-  const grantRoot = input.grantRoot?.trim();
+  const grantRoot = hostPathFromRuntime(input.grantRoot?.trim(), runtime);
   return [...described, ...(grantRoot ? [`write ${grantRoot}`] : [])].join("\n") || undefined;
 }
 
@@ -1774,27 +1782,28 @@ function codexStdioMcpServerNames(mcpServers: unknown): ReadonlyArray<string> {
     .map(([name]) => name);
 }
 
-function codexThreadRuntimeParams(input: {
+export function codexThreadRuntimeParams(input: {
   readonly threadId: ThreadId | null;
   readonly mcpSession: McpProviderSession.McpProviderSessionConfig | undefined;
   readonly stdioMcpServers?: ReadonlyArray<string>;
   readonly modelSelection?: { readonly model: string };
   readonly runtimePolicy?: ProviderAdapter.ProviderAdapterV2RuntimePolicy;
+  /** Where MCP URLs point when no policy is given; `cwd` is never mapped from it. */
+  readonly runtime?: ProjectRuntimeTarget | undefined;
   readonly reasoningEffort?: string | undefined;
 }): {
   readonly cwd?: string;
   readonly model?: string;
   readonly config: Readonly<Record<string, Schema.Json>>;
 } {
-  const { mcpSession } = input;
+  const mcpSession = withRuntimeMcpEndpoint(input.mcpSession, {
+    runtime: input.runtimePolicy?.runtime ?? input.runtime,
+  });
   const t3Server =
     mcpSession === undefined
       ? undefined
       : {
-          url:
-            input.runtimePolicy === undefined
-              ? mcpSession.endpoint
-              : runtimeMcpEndpoint(mcpSession.endpoint, input.runtimePolicy),
+          url: mcpSession.endpoint,
           tool_timeout_sec: CODEX_T3_MCP_TOOL_TIMEOUT_SEC,
           http_headers: { Authorization: mcpSession.authorizationHeader },
         };
@@ -2130,12 +2139,17 @@ export const layerAppServerClientFactory: Layer.Layer<
           ...(input.settings.homePath ? { CODEX_HOME: input.settings.homePath } : {}),
         };
         const binaryPath = input.settings.binaryPath || "codex";
-        const args = yield* resolveCodexAppServerArgs({
-          binaryPath,
-          launchArgs: resolveCodexLaunchArgs(input.settings.launchArgs, input.environment),
-          cwd: yield* HostProcess.WorkingDirectory,
-          environment,
-        }).pipe(Effect.provideService(ChildProcessSpawner.ChildProcessSpawner, spawner));
+        const launchArgs = resolveCodexLaunchArgs(input.settings.launchArgs, input.environment);
+        // The host's Codex version says nothing about the runtime's, so a runtime launch skips the probe.
+        const args =
+          input.runtimePolicy.runtime === undefined
+            ? yield* resolveCodexAppServerArgs({
+                binaryPath,
+                launchArgs,
+                cwd: yield* HostProcess.WorkingDirectory,
+                environment,
+              }).pipe(Effect.provideService(ChildProcessSpawner.ChildProcessSpawner, spawner))
+            : codexAppServerArgs(launchArgs, null);
         const runtimeLaunch =
           input.runtimePolicy.runtime === undefined
             ? undefined
@@ -4802,7 +4816,19 @@ export const makeCodexAdapterV2 = Effect.fn("makeCodexAdapterV2")(function* (
               { type: "fileChange" }
             >,
           ) {
-            const firstChange = item.changes[0];
+            const { runtime } = context.input.runtimePolicy;
+            const changes = item.changes.map((change) => ({
+              ...change,
+              path: hostPathFromRuntime(change.path, runtime),
+              kind:
+                change.kind.type === "update" && change.kind.move_path != null
+                  ? {
+                      ...change.kind,
+                      move_path: hostPathFromRuntime(change.kind.move_path, runtime),
+                    }
+                  : change.kind,
+            }));
+            const firstChange = changes[0];
             if (firstChange === undefined) {
               return null;
             }
@@ -4856,11 +4882,11 @@ export const makeCodexAdapterV2 = Effect.fn("makeCodexAdapterV2")(function* (
               fileName: firstChange.path,
               // A lone added or deleted file's contents can themselves look like a patch.
               diffStr:
-                item.changes.length > 1 ||
+                changes.length > 1 ||
                 (firstChange.kind.type !== "update" && firstChange.diff.length > 0)
-                  ? codexFileChangePatch(item.changes)
+                  ? codexFileChangePatch(changes)
                   : firstChange.diff,
-              changes: item.changes.map((change) => {
+              changes: changes.map((change) => {
                 const movePath = change.kind.type === "update" ? change.kind.move_path : undefined;
                 return movePath
                   ? { operation: change.kind.type, path: movePath, oldPath: change.path }
@@ -6808,10 +6834,13 @@ export const makeCodexAdapterV2 = Effect.fn("makeCodexAdapterV2")(function* (
               nativeRequestId: payload.itemId,
               requestKind: "file-change",
               prompt:
-                codexFileChangeApprovalPrompt({
-                  ...payload,
-                  fileChanges: context.fileChangeKindsByItem.get(payload.itemId) ?? {},
-                }) ?? null,
+                codexFileChangeApprovalPrompt(
+                  {
+                    ...payload,
+                    fileChanges: context.fileChangeKindsByItem.get(payload.itemId) ?? {},
+                  },
+                  context.input.runtimePolicy.runtime,
+                ) ?? null,
               reason: payload.reason,
             });
             const decision = yield* Deferred.make<ProviderApprovalDecision, never>();
@@ -7123,7 +7152,8 @@ export const makeCodexAdapterV2 = Effect.fn("makeCodexAdapterV2")(function* (
               nativeItemId: payload.callId,
               nativeRequestId: payload.callId,
               requestKind: "file-change",
-              prompt: codexFileChangeApprovalPrompt(payload) ?? null,
+              prompt:
+                codexFileChangeApprovalPrompt(payload, context.input.runtimePolicy.runtime) ?? null,
               reason: payload.reason,
             });
             const decision = yield* Deferred.make<ProviderApprovalDecision, never>();
@@ -8534,6 +8564,7 @@ export const makeCodexAdapterV2 = Effect.fn("makeCodexAdapterV2")(function* (
                   threadId: turnInput.threadId,
                   mcpSession,
                   stdioMcpServers,
+                  runtime: turnInput.runtimePolicy.runtime,
                   reasoningEffort: codexReasoningEffort(models, turnInput.modelSelection),
                 }),
               }).pipe(withAppServerDeadline("thread/resume"));
@@ -8802,6 +8833,7 @@ export const makeCodexAdapterV2 = Effect.fn("makeCodexAdapterV2")(function* (
                       threadId: providerThread.appThreadId,
                       mcpSession,
                       stdioMcpServers,
+                      runtime: input.runtimePolicy.runtime,
                     }),
                   }),
                 ),
@@ -10217,6 +10249,7 @@ export const makeCodexAdapterV2 = Effect.fn("makeCodexAdapterV2")(function* (
                     threadId: threadInput.providerThread.appThreadId,
                     mcpSession: yield* readMcpSession(threadInput.providerThread.appThreadId),
                     stdioMcpServers,
+                    runtime: input.runtimePolicy.runtime,
                   }),
                 });
               }

@@ -1,5 +1,4 @@
 import {
-  RuntimeMissingError,
   RuntimePanelError,
   type ProjectId,
   type ProjectRuntimeConfig,
@@ -15,6 +14,7 @@ import {
 } from "@t3tools/contracts";
 import {
   expandProjectRuntimeArgs,
+  panelIsShared,
   panelUsesThreadId,
   projectRuntimePlaceholderValues,
   type ProjectRuntimePlaceholder,
@@ -42,10 +42,11 @@ import {
   ProcessTimeoutError,
   type ProcessRunOutput,
 } from "../../processRunner.ts";
-import { ProjectRuntimeResolver } from "../ProjectRuntimeResolver.ts";
+import { runHostExec } from "../hostExec.ts";
+import { ProjectRuntimeResolver, runtimeMissingError } from "../ProjectRuntimeResolver.ts";
 import {
   buildRuntimeExec,
-  isRuntimeCwdMissing,
+  inspectRuntimeStderr,
   isRuntimeFailureExit,
   runtimeDiagnostics,
 } from "../runtimeExec.ts";
@@ -130,16 +131,24 @@ const pollInputOf = (input: PollInput, panel: ProjectRuntimePanel): PollInput =>
   ...(panelUsesThreadId(panel) && input.threadId !== undefined ? { threadId: input.threadId } : {}),
 });
 
-const countPanelRows = (result: RuntimePanelResult): RuntimePanelCounts => {
-  const rows = result.sections.flatMap((section) => section.rows);
+const countPanelRows = (update: RuntimePanelUpdate): RuntimePanelCounts => {
+  const rows = update.result?.sections.flatMap((section) => section.rows) ?? [];
   return {
     running: rows.filter((row) => row.state === "running").length,
     queued: rows.filter((row) => row.state === "queued").length,
+    error: update.error,
   };
 };
 
-const keyOf = (input: PollInput) =>
-  JSON.stringify([input.runtimeId, input.projectId, input.panelId, input.threadId ?? null]);
+const keyOf = (input: PollInput, panel: ProjectRuntimePanel) =>
+  JSON.stringify([
+    input.runtimeId,
+    panelIsShared(panel) ? null : input.projectId,
+    input.panelId,
+    input.threadId ?? null,
+  ]);
+
+const ROW_VALUE_PLACEHOLDERS = ["rowId", "rowLabel", "sectionId"] as const;
 
 const encodeFingerprint = Schema.encodeSync(Schema.fromJsonString(Schema.Unknown));
 const isProcessSpawnError = Schema.is(ProcessSpawnError);
@@ -189,10 +198,7 @@ const make = Effect.gen(function* () {
     if (resolution.kind === "missing") {
       return yield* new RuntimePanelError({
         reason: "unknown-runtime",
-        message: new RuntimeMissingError({
-          projectId: input.projectId,
-          runtimeId: resolution.runtimeId,
-        }).message,
+        message: runtimeMissingError(input.projectId, resolution).message,
       });
     }
     if (resolution.kind === "host" || resolution.runtimeId !== input.runtimeId) {
@@ -204,11 +210,7 @@ const make = Effect.gen(function* () {
     const panel = resolution.runtime.panels?.find((candidate) => candidate.id === input.panelId);
     if (panel === undefined) {
       for (const [key, entry] of cache) {
-        if (
-          entry.projectId === input.projectId &&
-          entry.runtimeId === input.runtimeId &&
-          entry.panelId === input.panelId
-        ) {
+        if (entry.runtimeId === input.runtimeId && entry.panelId === input.panelId) {
           cache.delete(key);
         }
       }
@@ -225,12 +227,21 @@ const make = Effect.gen(function* () {
     } satisfies PanelTarget;
   });
 
-  const worktreePathOf = (threadId: ThreadId | undefined) =>
+  const worktreePathOf = (projectId: ProjectId, threadId: ThreadId | undefined) =>
     threadId === undefined
       ? Effect.succeed<string | null>(null)
       : projection.getThreadShell(threadId).pipe(
-          Effect.map((shell) => shell?.worktreePath ?? null),
           Effect.orElseSucceed(() => null),
+          Effect.flatMap((shell) =>
+            shell !== null && shell.projectId !== projectId
+              ? Effect.fail(
+                  new RuntimePanelError({
+                    reason: "thread-mismatch",
+                    message: "That thread belongs to another project.",
+                  }),
+                )
+              : Effect.succeed(shell?.worktreePath ?? null),
+          ),
         );
 
   const interpretOutput = Effect.fn("RuntimePanels.interpretOutput")(function* (input: {
@@ -238,25 +249,33 @@ const make = Effect.gen(function* () {
     readonly runtime: ProjectRuntimeConfig;
     readonly runIn: "host" | "runtime";
     readonly output: ProcessRunOutput;
+    /** The launch's exec id; set for runtime runs only. */
+    readonly execId: string | undefined;
     readonly timeoutSeconds: number;
   }) {
-    const { output } = input;
+    const { output, execId } = input;
     if (output.timedOut) return failedOutcome(`Timed out after ${input.timeoutSeconds} s`);
     const stderr =
-      input.runIn === "runtime"
-        ? (runtimeDiagnostics(output.stderr).diagnostics ?? "")
-        : output.stderr;
-    if (input.runIn === "runtime") {
-      if (isRuntimeFailureExit(input.runtime, output.code)) {
+      execId === undefined
+        ? output.stderr
+        : (runtimeDiagnostics(output.stderr, "", execId).diagnostics ?? "");
+    if (execId !== undefined) {
+      const inspected = inspectRuntimeStderr(output.stderr, execId);
+      if (isRuntimeFailureExit(input.runtime, output.code, inspected.markerSeen)) {
         const unavailable = yield* runtimes
-          .reportExecExit({ projectId: input.projectId, code: output.code, stderr: output.stderr })
+          .reportExecExit({
+            projectId: input.projectId,
+            code: output.code,
+            stderr: output.stderr,
+            markerSeen: inspected.markerSeen,
+          })
           .pipe(
             Effect.as(undefined),
             Effect.catch((error) => Effect.succeed(error.message)),
           );
         if (unavailable !== undefined) return failedOutcome(unavailable, output.code);
       }
-      if (isRuntimeCwdMissing(output.stderr)) {
+      if (inspected.cwdMissing) {
         return failedOutcome("The project folder is not available in the runtime", output.code);
       }
     }
@@ -301,7 +320,8 @@ const make = Effect.gen(function* () {
       readonly command: string;
       readonly args: ReadonlyArray<string>;
       readonly stdin: string | undefined;
-    } = { command, args, stdin: undefined };
+      readonly execId: string | undefined;
+    } = { command, args, stdin: undefined, execId: undefined };
     if (spec.runIn === "runtime") {
       if ((yield* runtimes.runState(target.runtimeId, target.workspaceRoot)) !== "running") {
         return failedOutcome("Runtime is stopped");
@@ -324,27 +344,26 @@ const make = Effect.gen(function* () {
         command: exec.success.command,
         args: exec.success.args,
         stdin: exec.success.stdinPreamble,
+        execId: exec.success.execId,
       };
     }
 
-    const outcome = yield* runner
-      .run({
-        command: spawned.command,
-        args: spawned.args,
-        ...(spec.runIn === "host" ? { cwd: target.workspaceRoot } : {}),
-        ...(spawned.stdin === undefined ? {} : { stdin: spawned.stdin }),
-        timeout: Duration.seconds(input.timeoutSeconds),
-        timeoutBehavior: "timedOutResult",
-        maxOutputBytes: input.maxOutputBytes,
-        outputMode: input.outputMode,
-      })
-      .pipe(Effect.result);
+    const outcome = yield* runHostExec(runner, {
+      command: spawned.command,
+      args: spawned.args,
+      ...(spec.runIn === "host" ? { cwd: target.workspaceRoot } : {}),
+      ...(spawned.stdin === undefined ? {} : { stdin: spawned.stdin }),
+      timeoutSeconds: input.timeoutSeconds,
+      maxOutputBytes: input.maxOutputBytes,
+      outputMode: input.outputMode,
+    }).pipe(Effect.result);
     if (outcome._tag === "Success") {
       return yield* interpretOutput({
         projectId: input.projectId,
         runtime: target.runtime,
         runIn: spec.runIn,
         output: outcome.success,
+        execId: spawned.execId,
         timeoutSeconds: input.timeoutSeconds,
       });
     }
@@ -367,7 +386,7 @@ const make = Effect.gen(function* () {
       target,
       spec: target.panel,
       values: threadId === undefined ? {} : { threadId },
-      worktreePath: yield* worktreePathOf(threadId),
+      worktreePath: yield* worktreePathOf(input.projectId, threadId),
       timeoutSeconds: PANEL_TIMEOUT_SECONDS,
       maxOutputBytes: PANEL_MAX_OUTPUT_BYTES,
       outputMode: "error",
@@ -422,7 +441,12 @@ const make = Effect.gen(function* () {
       yield* record(key, input, { _tag: "Failed", message: resolved.failure.message });
       return DEFAULT_REFRESH_SECONDS;
     }
-    yield* record(key, input, yield* runPanel(input, resolved.success));
+    const outcome = yield* runPanel(input, resolved.success).pipe(
+      Effect.catch((error) =>
+        Effect.succeed<PanelOutcome>({ _tag: "Failed", message: error.message }),
+      ),
+    );
+    yield* record(key, input, outcome);
     return resolved.success.panel.refreshSeconds ?? DEFAULT_REFRESH_SECONDS;
   });
 
@@ -468,6 +492,7 @@ const make = Effect.gen(function* () {
         }
         pollers.delete(key);
         yield* Fiber.interrupt(existing.fiber);
+        cache.delete(key);
       }),
     );
 
@@ -476,7 +501,10 @@ const make = Effect.gen(function* () {
       Effect.gen(function* () {
         const target = yield* resolveTarget(input);
         const pollInput = pollInputOf(input, target.panel);
-        const key = keyOf(pollInput);
+        const key = keyOf(pollInput, target.panel);
+        if (pollInput.threadId !== undefined) {
+          yield* worktreePathOf(input.projectId, pollInput.threadId);
+        }
         // Subscribed before the cache is read, so a publish in between is not lost.
         const subscription = yield* PubSub.subscribe(changes);
         yield* Effect.acquireRelease(retain(key, pollInput), () => release(key));
@@ -502,10 +530,30 @@ const make = Effect.gen(function* () {
         });
       }
       const pollInput = pollInputOf(input, target.panel);
-      const key = keyOf(pollInput);
-      const row = cache
-        .get(key)
-        ?.update.result?.sections.find((section) => section.id === input.sectionId)
+      const key = keyOf(pollInput, target.panel);
+      const live = pollers.has(key);
+      let result: RuntimePanelResult | null;
+      if (live) {
+        const update = cache.get(key)?.update;
+        if (update?.error != null) {
+          return yield* new RuntimePanelError({
+            reason: "panel-failed",
+            message: `The panel could not be refreshed, so its rows may be out of date: ${update.error}`,
+          });
+        }
+        result = update?.result ?? null;
+      } else {
+        const polled = yield* runPanel(pollInput, target);
+        if (polled._tag === "Failed") {
+          return yield* new RuntimePanelError({
+            reason: "panel-failed",
+            message: `The panel could not be refreshed, so its rows may be out of date: ${polled.message}`,
+          });
+        }
+        result = polled.result;
+      }
+      const row = result?.sections
+        .find((section) => section.id === input.sectionId)
         ?.rows.find((candidate) => candidate.id === input.rowId);
       if (row === undefined) {
         return yield* new RuntimePanelError({
@@ -519,27 +567,35 @@ const make = Effect.gen(function* () {
           message: `That row does not offer ${input.actionId}.`,
         });
       }
+      const worktreePath = yield* worktreePathOf(input.projectId, input.threadId);
+      const values = { rowId: row.id, rowLabel: row.label, sectionId: input.sectionId };
+      if (
+        action.runIn === "host" &&
+        ROW_VALUE_PLACEHOLDERS.some(
+          (name) =>
+            action.args.some((arg) => arg.includes(`{${name}}`)) && values[name].startsWith("-"),
+        )
+      ) {
+        return yield* new RuntimePanelError({
+          reason: "unsafe-row",
+          message: "That row's name starts with a dash, so it can't be passed to a command safely.",
+        });
+      }
       const outcome = yield* execute({
         projectId: input.projectId,
         target,
         spec: action,
         values: {
-          rowId: row.id,
-          rowLabel: row.label,
-          sectionId: input.sectionId,
+          ...values,
           ...(input.threadId === undefined ? {} : { threadId: input.threadId }),
         },
-        worktreePath: yield* worktreePathOf(input.threadId),
+        worktreePath,
         timeoutSeconds: ACTION_TIMEOUT_SECONDS,
         maxOutputBytes: ACTION_MAX_OUTPUT_BYTES,
         outputMode: "truncate",
       });
       const poller = pollers.get(key);
-      if (poller !== undefined) {
-        yield* Queue.offer(poller.wake, undefined);
-      } else {
-        yield* refresh(key, pollInput);
-      }
+      if (poller !== undefined) yield* Queue.offer(poller.wake, undefined);
       return outcome._tag === "Ok"
         ? ({ _tag: "Succeeded" } as const)
         : ({ _tag: "Failed", message: outcome.message, exitCode: outcome.exitCode } as const);
@@ -548,10 +604,12 @@ const make = Effect.gen(function* () {
 
   const streamCounts: RuntimePanels["Service"]["streamCounts"] = (input) =>
     stream(input).pipe(
-      Stream.filter((update) => update.result !== null),
-      Stream.map((update) => countPanelRows(update.result!)),
+      Stream.map(countPanelRows),
       Stream.changesWith(
-        (previous, next) => previous.running === next.running && previous.queued === next.queued,
+        (previous, next) =>
+          previous.running === next.running &&
+          previous.queued === next.queued &&
+          previous.error === next.error,
       ),
     );
 

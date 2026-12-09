@@ -2703,25 +2703,27 @@ export const layerWsRpc = (
               ? { "orchestration_v2.source_thread_id": command.sourceThreadId }
               : {}),
           }).pipe(
-            // Before the command queues, so the turn it starts finds the runtime approved.
-            Effect.andThen(runtimeStartApprovalWrites.approveForClientCommand(command)),
             Effect.andThen(
-              startup
-                .enqueueCommand(
-                  (command.type === "prepared-run.retry"
-                    ? threadLaunch.retryPreparation(command)
-                    : ThreadMessageIntake.dispatchCommand(
-                        ThreadManagementService.withCreationProvenance(command, {
-                          createdBy: "user",
-                          creationSource:
-                            "creationSource" in command ? command.creationSource : "web",
-                        }),
-                        {
-                          managesProviders:
-                            currentSession.scopes.includes(AuthProvidersManageScope),
-                        },
-                      )
-                  ).pipe(Effect.provide(intakeContext)),
+              // Approves before the command queues, so the turn it starts finds the runtime approved.
+              runtimeStartApprovalWrites
+                .withClientCommandApproval(
+                  command,
+                  startup.enqueueCommand(
+                    (command.type === "prepared-run.retry"
+                      ? threadLaunch.retryPreparation(command)
+                      : ThreadMessageIntake.dispatchCommand(
+                          ThreadManagementService.withCreationProvenance(command, {
+                            createdBy: "user",
+                            creationSource:
+                              "creationSource" in command ? command.creationSource : "web",
+                          }),
+                          {
+                            managesProviders:
+                              currentSession.scopes.includes(AuthProvidersManageScope),
+                          },
+                        )
+                    ).pipe(Effect.provide(intakeContext)),
+                  ),
                 )
                 .pipe(
                   Effect.tap((result) =>
@@ -2985,52 +2987,55 @@ export const layerWsRpc = (
             "orchestration_v2.project_id": input.projectId,
           }).pipe(
             Effect.andThen(
-              startup
-                .enqueueCommand(
-                  threadLaunch.resolveClientWorkspaceStrategy(input).pipe(
-                    Effect.tap((workspaceStrategy) =>
-                      threadLaunch.checkWorktreeBase({
-                        commandId: input.commandId,
-                        projectId: input.projectId,
-                        workspaceStrategy,
-                      }),
+              runtimeStartApprovalWrites
+                .withLaunchApproval(
+                  input.projectId,
+                  startup.enqueueCommand(
+                    threadLaunch.resolveClientWorkspaceStrategy(input).pipe(
+                      Effect.tap((workspaceStrategy) =>
+                        threadLaunch.checkWorktreeBase({
+                          commandId: input.commandId,
+                          projectId: input.projectId,
+                          workspaceStrategy,
+                        }),
+                      ),
+                      Effect.flatMap((workspaceStrategy) =>
+                        ThreadMessageIntake.launchThread({
+                          commandId: input.commandId,
+                          ...(input.threadId === undefined ? {} : { threadId: input.threadId }),
+                          ...(input.reuseExistingThread === undefined
+                            ? {}
+                            : { reuseExistingThread: input.reuseExistingThread }),
+                          projectId: input.projectId,
+                          title: input.title,
+                          ...(input.generateTitle === undefined
+                            ? {}
+                            : { generateTitle: input.generateTitle }),
+                          modelSelection: input.modelSelection,
+                          runtimeMode: input.runtimeMode,
+                          interactionMode: input.interactionMode,
+                          workspaceStrategy,
+                          ...(input.group === undefined ? {} : { group: input.group }),
+                          ...(input.initialMessage === undefined
+                            ? {}
+                            : {
+                                initialMessage: {
+                                  ...(input.initialMessage.messageId === undefined
+                                    ? {}
+                                    : { messageId: input.initialMessage.messageId }),
+                                  text: input.initialMessage.text,
+                                  attachments: input.initialMessage.attachments,
+                                  ...(input.initialMessage.context === undefined
+                                    ? {}
+                                    : { context: input.initialMessage.context }),
+                                },
+                              }),
+                          createdBy: "user",
+                          creationSource: input.creationSource ?? "web",
+                        }),
+                      ),
+                      Effect.provide(intakeContext),
                     ),
-                    Effect.flatMap((workspaceStrategy) =>
-                      ThreadMessageIntake.launchThread({
-                        commandId: input.commandId,
-                        ...(input.threadId === undefined ? {} : { threadId: input.threadId }),
-                        ...(input.reuseExistingThread === undefined
-                          ? {}
-                          : { reuseExistingThread: input.reuseExistingThread }),
-                        projectId: input.projectId,
-                        title: input.title,
-                        ...(input.generateTitle === undefined
-                          ? {}
-                          : { generateTitle: input.generateTitle }),
-                        modelSelection: input.modelSelection,
-                        runtimeMode: input.runtimeMode,
-                        interactionMode: input.interactionMode,
-                        workspaceStrategy,
-                        ...(input.group === undefined ? {} : { group: input.group }),
-                        ...(input.initialMessage === undefined
-                          ? {}
-                          : {
-                              initialMessage: {
-                                ...(input.initialMessage.messageId === undefined
-                                  ? {}
-                                  : { messageId: input.initialMessage.messageId }),
-                                text: input.initialMessage.text,
-                                attachments: input.initialMessage.attachments,
-                                ...(input.initialMessage.context === undefined
-                                  ? {}
-                                  : { context: input.initialMessage.context }),
-                              },
-                            }),
-                        createdBy: "user",
-                        creationSource: input.creationSource ?? "web",
-                      }),
-                    ),
-                    Effect.provide(intakeContext),
                   ),
                 )
                 .pipe(
@@ -3717,7 +3722,7 @@ export const layerWsRpc = (
         [WS_METHODS.serverCheckProjectRuntime]: (input) => runtimes.checkRuntime(input),
         [WS_METHODS.serverDetectProjectRuntime]: (input) => runtimes.detectRuntime(input.projectId),
         [WS_METHODS.runtimesStart]: (input) => runtimeStartApprovalWrites.start(input.projectId),
-        [WS_METHODS.runtimesStop]: (input) => runtimes.stop(input.projectId),
+        [WS_METHODS.runtimesStop]: (input) => runtimes.stop(input.projectId, "person"),
         [WS_METHODS.runtimesCheck]: (input) => runtimes.check(input.projectId),
         [WS_METHODS.subscribeRuntimePanel]: (input) => runtimePanels.stream(input),
         [WS_METHODS.subscribeRuntimePanelCounts]: (input) => runtimePanels.streamCounts(input),

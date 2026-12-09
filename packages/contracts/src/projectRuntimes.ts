@@ -97,17 +97,44 @@ export const ProjectRuntimePanelAction = Schema.Struct({
 });
 export type ProjectRuntimePanelAction = typeof ProjectRuntimePanelAction.Type;
 
+export const PROJECT_RUNTIME_MIN_REFRESH_SECONDS = 2;
+
 export const ProjectRuntimePanel = Schema.Struct({
   id: slugSchema,
   title: NonEmptyText,
   args: ArgList,
   runIn: PanelRunIn,
-  refreshSeconds: Schema.optionalKey(Schema.Int.check(Schema.isGreaterThanOrEqualTo(1))),
+  refreshSeconds: Schema.optionalKey(
+    Schema.Int.check(Schema.isGreaterThanOrEqualTo(PROJECT_RUNTIME_MIN_REFRESH_SECONDS)),
+  ),
   actions: Schema.optionalKey(Schema.Record(slugSchema, ProjectRuntimePanelAction)),
   /** Counts the panel's running and queued rows on the runtime's thread details row. */
   showInThreadDetails: Schema.optionalKey(Schema.Boolean),
 });
 export type ProjectRuntimePanel = typeof ProjectRuntimePanel.Type;
+
+export const PROJECT_RUNTIME_HOST_COMMAND_DEFAULT_TIMEOUT_SECONDS = 600;
+export const PROJECT_RUNTIME_HOST_COMMAND_MAX_TIMEOUT_SECONDS = 3600;
+
+export const ProjectRuntimeHostCommand = Schema.Struct({
+  label: NonEmptyText,
+  args: ArgList,
+  timeoutSeconds: Schema.optionalKey(
+    Schema.Int.check(
+      Schema.isBetween({ minimum: 1, maximum: PROJECT_RUNTIME_HOST_COMMAND_MAX_TIMEOUT_SECONDS }),
+    ),
+  ),
+});
+export type ProjectRuntimeHostCommand = typeof ProjectRuntimeHostCommand.Type;
+
+const isSlug = Schema.is(slugSchema);
+
+/** A slug key schema would silently drop a bad name; the whole map must fail instead. */
+const ProjectRuntimeHostCommands = Schema.Record(Schema.String, ProjectRuntimeHostCommand).check(
+  Schema.makeFilter((commands) => Object.keys(commands).every(isSlug), {
+    expected: "host command names that are slugs",
+  }),
+);
 
 export const ProjectRuntimeConfig = Schema.Struct({
   displayName: NonEmptyText,
@@ -115,6 +142,7 @@ export const ProjectRuntimeConfig = Schema.Struct({
   status: ProjectRuntimeStatusCommand,
   start: ProjectRuntimeCommand,
   stop: Schema.optionalKey(ProjectRuntimeCommand),
+  ports: Schema.optionalKey(ProjectRuntimeCommand),
   exec: ProjectRuntimeExec,
   hostAddress: Schema.optionalKey(NonEmptyText),
   pathMap: Schema.optionalKey(Schema.Array(ProjectRuntimePathMapEntry)),
@@ -123,11 +151,34 @@ export const ProjectRuntimeConfig = Schema.Struct({
   env: Schema.optionalKey(Schema.Record(ProviderInstanceEnvironmentVariableName, Schema.String)),
   envPassthrough: Schema.optionalKey(Schema.Array(ProviderInstanceEnvironmentVariableName)),
   panels: Schema.optionalKey(Schema.Array(ProjectRuntimePanel)),
+  /** Commands the agent asks to run on the host by name. */
+  hostCommands: Schema.optionalKey(ProjectRuntimeHostCommands),
 });
 export type ProjectRuntimeConfig = typeof ProjectRuntimeConfig.Type;
 
 const decodeRuntimeId = Schema.decodeUnknownOption(ProjectRuntimeId);
 const decodeRuntimeConfig = Schema.decodeUnknownOption(ProjectRuntimeConfig);
+
+/** A runtime saved before the poll floor existed keeps loading, with its panels polled at the floor. */
+const raisePanelRefreshToFloor = (value: unknown): unknown => {
+  if (typeof value !== "object" || value === null) return value;
+  const panels = (value as { readonly panels?: unknown }).panels;
+  if (!Array.isArray(panels)) return value;
+  return {
+    ...value,
+    panels: panels.map((panel: unknown) => {
+      if (typeof panel !== "object" || panel === null) return panel;
+      const refreshSeconds = (panel as { readonly refreshSeconds?: unknown }).refreshSeconds;
+      return typeof refreshSeconds === "number" &&
+        refreshSeconds < PROJECT_RUNTIME_MIN_REFRESH_SECONDS
+        ? { ...panel, refreshSeconds: PROJECT_RUNTIME_MIN_REFRESH_SECONDS }
+        : panel;
+    }),
+  };
+};
+
+const decodeSavedRuntimeConfig = (value: unknown) =>
+  decodeRuntimeConfig(raisePanelRefreshToFloor(value));
 
 /** Bad entries drop alone, so a hand edit cannot reset the whole settings file. */
 export const ProjectRuntimes = Schema.Record(Schema.String, Schema.Unknown).pipe(
@@ -141,7 +192,7 @@ export const ProjectRuntimes = Schema.Record(Schema.String, Schema.Unknown).pipe
         const kept: Record<ProjectRuntimeId, ProjectRuntimeConfig> = {};
         for (const [key, value] of Object.entries(entries)) {
           const id = decodeRuntimeId(key);
-          const config = decodeRuntimeConfig(value);
+          const config = decodeSavedRuntimeConfig(value);
           if (Option.isSome(id) && Option.isSome(config)) kept[id.value] = config.value;
         }
         return kept;
@@ -156,7 +207,9 @@ export const invalidProjectRuntimeIds = (raw: unknown): ReadonlyArray<string> =>
   const runtimes = (raw as { readonly runtimes?: unknown }).runtimes;
   if (typeof runtimes !== "object" || runtimes === null || Array.isArray(runtimes)) return [];
   return Object.entries(runtimes).flatMap(([key, value]) =>
-    Option.isSome(decodeRuntimeId(key)) && Option.isSome(decodeRuntimeConfig(value)) ? [] : [key],
+    Option.isSome(decodeRuntimeId(key)) && Option.isSome(decodeSavedRuntimeConfig(value))
+      ? []
+      : [key],
   );
 };
 

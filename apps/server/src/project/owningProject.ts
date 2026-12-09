@@ -70,10 +70,13 @@ export const makeFindGitCommonDir = Effect.gen(function* () {
  * matched through its main checkout, so a worktree kept outside the project still belongs to it.
  */
 export const makeFindOwningProject = Effect.gen(function* () {
+  const fs = yield* FileSystem.FileSystem;
   const path = yield* Path.Path;
   const projects = yield* ProjectStoreV2;
   const findDotGit = yield* makeFindDotGit;
   const findCommonDir = yield* makeFindGitCommonDir;
+
+  const realPath = (value: string) => fs.realPath(value).pipe(Effect.orElseSucceed(() => value));
 
   // Reads files only: git routing calls this inside the git spawner, where spawning git would recurse.
   return Effect.fn("findOwningProject")(function* (
@@ -86,20 +89,40 @@ export const makeFindOwningProject = Effect.gen(function* () {
     const mainRoot =
       path.basename(gitCommonDir) === ".git" ? path.dirname(gitCommonDir) : undefined;
     const candidates = ancestorsUpTo(path, directory, dotGit.top);
-    if (mainRoot !== undefined && mainRoot !== dotGit.top) {
-      const inMain = path.join(mainRoot, path.relative(dotGit.top, directory));
-      for (const candidate of ancestorsUpTo(path, inMain, mainRoot)) {
+    const addAll = (found: ReadonlyArray<string>) => {
+      for (const candidate of found) {
         if (!candidates.includes(candidate)) candidates.push(candidate);
       }
+    };
+    if (mainRoot !== undefined && mainRoot !== dotGit.top) {
+      addAll(
+        ancestorsUpTo(path, path.join(mainRoot, path.relative(dotGit.top, directory)), mainRoot),
+      );
     }
+    const realDirectory = yield* realPath(directory);
+    if (realDirectory !== directory) addAll(ancestorsUpTo(path, realDirectory, ""));
+    addAll(ancestorsUpTo(path, directory, ""));
+    const moduleMarker = `${path.sep}.git${path.sep}modules${path.sep}`;
+    const moduleIndex = gitCommonDir.indexOf(moduleMarker);
+    if (moduleIndex > 0) addAll(ancestorsUpTo(path, gitCommonDir.slice(0, moduleIndex), ""));
+
+    const found = (row: { readonly projectId: ProjectId; readonly workspaceRoot: string }) => ({
+      projectId: row.projectId,
+      workspaceRoot: row.workspaceRoot,
+      gitCommonDir,
+    });
     const rows = yield* projects
       .list({ workspaceRoots: candidates })
       .pipe(Effect.orElseSucceed(() => []));
     for (const candidate of candidates) {
       const row = rows.find((entry) => entry.workspaceRoot === candidate);
-      if (row !== undefined) {
-        return { projectId: row.projectId, workspaceRoot: row.workspaceRoot, gitCommonDir };
-      }
+      if (row !== undefined) return found(row);
+    }
+    const active = yield* projects.list().pipe(Effect.orElseSucceed(() => []));
+    const realRoots = yield* Effect.forEach(active, (row) => realPath(row.workspaceRoot));
+    for (const candidate of candidates) {
+      const index = realRoots.indexOf(candidate);
+      if (index >= 0) return found(active[index]!);
     }
     return undefined;
   });

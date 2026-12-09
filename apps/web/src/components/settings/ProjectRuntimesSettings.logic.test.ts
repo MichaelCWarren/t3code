@@ -10,6 +10,7 @@ import { describe, expect, it } from "vite-plus/test";
 import {
   argLinesFromText,
   draftFromRuntime,
+  newHostCommandDraft,
   newPanelActionDraft,
   newPanelDraft,
   newPathMapRowDraft,
@@ -39,6 +40,30 @@ describe("runtimeFromDraft", () => {
       expect(runtimeFromDraft(draftFromRuntime(runtime))).toEqual(Result.succeed(runtime));
     },
   );
+
+  it("keeps the ports command and its timeout", () => {
+    const ports = { args: ["docker", "port", "{name}"], timeoutSeconds: 20 } as const;
+    const result = runtimeFromDraft(draftFromRuntime({ ...preset("docker").runtime, ports }));
+    expect(Result.isSuccess(result) && result.success.ports).toEqual(ports);
+  });
+
+  it("omits ports when the draft has no ports arguments", () => {
+    const result = runtimeFromDraft({
+      ...draftFromRuntime(preset("docker").runtime),
+      portsArgs: "",
+    });
+    expect(Result.isSuccess(result) && "ports" in result.success).toBe(false);
+  });
+
+  it("rejects a ports timeout without arguments", () => {
+    const issues = issuesOf({
+      ...draftFromRuntime(preset("docker").runtime),
+      portsArgs: "",
+      portsTimeoutSeconds: "20",
+    });
+    expect(Object.keys(issues)).toEqual(["ports.timeoutSeconds"]);
+    expect(issues["ports.timeoutSeconds"]).toBe("Add ports arguments, or clear the timeout.");
+  });
 
   it("keeps an unset field unset and an explicitly empty one empty", () => {
     const bare = runtimeFromDraft(draftFromRuntime(preset("docker").runtime));
@@ -78,6 +103,49 @@ describe("runtimeFromDraft", () => {
     ]);
   });
 
+  it("round-trips host commands exactly", () => {
+    const runtime: ProjectRuntimeConfig = {
+      ...preset("dev").runtime,
+      hostCommands: {
+        a: { label: "A", args: ["x", " y "] },
+        b: { label: "B", args: ["z"], timeoutSeconds: 60 },
+      },
+    };
+    const result = runtimeFromDraft(draftFromRuntime(runtime));
+
+    expect(result).toEqual(Result.succeed(runtime));
+    expect(Result.isSuccess(result) && Object.keys(result.success.hostCommands ?? {})).toEqual([
+      "a",
+      "b",
+    ]);
+    expect(Result.isSuccess(result) && "timeoutSeconds" in result.success.hostCommands!.a!).toBe(
+      false,
+    );
+  });
+
+  it("saves no hostCommands key when the list is empty", () => {
+    const result = runtimeFromDraft(devDraft());
+    expect(Result.isSuccess(result) && "hostCommands" in result.success).toBe(false);
+  });
+
+  it("reports host command issues by row", () => {
+    const row = { ...newHostCommandDraft(), id: "release", label: "Release", args: "run" };
+    const issues = issuesOf({
+      ...devDraft(),
+      hostCommands: [
+        row,
+        { ...row },
+        { ...newHostCommandDraft(), id: "other", timeoutSeconds: "3601" },
+      ],
+    });
+    expect(Object.keys(issues).toSorted()).toEqual([
+      "hostCommands.1.id",
+      "hostCommands.2.args",
+      "hostCommands.2.label",
+      "hostCommands.2.timeoutSeconds",
+    ]);
+  });
+
   it("rejects duplicate action ids within a panel and a fractional exit code", () => {
     const action = { ...newPanelActionDraft(), id: "restart", label: "Restart", args: "restart" };
     const issues = issuesOf({
@@ -97,6 +165,19 @@ describe("runtimeFromDraft", () => {
       "exec.failureExitCode",
       "panels.0.actions.1.id",
     ]);
+  });
+});
+
+describe("panel refresh interval", () => {
+  const withRefresh = (refreshSeconds: string) => ({
+    ...devDraft(),
+    panels: [{ ...newPanelDraft(), id: "main", title: "Main", args: "ps", refreshSeconds }],
+  });
+
+  it("refuses 1 second and saves 2", () => {
+    expect(Object.keys(issuesOf(withRefresh("1")))).toEqual(["panels.0.refreshSeconds"]);
+    const saved = runtimeFromDraft(withRefresh("2"));
+    expect(Result.isSuccess(saved) && saved.success.panels?.[0]?.refreshSeconds).toBe(2);
   });
 });
 

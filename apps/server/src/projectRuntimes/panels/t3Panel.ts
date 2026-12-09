@@ -12,6 +12,7 @@ const MAX_SECTIONS = 8;
 const MAX_ROWS_PER_SECTION = 100;
 const MAX_TEXT_CHARS = 200;
 const MAX_TITLE_CHARS = 100;
+const MAX_ACTIONS_PER_ROW = 8;
 
 export type T3PanelDecode =
   | { readonly _tag: "Ok"; readonly result: RuntimePanelResult }
@@ -33,6 +34,13 @@ const finiteNumber = (value: unknown): number | undefined =>
   typeof value === "number" && Number.isFinite(value) ? value : undefined;
 
 const listOf = (value: unknown): ReadonlyArray<unknown> => (Array.isArray(value) ? value : []);
+
+const firstById = <T extends { readonly id: string }>(
+  items: ReadonlyArray<T>,
+): ReadonlyArray<T> => {
+  const seen = new Set<string>();
+  return items.filter((item) => !seen.has(item.id) && seen.add(item.id));
+};
 
 function decodeSummaryItem(raw: unknown): RuntimePanelSummaryItem | undefined {
   if (!isRecord(raw)) return undefined;
@@ -61,9 +69,13 @@ function decodeRow(raw: unknown): RuntimePanelRow | undefined {
   const endedAt = typeof raw.endedAt === "string" ? cut(raw.endedAt) : undefined;
   const estimate = finiteNumber(raw.estimateSeconds);
   const threadId = textOf(raw.threadId);
-  const actions = listOf(raw.actions)
-    .filter((action): action is string => typeof action === "string")
-    .map((action) => cut(action));
+  const actions = [
+    ...new Set(
+      listOf(raw.actions)
+        .filter((action): action is string => typeof action === "string")
+        .map((action) => cut(action)),
+    ),
+  ].slice(0, MAX_ACTIONS_PER_ROW);
   return {
     id,
     label,
@@ -86,9 +98,10 @@ function decodeSection(raw: unknown): RuntimePanelSection | undefined {
   return {
     id,
     title: cut(typeof raw.title === "string" ? raw.title : "", MAX_TITLE_CHARS),
-    rows: listOf(raw.rows)
-      .flatMap((row) => decodeRow(row) ?? [])
-      .slice(0, MAX_ROWS_PER_SECTION),
+    rows: firstById(listOf(raw.rows).flatMap((row) => decodeRow(row) ?? [])).slice(
+      0,
+      MAX_ROWS_PER_SECTION,
+    ),
   };
 }
 
@@ -110,9 +123,9 @@ export function decodeT3PanelV1(stdout: string): T3PanelDecode {
       summary: listOf(parsed.summary)
         .flatMap((item) => decodeSummaryItem(item) ?? [])
         .slice(0, MAX_SUMMARY_ITEMS),
-      sections: listOf(parsed.sections)
-        .flatMap((section) => decodeSection(section) ?? [])
-        .slice(0, MAX_SECTIONS),
+      sections: firstById(
+        listOf(parsed.sections).flatMap((section) => decodeSection(section) ?? []),
+      ).slice(0, MAX_SECTIONS),
     },
   };
 }

@@ -62,6 +62,8 @@ const clientLaunchHarness = (input: {
   readonly refusedByCeiling?: true;
   /** A thread making the call, instead of a client. */
   readonly callerThread?: OrchestrationV2ThreadShell;
+  /** The caller's agent runs in a runtime whose paths differ from the host's. */
+  readonly runtimePathMap?: McpInvocationContext.McpInvocationScope["runtimePathMap"];
 }) => {
   const projectId = ProjectId.make("project:client-target");
   const modelSelection = {
@@ -125,6 +127,7 @@ const clientLaunchHarness = (input: {
           : undefined,
       issuedAt: 0,
       capabilities: new Set(["orchestration" as const]),
+      ...(input.runtimePathMap === undefined ? {} : { runtimePathMap: input.runtimePathMap }),
     }),
     Layer.mock(ThreadManagement.ThreadManagementService)({
       // A thread exists once a launch started it.
@@ -649,6 +652,53 @@ it.effect("a launch retried with the same clientRequestId replays the first one"
     // Without a key every launch is new.
     expect(ids[3]).not.toEqual(ids[4]);
   }),
+);
+
+it.effect("a launch maps a worktree path the agent gave inside its runtime to the host", () =>
+  Effect.gen(function* () {
+    const fileSystem = yield* FileSystem.FileSystem;
+    const path = yield* Path.Path;
+    const root = yield* fileSystem.realPath(
+      yield* fileSystem.makeTempDirectoryScoped({ prefix: "t3-launch-runtime-worktree-" }),
+    );
+    const repo = path.join(root, "repo");
+    const worktree = path.join(root, "feature");
+    yield* fileSystem.makeDirectory(repo);
+
+    const launched: Array<ThreadLaunch.ThreadLaunchInput> = [];
+    const { projectId, dependencies } = clientLaunchHarness({
+      runtimeModeCeiling: "auto",
+      launched,
+      workspaceRoot: repo,
+      linked: true,
+      runtimePathMap: [{ hostPath: root, runtimePath: "/workspaces" }],
+    });
+    const git = yield* GitVcsDriver.GitVcsDriver.pipe(Effect.provide(dependencies));
+    for (const args of [
+      ["init", "-b", "main"],
+      ["-c", "user.email=t@t", "-c", "user.name=t", "commit", "--allow-empty", "-m", "init"],
+      ["worktree", "add", "-b", "feature", worktree],
+    ]) {
+      yield* git.execute({ operation: "test.setupRepo", cwd: repo, args });
+    }
+    const toolkit = yield* ProjectToolkit.pipe(
+      Effect.provide(
+        McpToolAccess.HandlersLayer.layer(ProjectHandlers.layer).pipe(Layer.provide(dependencies)),
+      ),
+    );
+    const result = yield* toolkit
+      .handle("t3_thread_launch", {
+        title: "Fix",
+        projectId,
+        workspaceStrategy: { type: "existing_worktree", worktreePath: "/workspaces/feature" },
+      })
+      .pipe(Stream.unwrap, Stream.runCollect, Effect.provide(dependencies));
+
+    expect(result.at(-1)?.result).toMatchObject({ projectId });
+    expect(launched.map((launch) => launch.workspaceStrategy)).toEqual([
+      { type: "existing_worktree", worktreePath: worktree },
+    ]);
+  }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
 );
 
 it.effect("a launch binds only an existing checkout that is one of the project's worktrees", () =>

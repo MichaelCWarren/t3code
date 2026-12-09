@@ -97,6 +97,7 @@ import { expandAssistantCitationsForProvider } from "@t3tools/shared/assistantCi
 import { isProjectRuntimeRetryableFailure } from "@t3tools/shared/projectRuntimes";
 import {
   keepProviderSessionId,
+  sharedProviderSessionId,
   RuntimeSessions,
 } from "../projectRuntimes/sessions/RuntimeSessions.ts";
 import { modelSwitchSince } from "./modelSwitch.ts";
@@ -243,6 +244,7 @@ import {
   isForkableSourceRunStatus,
   ThreadForkServiceV2,
 } from "./ThreadForkService.ts";
+import { cancelBlockingItem } from "./blockingTurnItems.ts";
 import { newGroupFor } from "./threadGroups.ts";
 import { planThreadDeletion } from "./ThreadDeletion.ts";
 import type * as ProviderAdapter from "@t3tools/provider-core/server/ProviderAdapter";
@@ -792,6 +794,7 @@ function commandThreadId(command: OrchestrationV2ServerCommand): ThreadId {
     case "link_request.record":
     case "feedback_request.record":
     case "handoff_request.record":
+    case "host_command.record":
       return command.threadId;
     case "thread.fork":
     case "thread.merge_back":
@@ -1963,12 +1966,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       ),
       Effect.orElseSucceed(() => undefined),
     );
-    return idAllocator.derive.providerSession({
-      providerInstanceId: input.providerInstanceId,
-      ...(runtime === undefined
-        ? {}
-        : { runtime: { runtimeId: runtime.runtimeId, projectRoot: runtime.projectRoot } }),
-    });
+    return sharedProviderSessionId(input.providerInstanceId, runtime);
   });
 
   const makeEvent =
@@ -6988,44 +6986,38 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
     }
   });
 
-  const dismissPendingSecretRequests = Effect.fn("Orchestrator.dismissPendingSecretRequests")(
-    function* (input: {
-      readonly command: Extract<
-        OrchestrationV2Command,
-        { readonly type: "message.dispatch" | "queued-message.promote-to-steer" | "run.interrupt" }
-      >;
-      readonly events: Ref.Ref<Array<OrchestrationV2DomainEvent>>;
-      readonly run: OrchestrationV2Run;
-      readonly now: DateTime.Utc;
-    }) {
-      const pending = yield* projectionStore
-        .getThreadRecords(input.command.threadId, ["turnItems"], {
-          turnItemTypes: ["secret_request"],
-          turnItemRunId: input.run.id,
-          turnItemStatuses: ["waiting"],
-        })
-        .pipe(mapDispatchError(input.command));
-      const emitEvent = emit(input.events, input.command);
-      for (const item of pending.turnItems) {
-        if (item.type !== "secret_request" || item.secretStatus !== "pending") continue;
-        yield* emitEvent({
-          type: "turn-item.updated",
-          threadId: input.command.threadId,
-          runId: input.run.id,
-          ...(item.nodeId === null ? {} : { nodeId: item.nodeId }),
-          providerInstanceId: input.run.providerInstanceId,
-          occurredAt: input.now,
-          payload: {
-            ...item,
-            status: "cancelled",
-            secretStatus: "cancelled",
-            completedAt: input.now,
-            updatedAt: input.now,
-          },
-        });
-      }
-    },
-  );
+  /** Cancels the turn items whose tool call blocks this run. */
+  const dismissBlockingItems = Effect.fn("Orchestrator.dismissBlockingItems")(function* (input: {
+    readonly command: Extract<
+      OrchestrationV2Command,
+      { readonly type: "message.dispatch" | "queued-message.promote-to-steer" | "run.interrupt" }
+    >;
+    readonly events: Ref.Ref<Array<OrchestrationV2DomainEvent>>;
+    readonly run: OrchestrationV2Run;
+    readonly now: DateTime.Utc;
+  }) {
+    const pending = yield* projectionStore
+      .getThreadRecords(input.command.threadId, ["turnItems"], {
+        turnItemTypes: ["secret_request", "host_command"],
+        turnItemRunId: input.run.id,
+        turnItemStatuses: ["waiting", "running"],
+      })
+      .pipe(mapDispatchError(input.command));
+    const emitEvent = emit(input.events, input.command);
+    for (const item of pending.turnItems) {
+      const cancelled = cancelBlockingItem(item, input.now);
+      if (cancelled === undefined) continue;
+      yield* emitEvent({
+        type: "turn-item.updated",
+        threadId: input.command.threadId,
+        runId: input.run.id,
+        ...(item.nodeId === null ? {} : { nodeId: item.nodeId }),
+        providerInstanceId: input.run.providerInstanceId,
+        occurredAt: input.now,
+        payload: cancelled,
+      });
+    }
+  });
 
   const dispatchSteerIntoRun = Effect.fn("Orchestrator.dispatchSteerIntoRun")(function* (input: {
     readonly command: Extract<
@@ -7334,13 +7326,15 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
           },
         });
       }
-      // User steers unblock a waiting `request_secret` call; background wakes and scheduled runs leave the card open.
+      // A user steer dismisses pending `request_secret` and running `t3_host_command` items.
+      // Background wakes and scheduled runs don't, but HostCommands still stops a running host
+      // command once any restart replaces the run's root.
       if (
         steerCarriesSelection &&
         input.createdBy === "user" &&
         input.scheduledTaskId === undefined
       ) {
-        yield* dismissPendingSecretRequests({
+        yield* dismissBlockingItems({
           command: input.command,
           events: input.events,
           run: targetRun,
@@ -7820,7 +7814,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         },
       });
     }
-    yield* dismissPendingSecretRequests({
+    yield* dismissBlockingItems({
       command: input.command,
       events: input.events,
       run: targetRun,
@@ -12293,6 +12287,111 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
     },
   );
 
+  /** Records or updates the turn item for a host command an agent ran. */
+  const dispatchHostCommandRecord = Effect.fn("orchestrationV2.dispatch.hostCommandRecord")(
+    function* (
+      command: Extract<OrchestrationV2InternalCommand, { readonly type: "host_command.record" }>,
+      events: Ref.Ref<Array<OrchestrationV2DomainEvent>>,
+    ) {
+      const mapProjectionError = Effect.mapError(
+        (cause: unknown) => new OrchestratorProjectionError({ threadId: command.threadId, cause }),
+      );
+      const projection = yield* projectionStore
+        .getThreadRecords(command.threadId, ["runs", "turnItems"], {
+          runIds: [command.runId],
+          turnItemTypes: ["host_command"],
+          messageRoles: [],
+        })
+        .pipe(mapProjectionError);
+      const fail = (cause: string) =>
+        new OrchestratorDispatchError({
+          commandId: command.commandId,
+          commandType: command.type,
+          cause,
+        });
+      const run = projection.runs.find((candidate) => candidate.id === command.runId);
+      const existing = projection.turnItems.find((item) => item.id === command.turnItemId);
+      const status = command.hostCommandStatus;
+      if (
+        existing !== undefined &&
+        (existing.type !== "host_command" || existing.runId !== command.runId)
+      ) {
+        return yield* fail(
+          `Turn item ${command.turnItemId} is not a host command of run ${command.runId}.`,
+        );
+      }
+      if (existing === undefined && status !== "running") {
+        return yield* fail(`Host command ${command.turnItemId} does not exist.`);
+      }
+      // Late records are no-ops, not errors: the runner, a steer, and recovery can race, and a
+      // late cancel must not overwrite a finished result nor a late result reopen a cancelled one.
+      if (
+        existing !== undefined &&
+        (existing.hostCommandStatus !== "running" || status === "running")
+      ) {
+        return;
+      }
+      if (run === undefined) return yield* fail(`Run ${command.runId} does not exist.`);
+      // Only a new record must sit on the run's current root. A restart replaces the root before
+      // HostCommands sees it, and its cancel record must still close the item.
+      if (existing === undefined && run.rootNodeId !== command.nodeId) {
+        return yield* fail(`Node ${command.nodeId} is not the root of run ${command.runId}.`);
+      }
+      const nodeId = existing?.nodeId ?? command.nodeId;
+      const now = yield* DateTime.now;
+      const providerTurnId =
+        existing === undefined
+          ? (providerTurnForRun(
+              yield* projectionStore
+                .getRunProviderRecords(command.threadId, command.runId, command.nodeId)
+                .pipe(mapProjectionError),
+              run,
+            )?.id ?? null)
+          : existing.providerTurnId;
+      const { exitCode, timedOut, outputTail, outputTruncated } = command;
+      const result =
+        status === "completed" || status === "failed"
+          ? { exitCode, timedOut, outputTail, outputTruncated }
+          : {};
+      // What ran is what the item records, so a later record cannot rewrite the command.
+      const asked = existing ?? command;
+      yield* emit(
+        events,
+        command,
+      )({
+        type: "turn-item.updated",
+        threadId: command.threadId,
+        runId: command.runId,
+        ...(nodeId === null ? {} : { nodeId }),
+        providerInstanceId: run.providerInstanceId,
+        occurredAt: now,
+        payload: {
+          id: command.turnItemId,
+          threadId: command.threadId,
+          runId: command.runId,
+          nodeId,
+          providerThreadId: existing?.providerThreadId ?? run.providerThreadId,
+          providerTurnId,
+          nativeItemRef: null,
+          parentItemId: null,
+          ordinal: existing?.ordinal ?? (yield* nextTurnItemOrdinal(projection)),
+          status,
+          title: asked.label,
+          startedAt: existing?.startedAt ?? now,
+          completedAt: status === "running" ? null : now,
+          updatedAt: now,
+          type: "host_command",
+          commandName: asked.commandName,
+          label: asked.label,
+          args: asked.args,
+          cwd: asked.cwd,
+          hostCommandStatus: status,
+          ...result,
+        },
+      });
+    },
+  );
+
   /** Records or updates the card for a move an agent asked the user to make. */
   const dispatchHandoffRequestRecord = Effect.fn("orchestrationV2.dispatch.handoffRequestRecord")(
     function* (
@@ -15347,7 +15446,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
           })
       ).pipe(
         Effect.andThen(
-          dismissPendingSecretRequests({
+          dismissBlockingItems({
             command,
             events,
             run,
@@ -17904,6 +18003,9 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       case "handoff_request.record":
         yield* dispatchHandoffRequestRecord(command, events);
         break;
+      case "host_command.record":
+        yield* dispatchHostCommandRecord(command, events);
+        break;
       case "link_request.record":
         yield* dispatchLinkRequestRecord(command, events, effects);
         break;
@@ -18050,6 +18152,8 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
           command.type === "thread.guest-share.close" ||
           // A group the thread already has changes nothing; a launch claims its command id this way.
           command.type === "thread.group.set" ||
+          // A repeated status, or any update after a terminal one, is a no-op.
+          command.type === "host_command.record" ||
           (command.type === "thread.delete" && command.onlyIfUnused === true),
         (_planned) =>
           new OrchestratorDispatchError({

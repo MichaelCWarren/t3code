@@ -14,6 +14,7 @@ const { state, updateSettings, updateSettingsCommand } = vi.hoisted(() => ({
   state: {
     permissions: [] as string[],
     runtimes: {} as Record<string, unknown>,
+    os: "linux",
   },
   updateSettings: vi.fn(),
   updateSettingsCommand: { permissionAtom: () => null },
@@ -81,7 +82,12 @@ vi.mock(import("./SettingsScopeContext"), async (original) => ({
       environmentId: "env",
       label: "MAC1",
       connection: { phase: "connected" },
-      serverConfig: { environment: { capabilities: { projectRuntimeSettings: true } } },
+      serverConfig: {
+        environment: {
+          platform: { os: state.os },
+          capabilities: { projectRuntimeSettings: true },
+        },
+      },
     },
   })) as never,
 }));
@@ -95,6 +101,7 @@ const serverSentence =
 it("shows the server's sentence in an alert and keeps the draft when saving fails", async () => {
   state.permissions = [AuthSettingsWriteScope, AuthProvidersManageScope];
   state.runtimes = { dev };
+  state.os = "linux";
   updateSettings.mockResolvedValueOnce({
     _tag: "Failure",
     cause: Cause.fail(
@@ -120,12 +127,56 @@ it("shows the server's sentence in an alert and keeps the draft when saving fail
 it("offers no Add, Save or Remove without the providers grant", async () => {
   state.permissions = [AuthSettingsWriteScope];
   state.runtimes = { dev };
+  state.os = "linux";
   await using _screen = await render(<ProjectRuntimesSettingsPanel />);
 
   await expect.element(page.getByText("Limited permissions")).toBeVisible();
   await expect.element(page.getByLabelText("Name", { exact: true })).toHaveValue(dev.displayName);
   await expect.element(page.getByLabelText("Name", { exact: true })).toBeDisabled();
+  await expect.element(page.getByText("How the runtime reaches MAC1.")).toBeVisible();
+  await expect.element(page.getByLabelText("Ports arguments")).toBeVisible();
   for (const name of ["Add runtime", "Save", "Remove"]) {
     await expect.element(page.getByRole("button", { name })).not.toBeInTheDocument();
   }
+});
+
+it("says runtimes aren't supported when the server runs on Windows", async () => {
+  state.permissions = [AuthSettingsWriteScope, AuthProvidersManageScope];
+  state.runtimes = { dev };
+  state.os = "windows";
+  await using _screen = await render(<ProjectRuntimesSettingsPanel />);
+
+  await expect
+    .element(
+      page.getByText(
+        /Runtimes aren't supported when T3 Code runs on Windows\. Projects on MAC1 run on the host\./,
+      ),
+    )
+    .toBeVisible();
+  await expect.element(page.getByRole("button", { name: "Add runtime" })).not.toBeInTheDocument();
+});
+
+it("saves a host command added in the editor", async () => {
+  state.permissions = [AuthSettingsWriteScope, AuthProvidersManageScope];
+  state.runtimes = { dev };
+  state.os = "linux";
+  updateSettings.mockClear();
+  updateSettings.mockResolvedValueOnce({
+    _tag: "Success",
+    value: { runtimes: { dev } },
+  });
+  await using _screen = await render(<ProjectRuntimesSettingsPanel />);
+
+  await page.getByRole("button", { name: "Add host command" }).click();
+  await page.getByLabelText("Command name").fill("release-mac");
+  await page.getByLabelText("Command label").fill("Release on Mac");
+  await page.getByLabelText("Command arguments").fill("./release.sh\n{cwd}");
+  await page.getByRole("button", { name: "Save" }).click();
+
+  await vi.waitFor(() => expect(updateSettings).toHaveBeenCalledTimes(1));
+  const { input } = updateSettings.mock.calls[0]![0];
+  expect(input.patch.runtimes.dev.hostCommands["release-mac"]).toEqual({
+    label: "Release on Mac",
+    args: ["./release.sh", "{cwd}"],
+  });
 });

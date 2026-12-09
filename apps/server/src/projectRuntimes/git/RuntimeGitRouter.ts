@@ -1,10 +1,11 @@
-import type {
-  ProjectId,
-  ProjectRuntimeId,
-  ProjectRuntimeTarget,
-  ServerSettings,
+import {
+  RuntimeMissingError,
+  type ProjectId,
+  type ProjectRuntimeId,
+  type ProjectRuntimeTarget,
+  type ServerSettings,
 } from "@t3tools/contracts";
-import { projectRuntimeRoutes } from "@t3tools/shared/projectRuntimes";
+import { hasProjectRuntimes, projectRuntimeRoutes } from "@t3tools/shared/projectRuntimes";
 import * as Clock from "effect/Clock";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
@@ -24,6 +25,7 @@ import {
   gitInvocationRunsHooks,
   parseGitInvocation,
   type GitCommandKind,
+  type GitHookEvents,
 } from "./gitCommandKind.ts";
 import { gitTempDirectory } from "./gitTempDirectory.ts";
 
@@ -40,22 +42,30 @@ export class RuntimeGitUnavailableError extends Schema.TaggedError<RuntimeGitUna
     runtimeId: Schema.String,
     runtimeName: Schema.String,
     projectRoot: Schema.String,
-    reason: Schema.Literals(["stopped", "failed", "start-failed", "start-not-approved"]),
+    reason: Schema.Literals([
+      "stopped",
+      "failed",
+      "start-failed",
+      "start-not-approved",
+      "folder-missing",
+    ]),
     detail: Schema.optional(Schema.String),
   },
 ) {
   override get message(): string {
-    const settingsPath = `Settings → Runtimes → ${this.runtimeName}`;
+    const settings = `${this.runtimeName}'s runtime settings`;
     const detail = this.detail === undefined ? "" : ` ${this.detail.trim()}`;
     switch (this.reason) {
       case "stopped":
-        return `Git can't run in ${this.runtimeName} because it is stopped. Start it, or change how git runs while it is stopped in ${settingsPath}.${detail}`;
+        return `Git can't run in ${this.runtimeName} because it is stopped. Start it, or change how git runs while it is stopped in ${settings}.${detail}`;
       case "failed":
-        return `Git can't run in ${this.runtimeName} because the runtime itself failed. Check it in ${settingsPath}, then try again.${detail}`;
+        return `Git can't run in ${this.runtimeName} because the runtime itself failed. Check ${settings}, then try again.${detail}`;
       case "start-failed":
-        return `Git can't run in ${this.runtimeName} because it could not be started. Check it in ${settingsPath}, then try again.${detail}`;
+        return `Git can't run in ${this.runtimeName} because it could not be started. Check ${settings}, then try again.${detail}`;
       case "start-not-approved":
-        return `Git can't run in ${this.runtimeName} because it is stopped. Start it from thread details or the Runtime tab, then try again.`;
+        return `Git can't run in ${this.runtimeName} because it is stopped. Start it or send a message in one of the project's threads, then try again.`;
+      case "folder-missing":
+        return `Git can't run in ${this.runtimeName} because the folder ${this.detail ?? this.projectRoot} doesn't exist inside the runtime. Check the runtime's mounts or path map.`;
     }
   }
 }
@@ -68,6 +78,7 @@ export interface RoutedGitPlan {
   readonly effectiveDirectory: string;
   readonly gitWhenStopped: "start" | "host" | "fail";
   readonly fallback: "none" | "start";
+  readonly background: boolean;
 }
 
 export type GitRoutePlan =
@@ -88,12 +99,16 @@ export interface RoutedGitProject {
 }
 
 export interface GitRuntimeRouter {
-  /** False while no runtime is configured, so git spawns can skip the router without tracing. */
-  readonly active: () => boolean;
+  /**
+   * False for a read-only call while no runtime is configured, so those spawns can skip the
+   * router without tracing. A mutating call still needs it to refuse a missing runtime.
+   */
+  readonly active: (args: ReadonlyArray<string>, cwd: string | undefined) => boolean;
   readonly plan: (input: {
     readonly args: ReadonlyArray<string>;
     readonly cwd: string | undefined;
-  }) => Effect.Effect<GitRoutePlan, RuntimeGitUnavailableError>;
+  }) => Effect.Effect<GitRoutePlan, RuntimeGitUnavailableError | RuntimeMissingError>;
+  /** Only for an exit before the marker; later exits are the command's own. */
   readonly runtimeFailed: (
     plan: RoutedGitPlan,
     exit: { readonly code: number | null; readonly stderr: string },
@@ -111,6 +126,25 @@ export interface GitRuntimeRouter {
    * files that would otherwise sit in a host-only folder.
    */
   readonly tempDirectory: (cwd: string) => Effect.Effect<string | undefined>;
+  /** True when `cwd` is a routed project whose runtime is not running. */
+  readonly backgroundBlocked: (cwd: string) => Effect.Effect<boolean>;
+  /**
+   * Where git runs for `cwd` now: "host", the runtime's key, or `undefined` for a routed project
+   * whose reads currently go to the host, so nothing is cached for it.
+   */
+  readonly versionKey: (cwd: string) => Effect.Effect<string | undefined>;
+  /** Why an automatic start would be refused, for a routed project whose runtime is not running. */
+  readonly startRefusal: (cwd: string) => Effect.Effect<
+    | {
+        readonly runtimeName: string;
+        readonly reason: "start-not-approved" | "stopped";
+      }
+    | undefined
+  >;
+  /** The runtime a `git worktree add` in `cwd` would run in, started if need be. */
+  readonly worktreeLayoutTarget: (
+    cwd: string,
+  ) => Effect.Effect<ProjectRuntimeTarget | undefined, RuntimeGitUnavailableError>;
 }
 
 /**
@@ -127,6 +161,22 @@ export const GitOnHost = Context.Reference<boolean>("t3/projectRuntimes/git/GitO
   defaultValue: () => false,
 });
 
+/** Git no person is waiting on: it never starts a runtime. */
+export const BackgroundGit = Context.Reference<boolean>("t3/projectRuntimes/git/BackgroundGit", {
+  defaultValue: () => false,
+});
+
+/** The call writes only scratch files, such as a temp index, so it is routed as read-only. */
+export const ScratchGit = Context.Reference<boolean>("t3/projectRuntimes/git/ScratchGit", {
+  defaultValue: () => false,
+});
+
+/** Routes and classifies a call like these args, for a read that guards a command still to run. */
+export const GitRoutedLike = Context.Reference<ReadonlyArray<string> | undefined>(
+  "t3/projectRuntimes/git/GitRoutedLike",
+  { defaultValue: () => undefined },
+);
+
 export const unavailableError = (
   target: Pick<ProjectRuntimeTarget, "runtimeId" | "runtime" | "projectRoot">,
   reason: RuntimeGitUnavailableError["reason"],
@@ -140,13 +190,49 @@ export const unavailableError = (
     ...(detail === undefined ? {} : { detail }),
   });
 
+const GIT_BOOLEANS: ReadonlySet<string> = new Set([
+  "true",
+  "false",
+  "yes",
+  "no",
+  "on",
+  "off",
+  "1",
+  "0",
+]);
+
+const parseHookConfig = (text: string) => {
+  let section: string | undefined;
+  let hooksPath: string | undefined;
+  let fsmonitor: string | undefined;
+  const events: Array<string> = [];
+  for (const raw of text.split(/\r?\n/)) {
+    const line = raw.trim();
+    if (line.startsWith("#") || line.startsWith(";")) continue;
+    const header = /^\[\s*([A-Za-z0-9.-]+)(?:\s+"[^"]*")?\s*\]/.exec(line);
+    if (header !== null) {
+      section = header[1]!.toLowerCase();
+      continue;
+    }
+    const entry = /^([A-Za-z][A-Za-z0-9-]*)\s*=\s*(.*)$/.exec(line);
+    if (entry === null) continue;
+    const key = entry[1]!.toLowerCase();
+    const value = entry[2]!.trim().replace(/^"(.*)"$/, "$1");
+    if (section === "core" && key === "hookspath") hooksPath = value;
+    if (section === "core" && key === "fsmonitor") fsmonitor = value;
+    if (section === "hook" && key === "event") events.push(value);
+  }
+  return { hooksPath, fsmonitor, events };
+};
+
 const isRuntimeGitUnavailable = Schema.is(RuntimeGitUnavailableError);
+const isRuntimeMissing = Schema.is(RuntimeMissingError);
 
 /** Walks the `.cause` chain of a failed spawn for the runtime's own message. */
 export const runtimeGitFailureDetail = (cause: unknown): string | undefined => {
   let current: unknown = cause;
   for (let depth = 0; depth < 8 && current !== undefined && current !== null; depth++) {
-    if (isRuntimeGitUnavailable(current)) return current.message;
+    if (isRuntimeGitUnavailable(current) || isRuntimeMissing(current)) return current.message;
     current = (current as { readonly cause?: unknown }).cause;
   }
   return undefined;
@@ -187,7 +273,7 @@ export const make = Effect.gen(function* () {
     Effect.forkScoped,
   );
 
-  const hasRuntimes = () => Object.keys(settings.runtimes ?? {}).length > 0;
+  const hasRuntimes = () => hasProjectRuntimes(settings.runtimes);
 
   const locations = new Map<string, LocationEntry>();
   const remember = (directory: string, entry: LocationEntry) => {
@@ -228,11 +314,10 @@ export const make = Effect.gen(function* () {
     return resolution;
   });
 
-  const resolveRoutedProject = Effect.fnUntraced(function* (directory: string) {
-    if (!hasRuntimes()) return undefined;
-    const location = yield* locate(directory);
-    if (location === undefined) return undefined;
-    const resolution = yield* resolveRunIn(location);
+  const routedFor = (
+    location: OwningProject,
+    resolution: Effect.Success<ReturnType<typeof resolveRunIn>>,
+  ) => {
     if (resolution.kind !== "runtime") return undefined;
     const routes = projectRuntimeRoutes(resolution.runtime);
     if (routes.git === "none") return undefined;
@@ -246,10 +331,55 @@ export const make = Effect.gen(function* () {
         runtime: resolution.runtime,
       } satisfies ProjectRuntimeTarget,
     };
+  };
+
+  const resolveRoutedProject = Effect.fnUntraced(function* (directory: string) {
+    if (!hasRuntimes()) return undefined;
+    const location = yield* locate(directory);
+    if (location === undefined) return undefined;
+    return routedFor(location, yield* resolveRunIn(location));
   });
 
   const runtimeState = (target: ProjectRuntimeTarget) =>
     runtimes.runState(target.runtimeId, target.projectRoot);
+
+  const hookEventCache = new Map<
+    string,
+    { readonly events: GitHookEvents; readonly expiresAt: number }
+  >();
+
+  const isFile = (file: string) =>
+    fs.stat(file).pipe(
+      Effect.map((info) => info.type === "File"),
+      Effect.orElseSucceed(() => false),
+    );
+
+  // Reads files only, never git: global and system config are not read.
+  const hookEvents = Effect.fnUntraced(function* (location: OwningProject, projectRoot: string) {
+    const now = yield* Clock.currentTimeMillis;
+    const cached = hookEventCache.get(location.gitCommonDir);
+    if (cached !== undefined && cached.expiresAt > now) return cached.events;
+    const text = yield* fs
+      .readFileString(path.join(location.gitCommonDir, "config"))
+      .pipe(Effect.orElseSucceed(() => ""));
+    const config = parseHookConfig(text);
+    const hooksDirectory =
+      config.hooksPath === undefined || config.hooksPath === ""
+        ? path.join(location.gitCommonDir, "hooks")
+        : path.resolve(projectRoot, config.hooksPath);
+    const hasHook = (name: string) =>
+      config.events.includes(name) ? Effect.succeed(true) : isFile(path.join(hooksDirectory, name));
+    const events: GitHookEvents = {
+      refUpdates: yield* hasHook("reference-transaction"),
+      indexWrites: yield* hasHook("post-index-change"),
+      fsmonitor:
+        config.fsmonitor !== undefined &&
+        config.fsmonitor !== "" &&
+        !GIT_BOOLEANS.has(config.fsmonitor.toLowerCase()),
+    };
+    hookEventCache.set(location.gitCommonDir, { events, expiresAt: now + RESOLUTION_TTL_MS });
+    return events;
+  });
 
   const startsInFlight = new Set<string>();
 
@@ -263,7 +393,12 @@ export const make = Effect.gen(function* () {
       Effect.asVoid,
       Effect.mapError((error) =>
         error._tag === "RuntimeStartNotApprovedError"
-          ? unavailableError(target, "start-not-approved")
+          ? unavailableError(
+              target,
+              error.reason === "stopped-by-person" || error.reason === "stopped-by-agent"
+                ? "stopped"
+                : "start-not-approved",
+            )
           : unavailableError(target, "start-failed", error.message),
       ),
     );
@@ -290,13 +425,39 @@ export const make = Effect.gen(function* () {
     args,
     cwd,
   }) {
-    if (!hasRuntimes()) return HOST_UNCHANGED;
     const invocation = parseGitInvocation(args, cwd);
-    const resolved = yield* resolveRoutedProject(invocation.effectiveDirectory);
+    const routedLike = yield* GitRoutedLike;
+    const effectiveArgs = routedLike ?? args;
+    const effectiveInvocation =
+      routedLike === undefined ? invocation : parseGitInvocation(routedLike, cwd);
+    const background = yield* BackgroundGit;
+    const kind = (yield* ScratchGit) ? "read-only" : classifyGitInvocation(effectiveInvocation);
+    // Read-only git with no runtimes must not touch the project store or the filesystem.
+    if (!hasRuntimes() && kind !== "mutating") return HOST_UNCHANGED;
+    const location = yield* locate(invocation.effectiveDirectory);
+    if (location === undefined) return HOST_UNCHANGED;
+    const resolution = yield* resolveRunIn(location);
+    if (resolution.kind === "missing") {
+      if (kind !== "mutating") return { _tag: "host", fallback: "host" } as const;
+      return yield* runtimes.reportMissing({
+        projectId: location.projectId,
+        projectRoot: location.workspaceRoot,
+        resolution,
+      });
+    }
+    const resolved = routedFor(location, resolution);
     if (resolved === undefined) return HOST_UNCHANGED;
     const { target, routes } = resolved;
-    if (routes.git === "hooks" && !gitInvocationRunsHooks(invocation, args)) return HOST_UNCHANGED;
-    const kind = classifyGitInvocation(invocation);
+    if (
+      routes.git === "hooks" &&
+      !gitInvocationRunsHooks(
+        effectiveInvocation,
+        effectiveArgs,
+        yield* hookEvents(location, target.projectRoot),
+      )
+    ) {
+      return HOST_UNCHANGED;
+    }
     const routed = (fallback: "none" | "start"): RoutedGitPlan => ({
       _tag: "routed",
       target,
@@ -305,10 +466,17 @@ export const make = Effect.gen(function* () {
       effectiveDirectory: invocation.effectiveDirectory,
       gitWhenStopped: routes.gitWhenStopped,
       fallback,
+      background,
     });
     if (kind === "mutating") {
       if (invocation.subcommand === "worktree") {
         yield* runtimes.reportWorktreeChange(target.projectId);
+      }
+      if (background) {
+        if ((yield* runtimeState(target)) !== "running") {
+          return yield* unavailableError(target, "stopped");
+        }
+        return routed("none");
       }
       yield* ensureStarted(target, invocation.subcommand);
       return routed("none");
@@ -318,8 +486,14 @@ export const make = Effect.gen(function* () {
       case "host":
         return { _tag: "host", fallback: "host" } as const;
       case "start":
-        yield* ensureStarted(target, invocation.subcommand);
-        return routed("start");
+        if (background) return { _tag: "host", fallback: "host" } as const;
+        return yield* ensureStarted(target, invocation.subcommand).pipe(
+          Effect.as(routed("start")),
+          Effect.catchIf(
+            (error) => error.reason === "stopped",
+            () => Effect.succeed({ _tag: "host", fallback: "host" } as const),
+          ),
+        );
       case "fail":
         return yield* unavailableError(target, "stopped");
     }
@@ -330,13 +504,18 @@ export const make = Effect.gen(function* () {
   )(function* (routedPlan, { code, stderr }) {
     const { target } = routedPlan;
     const detail = yield* runtimes
-      .reportExecExit({ projectId: target.projectId, code, stderr })
+      .reportExecExit({ projectId: target.projectId, code, stderr, markerSeen: false })
       .pipe(
         Effect.as(undefined),
         Effect.catch((error) => Effect.succeed(error.message)),
       );
     return {
-      fallback: routedPlan.kind === "mutating" ? "fail" : routedPlan.gitWhenStopped,
+      fallback:
+        routedPlan.kind === "mutating"
+          ? "fail"
+          : routedPlan.background && routedPlan.gitWhenStopped === "start"
+            ? "host"
+            : routedPlan.gitWhenStopped,
       error: unavailableError(target, "failed", detail),
     };
   });
@@ -386,8 +565,49 @@ export const make = Effect.gen(function* () {
     );
   });
 
+  const backgroundBlocked: GitRuntimeRouter["backgroundBlocked"] = Effect.fn(
+    "RuntimeGitRouter.backgroundBlocked",
+  )(function* (cwd) {
+    const resolved = yield* resolveRoutedProject(cwd);
+    return resolved !== undefined && (yield* runtimeState(resolved.target)) !== "running";
+  });
+
+  const versionKey: GitRuntimeRouter["versionKey"] = Effect.fn("RuntimeGitRouter.versionKey")(
+    function* (cwd) {
+      const resolved = yield* resolveRoutedProject(cwd);
+      if (resolved === undefined) return "host";
+      return (yield* routesReadsToRuntime(cwd))
+        ? runtimeKey(resolved.target.runtimeId, resolved.target.projectRoot)
+        : undefined;
+    },
+  );
+
+  const startRefusal: GitRuntimeRouter["startRefusal"] = Effect.fn("RuntimeGitRouter.startRefusal")(
+    function* (cwd) {
+      const resolved = yield* resolveRoutedProject(cwd);
+      if (resolved === undefined || (yield* runtimeState(resolved.target)) === "running") {
+        return undefined;
+      }
+      const reason = yield* runtimes.startBlocker(resolved.target.projectId);
+      return reason === undefined
+        ? undefined
+        : { runtimeName: resolved.target.runtime.displayName, reason };
+    },
+  );
+
+  const worktreeLayoutTarget: GitRuntimeRouter["worktreeLayoutTarget"] = Effect.fn(
+    "RuntimeGitRouter.worktreeLayoutTarget",
+  )(function* (cwd) {
+    const resolved = yield* resolveRoutedProject(cwd);
+    if (resolved === undefined) return undefined;
+    yield* runtimes.reportWorktreeChange(resolved.target.projectId);
+    yield* ensureStarted(resolved.target, "worktree");
+    return resolved.target;
+  });
+
   return {
-    active: hasRuntimes,
+    active: (args, cwd) =>
+      hasRuntimes() || classifyGitInvocation(parseGitInvocation(args, cwd)) === "mutating",
     plan,
     runtimeFailed,
     restart,
@@ -395,6 +615,10 @@ export const make = Effect.gen(function* () {
     routedProject,
     routesReadsToRuntime,
     tempDirectory,
+    backgroundBlocked,
+    versionKey,
+    startRefusal,
+    worktreeLayoutTarget,
   } satisfies GitRuntimeRouter;
 });
 
@@ -426,3 +650,38 @@ export const runsGitInRuntime = Effect.fn("RuntimeGitRouter.runsGitInRuntime")(f
   const router = (yield* GitRuntimeRouterSlot).current;
   return router !== undefined && (yield* router.routesReadsToRuntime(cwd));
 });
+
+/** Adds no service requirement: false when no router is installed or no runtime is configured. */
+export const runtimeGitSkipsBackground = Effect.fn("RuntimeGitRouter.skipsBackground")(function* (
+  cwd: string,
+) {
+  const router = (yield* GitRuntimeRouterSlot).current;
+  return (
+    router !== undefined && router.active(["status"], cwd) && (yield* router.backgroundBlocked(cwd))
+  );
+});
+
+/** Adds no service requirement: "host" when no router is installed or no runtime is configured. */
+export const runtimeGitVersionKey = Effect.fn("RuntimeGitRouter.versionKey")(function* (
+  cwd: string,
+) {
+  const router = (yield* GitRuntimeRouterSlot).current;
+  if (router === undefined || !router.active(["status"], cwd)) return "host";
+  return yield* router.versionKey(cwd);
+});
+
+/** Adds no service requirement: undefined when no router is installed. */
+export const runtimeGitStartRefusal = Effect.fn("RuntimeGitRouter.startRefusal")(function* (
+  cwd: string,
+) {
+  const router = (yield* GitRuntimeRouterSlot).current;
+  return router === undefined ? undefined : yield* router.startRefusal(cwd);
+});
+
+/** Adds no service requirement: undefined when no router is installed. */
+export const runtimeForWorktreeLayout = Effect.fn("RuntimeGitRouter.worktreeLayoutTarget")(
+  function* (cwd: string) {
+    const router = (yield* GitRuntimeRouterSlot).current;
+    return router === undefined ? undefined : yield* router.worktreeLayoutTarget(cwd);
+  },
+);

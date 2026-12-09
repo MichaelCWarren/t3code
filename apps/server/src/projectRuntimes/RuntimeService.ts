@@ -1,6 +1,5 @@
 import {
   RuntimeCommandError,
-  RuntimeMissingError,
   RuntimeNotConfiguredError,
   RuntimePathCheckError,
   RuntimeStartNotApprovedError,
@@ -13,24 +12,30 @@ import {
   type ProjectRuntimeDetectResult,
   type ProjectRuntimeId,
   type RuntimeError,
+  type RuntimeMissingError,
   type RuntimePathCheckSummary,
   type RuntimeProjectState,
   type RuntimeRunState,
+  type RuntimeStoppedBy,
   type ServerSettings,
 } from "@t3tools/contracts";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import {
   expandProjectRuntimeArgs,
+  hasProjectRuntimes,
   projectRuntimePlaceholderValues,
   toRuntimePath,
   projectRuntimeById,
 } from "@t3tools/shared/projectRuntimes";
+import * as Cause from "effect/Cause";
 import * as Clock from "effect/Clock";
 import * as Context from "effect/Context";
 import * as DateTime from "effect/DateTime";
-import * as Duration from "effect/Duration";
+import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
+import * as Exit from "effect/Exit";
 import * as FileSystem from "effect/FileSystem";
+import * as Fiber from "effect/Fiber";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as Path from "effect/Path";
@@ -39,17 +44,27 @@ import * as Semaphore from "effect/Semaphore";
 import * as Stream from "effect/Stream";
 import * as SubscriptionRef from "effect/SubscriptionRef";
 import * as SecureRandom from "effect/crypto/SecureRandom";
+import { HttpServer } from "effect/http";
 import * as ServerConfig from "../config.ts";
+import { ServerEnvironment } from "../environment/ServerEnvironment.ts";
+import { mcpHttpEndpoint } from "../mcp/McpSessionRegistry.ts";
 import { ProjectStoreV2 } from "../orchestration-v2/ProjectStore.ts";
 import { ProcessRunner, type ProcessRunError } from "../processRunner.ts";
 import { resolveClaudeHomePath } from "../provider/Drivers/ClaudeHome.ts";
 import { ServerSettingsService } from "../serverSettings.ts";
 import { isWithinRoot } from "../workspace/KnownWorkspaces.ts";
 import { resolveWorktreesDirectory } from "../worktreesDirectory.ts";
-import { ProjectRuntimeResolver, type ProjectRuntimeResolution } from "./ProjectRuntimeResolver.ts";
+import {
+  ProjectRuntimeResolver,
+  runtimeMissingError,
+  type ProjectRuntimeResolution,
+} from "./ProjectRuntimeResolver.ts";
+import { runHostExec } from "./hostExec.ts";
 import { isRuntimeFailureExit, runtimeDiagnostics, runtimeKey } from "./runtimeExec.ts";
 import { RuntimeStartApprovals } from "./RuntimeStartApprovals.ts";
+import { parseRuntimePorts, type RuntimePublishedPort } from "./runtimePorts.ts";
 import {
+  formatMcpUnreachableWarning,
   formatWorkdirWarning,
   runRuntimePathCheck,
   runtimeHostLabel,
@@ -65,6 +80,10 @@ const STOP_TIMEOUT_SECONDS = 120;
 const MAX_MESSAGE_CHARS = 2_000;
 // Long enough that a checkpoint's burst of git calls shares one status check.
 const READY_TTL_MS = 5_000;
+const RUNNING_PATTERN_INPUT_MAX_CHARS = 16_384;
+const PORTS_TIMEOUT_SECONDS = 10;
+const PORTS_CACHE_MS = 3_000;
+const START_CANCELLED_MESSAGE = "The start was cancelled before it finished.";
 
 type ProviderHomeLabel = "claudeHome" | "codexHome";
 
@@ -96,7 +115,10 @@ export class RuntimeService extends Context.Service<
       readonly onProgress?: (event: RuntimeProgressEvent) => Effect.Effect<void>;
     }) => Effect.Effect<RuntimeReady | null, RuntimeError>;
     readonly start: (projectId: ProjectId) => Effect.Effect<RuntimeProjectState, RuntimeError>;
-    readonly stop: (projectId: ProjectId) => Effect.Effect<RuntimeProjectState, RuntimeError>;
+    readonly stop: (
+      projectId: ProjectId,
+      by: RuntimeStoppedBy,
+    ) => Effect.Effect<RuntimeProjectState, RuntimeError>;
     readonly check: (projectId: ProjectId) => Effect.Effect<RuntimeProjectState, RuntimeError>;
     /** The last state seen for this runtime and project root; resolves nothing, runs no command. */
     readonly runState: (
@@ -107,12 +129,21 @@ export class RuntimeService extends Context.Service<
     readonly getProjectRuntime: (projectId: ProjectId) => Effect.Effect<{
       readonly resolution: ProjectRuntimeResolution;
       readonly state: RuntimeProjectState | undefined;
+      readonly projectRoot: string;
     } | null>;
+    /**
+     * Why an automatic start would be refused right now, from the same checks as `ensureReady`.
+     * Starts nothing; a host project, a missing runtime or an unreadable approval answers undefined.
+     */
+    readonly startBlocker: (
+      projectId: ProjectId,
+    ) => Effect.Effect<"start-not-approved" | "stopped" | undefined>;
     /** Call after an exec exits so a runtime failure is never reported as a command failure. */
     readonly reportExecExit: (input: {
       readonly projectId: ProjectId;
       readonly code: number | null;
       readonly stderr: string;
+      readonly markerSeen: boolean;
     }) => Effect.Effect<void, RuntimeUnavailableError>;
     /** Call when a worktree of the project is added or removed, so its folders are checked again. */
     readonly reportWorktreeChange: (projectId: ProjectId) => Effect.Effect<void>;
@@ -125,7 +156,25 @@ export class RuntimeService extends Context.Service<
     ) => Effect.Effect<ProjectRuntimeCheckResult>;
     /** What Auto would pick for the project. */
     readonly detectRuntime: (projectId: ProjectId) => Effect.Effect<ProjectRuntimeDetectResult>;
+    /**
+     * Registers the project's missing runtime so its state shows as an error, then fails with
+     * the error. Work that cannot run calls this so the state appears without waiting for a refresh.
+     */
+    readonly reportMissing: (input: {
+      readonly projectId: ProjectId;
+      readonly projectRoot: string;
+      readonly resolution: Extract<ProjectRuntimeResolution, { kind: "missing" }>;
+    }) => Effect.Effect<never, RuntimeMissingError>;
     readonly refresh: Effect.Effect<void>;
+    /** Runs each running runtime's ports command; runs nothing when none is running. */
+    readonly publishedPorts: Effect.Effect<
+      ReadonlyArray<{
+        readonly projectId: ProjectId;
+        readonly runtimeId: ProjectRuntimeId;
+        readonly port: number;
+        readonly url?: string;
+      }>
+    >;
     /** Changes only; refreshes while someone listens. */
     readonly streamStates: Stream.Stream<ReadonlyArray<RuntimeProjectState>>;
   }
@@ -139,12 +188,14 @@ interface Target {
   readonly runtime: ProjectRuntimeConfig;
   readonly source: "auto" | "chosen";
   readonly key: string;
+  readonly detectPath?: string;
 }
 
 interface KeyState {
   readonly state: RuntimeRunState;
   readonly since: string;
   readonly message?: string;
+  readonly stoppedBy?: RuntimeStoppedBy;
   readonly pathCheck?: RuntimePathCheckSummary;
 }
 
@@ -158,6 +209,11 @@ interface ReadySession {
   readonly runtime: ProjectRuntimeConfig;
   readonly readyUntil: number;
   readonly pathChecks: ReadonlyMap<string, RuntimePathCheckResult>;
+}
+
+interface InFlightStart {
+  fiber: Fiber.Fiber<void, RuntimeCommandError> | undefined;
+  readonly done: Deferred.Deferred<void, RuntimeCommandError>;
 }
 
 interface Snapshot {
@@ -174,7 +230,7 @@ const describeRunError = (error: ProcessRunError) =>
     : error.message;
 
 const isRunning = (runtime: ProjectRuntimeConfig, stdout: string) =>
-  new RegExp(runtime.status.runningPattern).test(stdout);
+  new RegExp(runtime.status.runningPattern).test(stdout.slice(0, RUNNING_PATTERN_INPUT_MAX_CHARS));
 
 const wireStateOf = (
   entry: Pick<Target, "projectId" | "source"> & { readonly runtimeId: string },
@@ -187,6 +243,7 @@ const wireStateOf = (
   since: key.since,
   ...(key.message === undefined ? {} : { message: key.message }),
   ...(key.pathCheck === undefined ? {} : { pathCheck: key.pathCheck }),
+  ...(key.state === "stopped" && key.stoppedBy !== undefined ? { stoppedBy: key.stoppedBy } : {}),
 });
 
 const toWireStates = (snapshot: Snapshot): ReadonlyArray<RuntimeProjectState> =>
@@ -214,11 +271,17 @@ const make = Effect.gen(function* () {
   const resolver = yield* ProjectRuntimeResolver;
   const settingsService = yield* ServerSettingsService;
   const startApprovals = yield* RuntimeStartApprovals;
+  const serverEnvironment = yield* ServerEnvironment;
   const serverConfig = yield* ServerConfig.ServerConfig;
   const path = yield* Path.Path;
   const home = yield* HostProcess.HomeDirectory;
   const hostEnvironment = yield* HostProcess.Environment;
   const platform = yield* HostProcess.Platform;
+  const mcpEndpoint = Option.getOrUndefined(
+    Option.map(yield* Effect.serviceOption(HttpServer.HttpServer), (server) =>
+      mcpHttpEndpoint(server.address),
+    ),
+  );
   const scope = yield* Effect.scope;
   const context = yield* Effect.context<
     ProcessRunner | Path.Path | FileSystem.FileSystem | SecureRandom.SecureRandom
@@ -238,12 +301,23 @@ const make = Effect.gen(function* () {
     return lock;
   };
 
+  const startsInFlight = new Map<string, InFlightStart>();
+
+  const lastTargets = new Map<string, Target>();
+  const portsLock = Semaphore.makeUnsafe(1);
+  const portsCache = new Map<
+    string,
+    { readonly expiresAt: number; readonly ports: ReadonlyArray<RuntimePublishedPort> }
+  >();
+
   const hostLabel = runtimeHostLabel(platform);
 
   // Any state other than running ends the session, so nothing cached outlives the runtime it saw.
   const readySessions = new Map<string, ReadySession>();
 
-  const register = (target: Pick<Target, "projectId" | "runtimeId" | "source" | "key">) =>
+  const register = (
+    target: Pick<Target, "projectId" | "source" | "key"> & { readonly runtimeId: string },
+  ) =>
     SubscriptionRef.update(snapshotRef, (snapshot) => ({
       ...snapshot,
       projects: new Map(snapshot.projects).set(target.projectId, {
@@ -259,6 +333,7 @@ const make = Effect.gen(function* () {
       readonly state: RuntimeRunState;
       readonly message?: string;
       readonly pathCheck?: RuntimePathCheckSummary | null;
+      readonly stoppedBy?: RuntimeStoppedBy;
     },
   ) {
     if (next.state !== "running") readySessions.delete(key);
@@ -278,6 +353,9 @@ const make = Effect.gen(function* () {
           ? { message: truncate(next.message) }
           : {}),
         ...(pathCheck === undefined ? {} : { pathCheck }),
+        ...(next.state === "stopped" && next.stoppedBy !== undefined
+          ? { stoppedBy: next.stoppedBy }
+          : {}),
       };
       return { ...snapshot, keys: new Map(snapshot.keys).set(key, state) };
     });
@@ -303,6 +381,16 @@ const make = Effect.gen(function* () {
       : Effect.succeed(state);
   });
 
+  const reportMissing: RuntimeService["Service"]["reportMissing"] = Effect.fn(
+    "RuntimeService.reportMissing",
+  )(function* ({ projectId, projectRoot, resolution }) {
+    const error = runtimeMissingError(projectId, resolution);
+    const key = runtimeKey(resolution.runtimeId, projectRoot);
+    yield* register({ projectId, runtimeId: resolution.runtimeId, source: "chosen", key });
+    yield* setState(key, { state: "error", message: error.message });
+    return yield* error;
+  });
+
   const resolveProject = Effect.fn("RuntimeService.resolveProject")(function* (
     projectId: ProjectId,
   ) {
@@ -324,6 +412,7 @@ const make = Effect.gen(function* () {
     runtime: resolution.runtime,
     source: resolution.source,
     key: runtimeKey(resolution.runtimeId, row.workspaceRoot),
+    ...(resolution.detectPath === undefined ? {} : { detectPath: resolution.detectPath }),
   });
 
   /** Host projects resolve to `undefined`; a missing runtime fails. */
@@ -331,13 +420,15 @@ const make = Effect.gen(function* () {
     const resolved = yield* resolveProject(projectId);
     if (resolved === undefined || resolved.resolution.kind === "host") return undefined;
     if (resolved.resolution.kind === "missing") {
-      return yield* new RuntimeMissingError({
+      return yield* reportMissing({
         projectId,
-        runtimeId: resolved.resolution.runtimeId,
+        projectRoot: resolved.row.workspaceRoot,
+        resolution: resolved.resolution,
       });
     }
     const target = toTarget(resolved.row, projectId, resolved.resolution);
     yield* register(target);
+    lastTargets.set(target.key, target);
     return target;
   });
 
@@ -384,20 +475,17 @@ const make = Effect.gen(function* () {
         diagnostics: `Unknown placeholders: ${expanded.placeholders.join(", ")}`,
       });
     }
-    const output = yield* runner
-      .run({
-        command: expanded.args[0]!,
-        args: expanded.args.slice(1),
-        timeout: Duration.seconds(command.timeoutSeconds ?? defaultTimeoutSeconds),
-        timeoutBehavior: "timedOutResult",
-        maxOutputBytes: 65_536,
-        outputMode: "truncate",
-      })
-      .pipe(
-        Effect.mapError((error) =>
-          commandError(target, step, { exitCode: null, diagnostics: describeRunError(error) }),
-        ),
-      );
+    const output = yield* runHostExec(runner, {
+      command: expanded.args[0]!,
+      args: expanded.args.slice(1),
+      timeoutSeconds: command.timeoutSeconds ?? defaultTimeoutSeconds,
+      maxOutputBytes: 65_536,
+      outputMode: "truncate",
+    }).pipe(
+      Effect.mapError((error) =>
+        commandError(target, step, { exitCode: null, diagnostics: describeRunError(error) }),
+      ),
+    );
     if (output.timedOut)
       return yield* commandError(target, step, { exitCode: null, timedOut: true });
     if (output.code !== 0) {
@@ -422,16 +510,18 @@ const make = Effect.gen(function* () {
     const state = isRunning(target.runtime, output.stdout)
       ? ("running" as const)
       : ("stopped" as const);
-    yield* setState(target.key, { state });
+    const stoppedBy =
+      state === "stopped"
+        ? yield* startApprovals.stoppedBy({
+            projectId: target.projectId,
+            runtimeId: target.runtimeId,
+          })
+        : undefined;
+    yield* setState(target.key, { state, ...(stoppedBy === undefined ? {} : { stoppedBy }) });
     return state;
   });
 
-  const startRuntime = Effect.fn("RuntimeService.startRuntime")(function* (
-    target: Target,
-    onProgress: ((event: RuntimeProgressEvent) => Effect.Effect<void>) | undefined,
-  ) {
-    yield* setState(target.key, { state: "starting" });
-    if (onProgress !== undefined) yield* onProgress({ _tag: "starting" });
+  const runStart = Effect.fn("RuntimeService.runStart")(function* (target: Target) {
     yield* recordFailure(
       target,
       runCommand(target, "start", target.runtime.start, START_TIMEOUT_SECONDS),
@@ -450,20 +540,111 @@ const make = Effect.gen(function* () {
     }
   });
 
-  const requireStartApproval = Effect.fn("RuntimeService.requireStartApproval")(function* (
+  const claimStart = (target: Target) =>
+    Effect.uninterruptible(
+      Effect.gen(function* () {
+        yield* setState(target.key, { state: "starting" });
+        const entry: InFlightStart = {
+          fiber: undefined,
+          done: yield* Deferred.make<void, RuntimeCommandError>(),
+        };
+        startsInFlight.set(target.key, entry);
+        const run = runStart(target).pipe(
+          Effect.onExit((exit) =>
+            Effect.gen(function* () {
+              const cancelled = Exit.isFailure(exit) && Cause.hasInterruptsOnly(exit.cause);
+              if (cancelled) {
+                yield* setState(target.key, { state: "error", message: START_CANCELLED_MESSAGE });
+              }
+              if (startsInFlight.get(target.key) === entry) startsInFlight.delete(target.key);
+              yield* Deferred.done(
+                entry.done,
+                cancelled
+                  ? Exit.fail(
+                      commandError(target, "start", {
+                        exitCode: null,
+                        diagnostics: START_CANCELLED_MESSAGE,
+                      }),
+                    )
+                  : exit,
+              );
+            }),
+          ),
+        );
+        // Detach the start so a caller's interruption cannot cancel the work other callers wait on.
+        entry.fiber = yield* Effect.forkIn(run, scope, { startImmediately: true });
+        return entry;
+      }),
+    );
+
+  const notApproved = Effect.fn("RuntimeService.notApproved")(function* (
     target: Target,
+    reason: "not-approved" | "definition-changed" | "stopped-by-person" | "stopped-by-agent",
   ) {
-    const approved = yield* startApprovals.isApproved({
-      projectId: target.projectId,
-      runtimeId: target.runtimeId,
-    });
-    if (approved) return;
+    const descriptor = yield* serverEnvironment.getDescriptor;
     return yield* new RuntimeStartNotApprovedError({
       projectId: target.projectId,
       runtimeId: target.runtimeId,
       displayName: target.runtime.displayName,
+      environmentLabel: descriptor.label,
+      reason,
     });
   });
+
+  const requireApproval = Effect.fn("RuntimeService.requireApproval")(function* (target: Target) {
+    const approval = yield* startApprovals.approval({
+      projectId: target.projectId,
+      runtimeId: target.runtimeId,
+      runtime: target.runtime,
+      projectRoot: target.projectRoot,
+      detectPath: target.detectPath,
+    });
+    if (approval === "approved") return;
+    return yield* notApproved(
+      target,
+      approval === "changed" ? "definition-changed" : "not-approved",
+    );
+  });
+
+  /** An automatic start follows neither kind of Stop. */
+  const requireAutomaticStart = Effect.fn("RuntimeService.requireAutomaticStart")(function* (
+    target: Target,
+  ) {
+    const stoppedBy = yield* startApprovals.stoppedBy({
+      projectId: target.projectId,
+      runtimeId: target.runtimeId,
+    });
+    if (stoppedBy !== undefined) {
+      return yield* notApproved(
+        target,
+        stoppedBy === "person" ? "stopped-by-person" : "stopped-by-agent",
+      );
+    }
+    yield* requireApproval(target);
+  });
+
+  const startBlocker: RuntimeService["Service"]["startBlocker"] = Effect.fn(
+    "RuntimeService.startBlocker",
+  )(
+    function* (projectId) {
+      const target = yield* resolveTarget(projectId);
+      if (target === undefined) return undefined;
+      const stoppedBy = yield* startApprovals.stoppedBy({
+        projectId: target.projectId,
+        runtimeId: target.runtimeId,
+      });
+      if (stoppedBy !== undefined) return "stopped" as const;
+      const approval = yield* startApprovals.approval({
+        projectId: target.projectId,
+        runtimeId: target.runtimeId,
+        runtime: target.runtime,
+        projectRoot: target.projectRoot,
+        detectPath: target.detectPath,
+      });
+      return approval === "approved" ? undefined : ("start-not-approved" as const);
+    },
+    Effect.orElseSucceed(() => undefined),
+  );
 
   const pathsToCheck = Effect.fn("RuntimeService.pathsToCheck")(function* (
     target: Target,
@@ -521,6 +702,7 @@ const make = Effect.gen(function* () {
       runtime: target.runtime,
       runtimeId: target.runtimeId,
       projectRoot: target.projectRoot,
+      ...(mcpEndpoint === undefined ? {} : { mcpEndpoint }),
       paths,
       defaultHomes,
     }).pipe(
@@ -539,6 +721,7 @@ const make = Effect.gen(function* () {
       checkedAt: DateTime.formatIso(yield* DateTime.now),
       checkedCount: result.checkedCount,
       problems: result.problems,
+      ...(result.mcpUnreachable === undefined ? {} : { mcpUnreachable: result.mcpUnreachable }),
     };
     if (result.problems.length > 0) {
       readySessions.delete(target.key);
@@ -559,16 +742,20 @@ const make = Effect.gen(function* () {
       });
       return { result, error };
     }
+    const warnings = [
+      ...(result.warning === undefined
+        ? []
+        : [formatWorkdirWarning(target.runtime.displayName, result.warning)]),
+      ...(result.mcpUnreachable === undefined
+        ? []
+        : [formatMcpUnreachableWarning(target.runtime.displayName, result.mcpUnreachable.url)]),
+    ];
     yield* setState(target.key, {
       state: "running",
       pathCheck:
-        result.warning === undefined
+        warnings.length === 0
           ? { status: "ok", ...checked }
-          : {
-              status: "warning",
-              message: truncate(formatWorkdirWarning(target.runtime.displayName, result.warning)),
-              ...checked,
-            },
+          : { status: "warning", message: truncate(warnings.join(" ")), ...checked },
     });
     return { result, error: undefined };
   });
@@ -588,16 +775,32 @@ const make = Effect.gen(function* () {
       readySessions.delete(target.key);
       return undefined;
     };
+    const pending = yield* withLock(
+      target.key,
+      Effect.gen(function* () {
+        const inFlight = startsInFlight.get(target.key);
+        if (inFlight !== undefined) {
+          if (onProgress !== undefined) yield* onProgress({ _tag: "starting" });
+          return { start: inFlight, refreshed: true };
+        }
+        if ((currentSession()?.readyUntil ?? 0) > (yield* Clock.currentTimeMillis)) {
+          return { start: undefined, refreshed: false };
+        }
+        if ((yield* refreshStatus(target)) !== "stopped") {
+          return { start: undefined, refreshed: true };
+        }
+        yield* requireAutomaticStart(target);
+        if (onProgress !== undefined) yield* onProgress({ _tag: "starting" });
+        return { start: yield* claimStart(target), refreshed: true };
+      }),
+    );
+    if (pending.start !== undefined) yield* Deferred.await(pending.start.done);
     return yield* withLock(
       target.key,
       Effect.gen(function* () {
         let session = currentSession();
         let readyUntil = session?.readyUntil ?? 0;
-        if (readyUntil <= (yield* Clock.currentTimeMillis)) {
-          if ((yield* refreshStatus(target)) === "stopped") {
-            yield* requireStartApproval(target);
-            yield* startRuntime(target, onProgress);
-          }
+        if (pending.refreshed) {
           readyUntil = (yield* Clock.currentTimeMillis) + READY_TTL_MS;
           session = currentSession();
         }
@@ -637,19 +840,35 @@ const make = Effect.gen(function* () {
   const start: RuntimeService["Service"]["start"] = Effect.fn("RuntimeService.start")(
     function* (projectId) {
       const target = yield* requireTarget(projectId);
-      return yield* withLock(
+      const inFlight = yield* withLock(
         target.key,
         Effect.gen(function* () {
           readySessions.delete(target.key);
-          if ((yield* refreshStatus(target)) === "stopped") yield* startRuntime(target, undefined);
-          return yield* currentState(target);
+          const joined = startsInFlight.get(target.key);
+          if (joined !== undefined) return joined;
+          if ((yield* refreshStatus(target)) === "stopped") {
+            const stoppedBy = yield* startApprovals.stoppedBy({
+              projectId: target.projectId,
+              runtimeId: target.runtimeId,
+            });
+            if (stoppedBy === "person") return yield* notApproved(target, "stopped-by-person");
+            yield* requireApproval(target);
+            yield* startApprovals.clearAgentStop({
+              projectId: target.projectId,
+              runtimeId: target.runtimeId,
+            });
+            return yield* claimStart(target);
+          }
+          return undefined;
         }),
       );
+      if (inFlight !== undefined) yield* Deferred.await(inFlight.done);
+      return yield* currentState(target);
     },
   );
 
   const stop: RuntimeService["Service"]["stop"] = Effect.fn("RuntimeService.stop")(
-    function* (projectId) {
+    function* (projectId, by) {
       const target = yield* requireTarget(projectId);
       const stopCommand = target.runtime.stop;
       if (stopCommand === undefined) {
@@ -662,6 +881,13 @@ const make = Effect.gen(function* () {
         target.key,
         Effect.gen(function* () {
           readySessions.delete(target.key);
+          yield* startApprovals.recordStop({
+            projectId: target.projectId,
+            runtimeId: target.runtimeId,
+            by,
+          });
+          const inFlight = startsInFlight.get(target.key);
+          if (inFlight?.fiber !== undefined) yield* Fiber.interrupt(inFlight.fiber);
           yield* recordFailure(
             target,
             runCommand(target, "stop", stopCommand, STOP_TIMEOUT_SECONDS),
@@ -679,6 +905,7 @@ const make = Effect.gen(function* () {
       return yield* withLock(
         target.key,
         Effect.gen(function* () {
+          if (startsInFlight.has(target.key)) return yield* currentState(target);
           if ((yield* refreshStatus(target)) === "running") {
             yield* checkPaths(target, yield* pathsToCheck(target, []));
           }
@@ -694,8 +921,13 @@ const make = Effect.gen(function* () {
     const resolved = yield* resolveProject(projectId);
     if (resolved === undefined) return null;
     const { resolution, row } = resolved;
-    if (resolution.kind !== "runtime") return { resolution, state: undefined };
-    return { resolution, state: yield* stateOf(toTarget(row, projectId, resolution)) };
+    const projectRoot = row.workspaceRoot;
+    if (resolution.kind !== "runtime") return { resolution, state: undefined, projectRoot };
+    return {
+      resolution,
+      state: yield* stateOf(toTarget(row, projectId, resolution)),
+      projectRoot,
+    };
   });
 
   const checkRuntime: RuntimeService["Service"]["checkRuntime"] = Effect.fn(
@@ -743,6 +975,7 @@ const make = Effect.gen(function* () {
       runtime,
       runtimeId,
       projectRoot: target.projectRoot,
+      ...(mcpEndpoint === undefined ? {} : { mcpEndpoint }),
       paths: yield* pathsToCheck(target, []),
     }).pipe(Effect.provideContext(context), Effect.result);
     if (pathOutcome._tag === "Failure") return failed(pathOutcome.failure.message);
@@ -768,15 +1001,18 @@ const make = Effect.gen(function* () {
   });
 
   const refreshInBackground = (target: Target) =>
-    lockFor(target.key).withPermitsIfAvailable(1)(refreshStatus(target)).pipe(Effect.ignore);
+    startsInFlight.has(target.key)
+      ? Effect.void
+      : lockFor(target.key).withPermitsIfAvailable(1)(refreshStatus(target)).pipe(Effect.ignore);
 
   const reportExecExit: RuntimeService["Service"]["reportExecExit"] = Effect.fn(
     "RuntimeService.reportExecExit",
-  )(function* ({ projectId, code, stderr }) {
+  )(function* ({ projectId, code, stderr, markerSeen }) {
     const resolved = yield* resolveProject(projectId);
     if (resolved === undefined || resolved.resolution.kind !== "runtime") return;
     const target = toTarget(resolved.row, projectId, resolved.resolution);
-    if (!isRuntimeFailureExit(target.runtime, code)) return;
+    if (!isRuntimeFailureExit(target.runtime, code, markerSeen)) return;
+    if (startsInFlight.has(target.key)) return;
     const error = new RuntimeUnavailableError({
       runtimeId: target.runtimeId,
       displayName: target.runtime.displayName,
@@ -784,6 +1020,7 @@ const make = Effect.gen(function* () {
       ...runtimeDiagnostics(stderr),
     });
     yield* register(target);
+    lastTargets.set(target.key, target);
     yield* setState(target.key, { state: "error", message: error.message });
     yield* refreshInBackground(target).pipe(Effect.forkIn(scope));
     return yield* error;
@@ -799,16 +1036,27 @@ const make = Effect.gen(function* () {
     if (session !== undefined) readySessions.set(key, { ...session, pathChecks: new Map() });
   });
 
-  const refresh = Effect.gen(function* () {
-    const rows = yield* projects.list().pipe(Effect.orDie);
-    const resolved = yield* Effect.forEach(
-      rows,
-      (row) =>
-        resolver
-          .resolve({ projectId: row.projectId, workspaceRoot: row.workspaceRoot })
-          .pipe(Effect.map((resolution) => ({ row, resolution }))),
-      { concurrency: REFRESH_CONCURRENCY },
+  // Without configured runtimes only projects that already failed can still be in a state worth
+  // re-checking, so refresh does not read every project's t3.json.
+  const knownProjectRows = Effect.gen(function* () {
+    const known = yield* SubscriptionRef.get(snapshotRef).pipe(
+      Effect.map((snapshot) => [...snapshot.projects.keys()]),
     );
+    const rows = yield* Effect.forEach(known, (projectId) =>
+      projects.get(projectId).pipe(Effect.orDie),
+    );
+    return rows.flatMap((row) => (Option.isSome(row) ? [row.value] : []));
+  });
+
+  const refresh = Effect.gen(function* () {
+    const settings = yield* settingsService.getSettings.pipe(Effect.orDie);
+    const configured = hasProjectRuntimes(settings.runtimes);
+    if (!configured && (yield* SubscriptionRef.get(snapshotRef)).projects.size === 0) return;
+    const rows = yield* configured ? projects.list().pipe(Effect.orDie) : knownProjectRows;
+    const resolutions = yield* resolver.resolveAll(
+      rows.map((row) => ({ projectId: row.projectId, workspaceRoot: row.workspaceRoot })),
+    );
+    const resolved = rows.map((row, index) => ({ row, resolution: resolutions[index]! }));
 
     const active = new Map<ProjectId, ProjectEntry>();
     const targets = new Map<string, Target>();
@@ -818,13 +1066,7 @@ const make = Effect.gen(function* () {
       if (resolution.kind === "missing") {
         const key = runtimeKey(resolution.runtimeId, row.workspaceRoot);
         active.set(row.projectId, { key, runtimeId: resolution.runtimeId, source: "chosen" });
-        missing.set(
-          key,
-          new RuntimeMissingError({
-            projectId: row.projectId,
-            runtimeId: resolution.runtimeId,
-          }).message,
-        );
+        missing.set(key, runtimeMissingError(row.projectId, resolution).message);
         continue;
       }
       const target = toTarget(row, row.projectId, resolution);
@@ -836,8 +1078,15 @@ const make = Effect.gen(function* () {
       targets.set(target.key, target);
     }
 
+    const activeKeys = new Set([...active.values()].map((entry) => entry.key));
+    for (const key of [...lastTargets.keys(), ...portsCache.keys()]) {
+      if (!activeKeys.has(key)) {
+        lastTargets.delete(key);
+        portsCache.delete(key);
+      }
+    }
+    for (const [key, target] of targets) lastTargets.set(key, target);
     yield* SubscriptionRef.update(snapshotRef, (snapshot) => {
-      const activeKeys = new Set([...active.values()].map((entry) => entry.key));
       return {
         projects: active,
         keys: new Map([...snapshot.keys].filter(([key]) => activeKeys.has(key))),
@@ -848,6 +1097,80 @@ const make = Effect.gen(function* () {
       concurrency: REFRESH_CONCURRENCY,
       discard: true,
     });
+  });
+
+  const runPortsCommand = Effect.fn("RuntimeService.runPortsCommand")(function* (
+    target: Target,
+    command: ProjectRuntimeCommand,
+  ) {
+    return yield* Effect.gen(function* () {
+      const expanded = expandProjectRuntimeArgs(
+        command.args,
+        projectRuntimePlaceholderValues(
+          target.projectRoot,
+          target.runtime.pathMap,
+          target.projectRoot,
+        ),
+      );
+      if (expanded._tag === "Missing") return [];
+      const output = yield* runHostExec(runner, {
+        command: expanded.args[0]!,
+        args: expanded.args.slice(1),
+        timeoutSeconds: command.timeoutSeconds ?? PORTS_TIMEOUT_SECONDS,
+        maxOutputBytes: 65_536,
+        outputMode: "truncate",
+      });
+      return output.timedOut || output.code !== 0 ? [] : parseRuntimePorts(output.stdout);
+    }).pipe(
+      Effect.catchCause((cause) =>
+        Effect.logDebug("Runtime ports command failed", {
+          runtimeId: target.runtimeId,
+          cause,
+        }).pipe(Effect.as([] as ReadonlyArray<RuntimePublishedPort>)),
+      ),
+    );
+  });
+
+  const publishedPorts = Effect.fn("RuntimeService.publishedPorts")(function* () {
+    return yield* portsLock.withPermit(
+      Effect.gen(function* () {
+        const snapshot = yield* SubscriptionRef.get(snapshotRef);
+        const now = yield* Clock.currentTimeMillis;
+        const found: Array<{
+          readonly projectId: ProjectId;
+          readonly runtimeId: ProjectRuntimeId;
+          readonly port: number;
+          readonly url?: string;
+        }> = [];
+        for (const [key, keyState] of snapshot.keys) {
+          const target = lastTargets.get(key);
+          const command = target?.runtime.ports;
+          if (keyState.state !== "running" || target === undefined || command === undefined) {
+            continue;
+          }
+          let cached = portsCache.get(key);
+          if (cached === undefined || cached.expiresAt <= now) {
+            cached = {
+              expiresAt: now + PORTS_CACHE_MS,
+              ports: yield* runPortsCommand(target, command),
+            };
+            portsCache.set(key, cached);
+          }
+          for (const [projectId, entry] of snapshot.projects) {
+            if (entry.key !== key) continue;
+            for (const { hostPort, url } of cached.ports) {
+              found.push({
+                projectId,
+                runtimeId: target.runtimeId,
+                port: hostPort,
+                ...(url === undefined ? {} : { url }),
+              });
+            }
+          }
+        }
+        return found;
+      }),
+    );
   });
 
   const streamStates = yield* Stream.merge(
@@ -877,11 +1200,14 @@ const make = Effect.gen(function* () {
     check,
     runState,
     getProjectRuntime,
+    startBlocker,
     reportExecExit,
     reportWorktreeChange,
     checkRuntime,
     detectRuntime,
+    reportMissing,
     refresh,
+    publishedPorts: publishedPorts(),
     streamStates,
   });
 });

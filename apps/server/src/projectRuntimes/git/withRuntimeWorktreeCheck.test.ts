@@ -2,7 +2,7 @@
 import * as NodeChildProcess from "node:child_process";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
-import { assert, it } from "@effect/vitest";
+import { assert, describe, it } from "@effect/vitest";
 import { GitCommandError, type VcsCreateWorktreeResult } from "@t3tools/contracts";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import * as Effect from "effect/Effect";
@@ -17,7 +17,7 @@ import {
   type GitRuntimeRouter,
   type RoutedGitProject,
 } from "./RuntimeGitRouter.ts";
-import { withRuntimeWorktreeCheck } from "./withRuntimeWorktreeCheck.ts";
+import { runtimeWorktreeProblem, withRuntimeWorktreeCheck } from "./withRuntimeWorktreeCheck.ts";
 
 type Driver = GitVcsDriver["Service"];
 
@@ -176,3 +176,50 @@ it.effect("keeps the caller's options and makes no extra git call for a host pro
     assert.deepStrictEqual(seen, [options, options]);
   }).pipe(Effect.provide(layer)),
 );
+
+const listing = (worktreePath: string, ...fields: Array<string>) =>
+  [`worktree ${worktreePath}`, "HEAD abc", "branch refs/heads/feature/x", ...fields].join("\0") +
+  "\0\0";
+
+describe("runtimeWorktreeProblem", () => {
+  const problemFor = (
+    router: GitRuntimeRouter | undefined,
+    repository: string,
+    worktreePath: string,
+    listed: string,
+  ) =>
+    runtimeWorktreeProblem({
+      cwd: repository,
+      worktreePath,
+      listWorktrees: () => Effect.succeed(listed),
+    }).pipe(Effect.provideService(GitRuntimeRouterSlot, { current: router }));
+
+  it.effect("answers the detail for a worktree listed as prunable", () =>
+    Effect.gen(function* () {
+      const { repository, worktreePath } = yield* makeRepository;
+      git(repository, "worktree", "add", "-q", worktreePath, "-b", "feature/x");
+      const router = routerFor(routedProject(repository));
+      const detail = yield* problemFor(
+        router,
+        repository,
+        worktreePath,
+        listing(worktreePath, "prunable gitdir file points to non-existent location"),
+      );
+      assert.include(detail, "listed as prunable");
+      assert.include(detail, "Devcontainer (dev)");
+      assert.include(detail, worktreePath);
+      assert.isUndefined(
+        yield* problemFor(router, repository, worktreePath, listing(worktreePath)),
+      );
+    }).pipe(Effect.provide(layer)),
+  );
+
+  it.effect("answers undefined when the project is not routed", () =>
+    Effect.gen(function* () {
+      const { repository, worktreePath } = yield* makeRepository;
+      const listed = listing(worktreePath, "prunable gone");
+      assert.isUndefined(yield* problemFor(routerFor(undefined), repository, worktreePath, listed));
+      assert.isUndefined(yield* problemFor(undefined, repository, worktreePath, listed));
+    }).pipe(Effect.provide(layer)),
+  );
+});

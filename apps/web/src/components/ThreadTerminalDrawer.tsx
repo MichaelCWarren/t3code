@@ -17,6 +17,7 @@ import {
   type TerminalSessionState,
 } from "@t3tools/client-runtime/state/terminal";
 import {
+  Laptop,
   Plus,
   Square,
   SquareSplitHorizontal,
@@ -37,6 +38,7 @@ import {
   type ScopedThreadRef,
   type ThreadId,
 } from "@t3tools/contracts";
+import { isHostTerminalId } from "@t3tools/shared/terminalLabels";
 import { getTerminalLabel } from "@t3tools/shared/terminalLabelsCopy";
 import * as Schema from "effect/Schema";
 import { AsyncResult } from "effect/reactivity";
@@ -1355,6 +1357,7 @@ interface ThreadTerminalDrawerProps {
   onSplitTerminal: () => void;
   onSplitTerminalVertical: () => void;
   onNewTerminal: () => void;
+  onNewHostTerminal?: (() => void) | undefined;
   splitShortcutLabel?: string | undefined;
   splitVerticalShortcutLabel?: string | undefined;
   newShortcutLabel?: string | undefined;
@@ -1557,6 +1560,11 @@ function TerminalSidebarGroup({
         {terminalGroup.terminalIds.map((terminalId) => {
           const isActive = terminalId === activeTerminalId;
           const terminalLabel = terminalLabelById.get(terminalId) ?? gt`Terminal`;
+          const terminalIcon = isHostTerminalId(terminalId) ? (
+            <Laptop className="size-3 shrink-0" aria-label={gt`Runs on the host`} />
+          ) : (
+            <TerminalSquare className="size-3 shrink-0" />
+          );
           const closeTerminalLabel =
             isActive && closeShortcutLabel
               ? gt`Close ${{ terminal: terminalLabel }} (${{ shortcut: closeShortcutLabel }})`
@@ -1580,10 +1588,10 @@ function TerminalSidebarGroup({
                   onClick={() => onCloseTerminal(terminalId)}
                   tooltip={closeTerminalLabel}
                 >
-                  <TerminalSquare className="size-3 shrink-0" />
+                  {terminalIcon}
                 </PanelTabCloseButton>
               ) : (
-                <TerminalSquare className="size-3 shrink-0" />
+                terminalIcon
               )}
               <button
                 type="button"
@@ -1617,6 +1625,7 @@ export default function ThreadTerminalDrawer({
   onSplitTerminal,
   onSplitTerminalVertical,
   onNewTerminal,
+  onNewHostTerminal,
   splitShortcutLabel,
   splitVerticalShortcutLabel,
   newShortcutLabel,
@@ -1814,6 +1823,11 @@ export default function ThreadTerminalDrawer({
     if (!canOperateTerminal) return;
     onNewTerminal();
   };
+  const newHostTerminalActionLabel = gt`New Host Terminal`;
+  const onNewHostTerminalAction = () => {
+    if (!canOperateTerminal) return;
+    onNewHostTerminal?.();
+  };
   const confirmCloseTerminal = (terminalId: string) => {
     if (!canOperateTerminal) return;
     const label = terminalLabelById.get(terminalId) ?? getTerminalLabel(terminalId, m);
@@ -1953,6 +1967,16 @@ export default function ThreadTerminalDrawer({
           >
             {newTerminalActionLabel}
           </Button>
+          {onNewHostTerminal && (
+            <Button
+              size="xs"
+              variant="outline"
+              onClick={onNewHostTerminalAction}
+              disabled={!canOperateTerminal}
+            >
+              {newHostTerminalActionLabel}
+            </Button>
+          )}
         </div>
       </aside>
     );
@@ -1975,6 +1999,15 @@ export default function ThreadTerminalDrawer({
       {!hasTerminalSidebar && (
         <div className="pointer-events-none absolute right-2 top-2 z-20">
           <div className="pointer-events-auto inline-flex items-center overflow-hidden rounded-md border border-border/80 bg-background shadow-xs">
+            {isHostTerminalId(resolvedActiveTerminalId) && (
+              <>
+                <span className="inline-flex items-center gap-1 px-1.5 text-2xs text-muted-foreground">
+                  <Laptop className="size-3" />
+                  {gt({ context: "terminal runs on the host machine" })`Host`}
+                </span>
+                <div className="h-4 w-px bg-border/80" />
+              </>
+            )}
             <TerminalActionButton
               disabled={!canOperateTerminal}
               className={`p-1 text-foreground/90 transition-colors ${
@@ -2009,6 +2042,19 @@ export default function ThreadTerminalDrawer({
             >
               <Plus className="size-3.25" />
             </TerminalActionButton>
+            {onNewHostTerminal && (
+              <>
+                <div className="h-4 w-px bg-border/80" />
+                <TerminalActionButton
+                  disabled={!canOperateTerminal}
+                  className="p-1 text-foreground/90 transition-colors hover:bg-accent"
+                  onClick={onNewHostTerminalAction}
+                  label={newHostTerminalActionLabel}
+                >
+                  <Laptop className="size-3.25" />
+                </TerminalActionButton>
+              </>
+            )}
             <div className="h-4 w-px bg-border/80" />
             <TerminalActionButton
               disabled={!canOperateTerminal}
@@ -2084,6 +2130,16 @@ export default function ThreadTerminalDrawer({
                   >
                     <Plus className="size-3.25" />
                   </TerminalActionButton>
+                  {onNewHostTerminal && (
+                    <TerminalActionButton
+                      disabled={!canOperateTerminal}
+                      className="inline-flex h-full items-center border-l border-border/70 px-1 text-foreground/90 transition-colors hover:bg-accent/70"
+                      onClick={onNewHostTerminalAction}
+                      label={newHostTerminalActionLabel}
+                    >
+                      <Laptop className="size-3.25" />
+                    </TerminalActionButton>
+                  )}
                   <TerminalActionButton
                     disabled={!canOperateTerminal}
                     className="inline-flex h-full items-center border-l border-border/70 px-1 text-foreground/90 transition-colors hover:bg-accent/70"

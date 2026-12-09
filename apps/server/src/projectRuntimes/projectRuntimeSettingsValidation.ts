@@ -1,11 +1,14 @@
 import {
   invalidProjectRuntimeIds,
   ServerSettingsError,
+  type ServerSettings,
   type ServerSettingsPatch,
 } from "@t3tools/contracts";
 import {
   projectRuntimeExecPlaceholderProblem,
+  projectRuntimeHostCommandPlaceholderProblem,
   projectRuntimePathMapProblems,
+  projectRuntimeRunningPatternProblem,
 } from "@t3tools/shared/projectRuntimes";
 import { fromLenientJson } from "@t3tools/shared/schemaJson";
 import * as Effect from "effect/Effect";
@@ -28,6 +31,13 @@ export const ensureProjectRuntimeWritesAllowed = Effect.fn(
       );
     const execProblem = projectRuntimeExecPlaceholderProblem(runtime);
     if (execProblem !== undefined) return yield* fail(execProblem);
+    const patternProblem = projectRuntimeRunningPatternProblem(
+      runtime.displayName,
+      runtime.status.runningPattern,
+    );
+    if (patternProblem !== undefined) return yield* fail(patternProblem);
+    const hostCommandProblem = projectRuntimeHostCommandPlaceholderProblem(runtime);
+    if (hostCommandProblem !== undefined) return yield* fail(hostCommandProblem);
     if (runtime.pathMap === undefined) continue;
     const [problem] = projectRuntimePathMapProblems(runtime.displayName, runtime.pathMap);
     if (problem !== undefined) return yield* fail(problem);
@@ -41,6 +51,24 @@ export const ensureProjectRuntimeWritesAllowed = Effect.fn(
     }
   }
 });
+
+export const warnAboutUnsafeRunningPatterns = (
+  runtimes: ServerSettings["runtimes"],
+  settingsPath: string,
+) => {
+  const runtimeIds = Object.entries(runtimes ?? {}).flatMap(([runtimeId, runtime]) =>
+    projectRuntimeRunningPatternProblem(runtime.displayName, runtime.status.runningPattern) ===
+    undefined
+      ? []
+      : [runtimeId],
+  );
+  return runtimeIds.length === 0
+    ? Effect.void
+    : Effect.logWarning("saved runtimes have a running pattern that can hang T3 Code", {
+        path: settingsPath,
+        runtimeIds,
+      });
+};
 
 export const warnAboutInvalidRuntimes = (rawSettings: string, settingsPath: string) => {
   const parsed = decodeSettingsJson(rawSettings);

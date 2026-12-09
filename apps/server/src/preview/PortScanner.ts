@@ -4,6 +4,8 @@ import {
   PreviewStopLocalServerError,
   ThreadId,
   type DiscoveredLocalServer,
+  type ProjectId,
+  type ProjectRuntimeId,
   type PreviewStopLocalServerInput,
 } from "@t3tools/contracts";
 import { signalProcessGroup } from "@t3tools/provider-core/server/processGroup";
@@ -76,8 +78,24 @@ export class PortDiscovery extends Context.Service<
      * Whether any of `threadIds` owns a listening local server started by an agent (not a terminal).
      */
     readonly hasAgentServerForThreads: (threadIds: ReadonlySet<ThreadId>) => Effect.Effect<boolean>;
+    /**
+     * Adds a source of ports that project runtimes publish. Those that answer as a web page are
+     * listed, and keep the project's agent sessions loaded.
+     */
+    readonly addRuntimePortSource: (
+      source: Effect.Effect<ReadonlyArray<RuntimePort>>,
+    ) => Effect.Effect<void, never, Scope.Scope>;
+    /** The projects with a published runtime port that answers as a web page. */
+    readonly runtimeServerProjects: Effect.Effect<ReadonlySet<ProjectId>>;
   }
 >()("t3/preview/PortScanner/PortDiscovery") {}
+
+export interface RuntimePort {
+  readonly projectId: ProjectId;
+  readonly runtimeId: ProjectRuntimeId;
+  readonly port: number;
+  readonly url?: string;
+}
 
 /**
  * Agents launch with this set to their thread, and every job they start inherits it, so a
@@ -142,7 +160,7 @@ type ServerOwner = Pick<DiscoveredLocalServer, "terminal" | "agent">;
 const UNOWNED: ServerOwner = { terminal: null, agent: null };
 
 const isOwned = (server: DiscoveredLocalServer): boolean =>
-  server.terminal !== null || (server.agent ?? null) !== null;
+  server.terminal !== null || (server.agent ?? null) !== null || (server.runtime ?? null) !== null;
 
 interface ProcessTableRow {
   readonly pid: number;
@@ -574,7 +592,10 @@ const serversEqual = (
       a.pid !== b.pid ||
       a.terminal?.threadId !== b.terminal?.threadId ||
       a.terminal?.terminalId !== b.terminal?.terminalId ||
-      a.agent?.threadId !== b.agent?.threadId
+      a.agent?.threadId !== b.agent?.threadId ||
+      a.runtime?.projectId !== b.runtime?.projectId ||
+      a.runtime?.runtimeId !== b.runtime?.runtimeId ||
+      a.runtime?.url !== b.runtime?.url
     ) {
       return false;
     }
@@ -618,6 +639,7 @@ export const make = Effect.gen(function* PortDiscoveryMake() {
   // scanner, since unscanned pids can be reused.
   const agentThreadsRef = yield* Ref.make<ReadonlyMap<number, AgentListener | null>>(new Map());
   const agentCommandStopWatchers = new Set<AgentCommandStopWatcher>();
+  const runtimePortSources = new Set<Effect.Effect<ReadonlyArray<RuntimePort>>>();
   let runningAgents = 0;
   // An agent that exited, or a cache cleared with a marked listener, owes one listener read: the
   // servers it left may still run. So does startup, for agents that ran before a restart.
@@ -1033,9 +1055,60 @@ export const make = Effect.gen(function* PortDiscoveryMake() {
     return withoutLsof ?? emptyUnixScanResult();
   });
 
+  // A published port is the user's own, so it is requested like a configured URL, unlike an
+  // unconfigured host listener.
+  const answeringRuntimeServers = Effect.fnUntraced(function* () {
+    const ports = (yield* Effect.forEach([...runtimePortSources], (source) =>
+      source.pipe(Effect.catchCause(() => Effect.succeed([] as ReadonlyArray<RuntimePort>))),
+    )).flat();
+    if (ports.length === 0) return [];
+    const urls = [...new Set(ports.map(({ port }) => `http://localhost:${port}/`))];
+    const nowMillis = yield* Clock.currentTimeMillis;
+    const cached = yield* Ref.get(webProbeCacheRef);
+    const probed = yield* Effect.forEach(
+      urls,
+      (url) => {
+        const hit = cached.get(webProbeCacheKey(url));
+        return hit?.pid === null && hit.expiresAtMillis > nowMillis
+          ? Effect.succeed({ url, isWeb: hit.isWeb, fresh: false })
+          : probeWebUrl(url).pipe(
+              Effect.map((result) => ({ url, isWeb: result !== null, fresh: true })),
+            );
+      },
+      { concurrency: WEB_PROBE_CONCURRENCY },
+    );
+    const completedAtMillis = yield* Clock.currentTimeMillis;
+    const nextCache = new Map(
+      [...cached].filter(([, probe]) => probe.expiresAtMillis > completedAtMillis),
+    );
+    for (const { url, isWeb, fresh } of probed) {
+      if (!fresh) continue;
+      nextCache.set(webProbeCacheKey(url), {
+        pid: null,
+        isWeb,
+        expiresAtMillis: completedAtMillis + WEB_PROBE_CACHE_TTL_MS,
+      });
+    }
+    yield* Ref.set(webProbeCacheRef, nextCache);
+    const answering = new Set(probed.filter(({ isWeb }) => isWeb).map(({ url }) => url));
+    return ports
+      .filter(({ port }) => answering.has(`http://localhost:${port}/`))
+      .map(({ projectId, runtimeId, port, url }): DiscoveredLocalServer => ({
+        host: "localhost",
+        port,
+        url: `http://localhost:${port}`,
+        processName: null,
+        pid: null,
+        terminal: null,
+        agent: null,
+        runtime: { projectId, runtimeId, ...(url === undefined ? {} : { url }) },
+      }));
+  });
+
   // Routine polling helpers share operation/probe spans instead of tracing every tick.
   const scanUnlocked = Effect.fnUntraced(function* (configuredUrls: ReadonlyArray<string>) {
-    if (!listenerDiscovery) return yield* probeWebServers([], configuredUrls);
+    const runtimeServers = yield* answeringRuntimeServers();
+    if (!listenerDiscovery) return yield* probeWebServers(runtimeServers, configuredUrls);
     const state = yield* Ref.get(stateRef);
     const terminalOwners = terminalOwnersOf(state);
     // A server an agent started can outlive the agent, so listeners are read while the last scan
@@ -1045,7 +1118,12 @@ export const make = Effect.gen(function* PortDiscoveryMake() {
       (runningAgents > 0 ||
         agentScanPending ||
         [...(yield* Ref.get(agentThreadsRef)).values()].some((threadId) => threadId !== null));
-    if (terminalOwners.size === 0 && configuredUrls.length === 0 && !agentsPossible) {
+    if (
+      terminalOwners.size === 0 &&
+      configuredUrls.length === 0 &&
+      !agentsPossible &&
+      runtimeServers.length === 0
+    ) {
       return { discovered: [], configured: new Map() } satisfies WebProbeSnapshot;
     }
     const resolveOwners = (pids: ReadonlyArray<number>) =>
@@ -1068,11 +1146,11 @@ export const make = Effect.gen(function* PortDiscoveryMake() {
         }),
       );
       return yield* withWindowsProcessNames(
-        yield* probeWebServers(listeners ?? [], configuredUrls),
+        yield* probeWebServers([...(listeners ?? []), ...runtimeServers], configuredUrls),
       );
     }
     const { listeners } = yield* scanUnixListeners(resolveOwners);
-    return yield* probeWebServers(listeners, configuredUrls);
+    return yield* probeWebServers([...listeners, ...runtimeServers], configuredUrls);
   });
 
   const clearOwnerCaches = Effect.gen(function* () {
@@ -1265,6 +1343,19 @@ export const make = Effect.gen(function* PortDiscoveryMake() {
     };
   };
 
+  const addRuntimePortSource: PortDiscovery["Service"]["addRuntimePortSource"] = (source) =>
+    Effect.acquireRelease(
+      Effect.sync(() => {
+        runtimePortSources.add(source);
+      }),
+      () => Effect.sync(() => runtimePortSources.delete(source)),
+    );
+
+  const readRuntimeServerProjects = Effect.fn("PortDiscovery.runtimeServerProjects")(function* () {
+    const servers = yield* scanSemaphore.withPermits(1)(answeringRuntimeServers());
+    return new Set(servers.flatMap((server) => (server.runtime ? [server.runtime.projectId] : [])));
+  });
+
   const watchAgentCommandStops: PortDiscovery["Service"]["watchAgentCommandStops"] = (watcher) =>
     Effect.acquireRelease(
       Effect.sync(() => {
@@ -1445,6 +1536,8 @@ export const make = Effect.gen(function* PortDiscoveryMake() {
     watchAgentCommandStops,
     stopServer,
     hasAgentServerForThreads,
+    addRuntimePortSource,
+    runtimeServerProjects: readRuntimeServerProjects(),
   });
 }).pipe(Effect.withSpan("PortDiscovery.make"));
 
@@ -1455,4 +1548,6 @@ export const layerTest = Layer.mock(PortDiscovery)({
   trackAgent: () => () => undefined,
   watchAgentCommandStops: () => Effect.void,
   hasAgentServerForThreads: () => Effect.succeed(false),
+  addRuntimePortSource: () => Effect.void,
+  runtimeServerProjects: Effect.succeed(new Set()),
 });

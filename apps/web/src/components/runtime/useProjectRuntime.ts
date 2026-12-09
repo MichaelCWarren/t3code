@@ -1,12 +1,17 @@
 import { useAtomValue } from "@effect/atom-react";
+import { scopeProjectRef } from "@t3tools/client-runtime/environment";
 import type {
   EnvironmentId,
   ProjectRuntimeConfig,
   RuntimeProjectState,
+  RuntimeStoppedBy,
   ScopedProjectRef,
+  ScopedThreadRef,
 } from "@t3tools/contracts";
 
+import { useComposerDraftStore } from "../../composerDraftStore";
 import { useEnvironmentSettings } from "../../hooks/useSettings";
+import { useQuietThreadShell } from "../../state/entities";
 import { environmentRuntimeStatesAtom } from "../../state/runtimeStates";
 
 export const NO_ENVIRONMENT = "" as EnvironmentId;
@@ -18,6 +23,7 @@ export interface ProjectRuntimeView {
   readonly source: RuntimeProjectState["source"];
   readonly message: string | undefined;
   readonly pathCheck: RuntimeProjectState["pathCheck"];
+  readonly stoppedBy: RuntimeStoppedBy | undefined;
   /** Undefined when settings no longer list the runtime the project is set to. */
   readonly config: ProjectRuntimeConfig | undefined;
 }
@@ -40,6 +46,23 @@ export function useProjectRuntime(projectRef: ScopedProjectRef | null): ProjectR
     source: pushed.source,
     message: pushed.message,
     pathCheck: pushed.pathCheck,
+    stoppedBy: pushed.stoppedBy,
     config,
+  };
+}
+
+/** A thread's project, whether the server has the thread or it is still a draft. */
+export function useThreadProjectRef(
+  threadRef: ScopedThreadRef | null,
+): { readonly projectRef: ScopedProjectRef; readonly worktreePath: string | null } | null {
+  const serverThread = useQuietThreadShell(threadRef);
+  const draftThread = useComposerDraftStore((store) =>
+    threadRef === null ? null : store.getDraftThreadByRef(threadRef),
+  );
+  const thread = serverThread ?? draftThread;
+  if (thread === null) return null;
+  return {
+    projectRef: scopeProjectRef(thread.environmentId, thread.projectId),
+    worktreePath: thread.worktreePath,
   };
 }

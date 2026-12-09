@@ -8,7 +8,10 @@ import { describe, expect, it } from "vite-plus/test";
 import {
   expandProjectRuntimeArgs,
   isProjectRuntimeRetryableFailure,
+  panelIsShared,
+  projectRuntimeHostCommandPlaceholderProblem,
   projectRuntimePathMapProblems,
+  projectRuntimeRunningPatternProblem,
   toHostPath,
   toRuntimePath,
 } from "./projectRuntimes.ts";
@@ -144,10 +147,85 @@ describe("parseT3ProjectFile with runIn", () => {
 });
 
 describe("isProjectRuntimeRetryableFailure", () => {
-  it("is true only for a runtime failure code", () => {
-    expect(isProjectRuntimeRetryableFailure({ code: "t3_runtime_exec_failed" })).toBe(true);
-    expect(isProjectRuntimeRetryableFailure({ code: "t3_workspace_missing" })).toBe(false);
-    expect(isProjectRuntimeRetryableFailure({ code: null })).toBe(false);
+  it("is true only for codes a retry can fix", () => {
+    for (const code of [
+      "t3_runtime_start_not_approved",
+      "t3_runtime_start_failed",
+      "t3_runtime_exec_failed",
+      "t3_runtime_path_check_failed",
+    ]) {
+      expect(isProjectRuntimeRetryableFailure({ code })).toBe(true);
+    }
+  });
+
+  it("is false for runtime failures a retry cannot fix and for other codes", () => {
+    for (const code of [
+      "t3_runtime_provider_unsupported",
+      "t3_runtime_missing",
+      "t3_runtime_other",
+      "t3_workspace_missing",
+      null,
+    ]) {
+      expect(isProjectRuntimeRetryableFailure({ code })).toBe(false);
+    }
     expect(isProjectRuntimeRetryableFailure(null)).toBe(false);
+  });
+});
+
+describe("projectRuntimeRunningPatternProblem", () => {
+  it("rejects backreferences and repeated repeated groups", () => {
+    for (const pattern of ["(a+)+", "(?:\\w+\\s?)*", "(a|b*){2,}", "(x)\\1"]) {
+      expect(projectRuntimeRunningPatternProblem("Dev", pattern), pattern).toMatch(/^Dev: /);
+    }
+  });
+
+  it("accepts every preset's pattern and patterns that only look risky", () => {
+    const presets = PROJECT_RUNTIME_PRESETS.map((preset) => preset.runtime.status.runningPattern);
+    for (const pattern of [...presets, "[+*]+", "\\(a+\\)+", "a+b*"]) {
+      expect(projectRuntimeRunningPatternProblem("Dev", pattern), pattern).toBeUndefined();
+    }
+  });
+});
+
+describe("panelIsShared", () => {
+  const usher = PROJECT_RUNTIME_PRESETS.find((preset) => preset.id === "dev")!.runtime.panels![0]!;
+
+  it("is true for the usher panel", () => {
+    expect(panelIsShared(usher)).toBe(true);
+  });
+
+  it.each(["{projectRoot}", "{cwd}", "{name}", "{hostPath}", "{runtimePath}", "{threadId}"])(
+    "is false when the args use %s",
+    (placeholder) => {
+      expect(panelIsShared({ ...usher, args: [...usher.args, placeholder] })).toBe(false);
+    },
+  );
+
+  it("is false for a panel that runs in the runtime", () => {
+    expect(panelIsShared({ ...usher, runIn: "runtime" })).toBe(false);
+  });
+});
+
+describe("projectRuntimeHostCommandPlaceholderProblem", () => {
+  const withArgs = (args: ReadonlyArray<string>) => ({
+    displayName: "Dev",
+    hostCommands: { release: { label: "Release", args: args as [string, ...string[]] } },
+  });
+
+  it("accepts the placeholders the host can fill and Go templates", () => {
+    const args = ["{projectRoot}", "{cwd}", "{name}", "{threadId}", "{runtimeId}", "{{.Name}}"];
+    expect(projectRuntimeHostCommandPlaceholderProblem(withArgs(args))).toBeUndefined();
+  });
+
+  it("accepts a runtime without host commands", () => {
+    expect(projectRuntimeHostCommandPlaceholderProblem({ displayName: "Dev" })).toBeUndefined();
+  });
+
+  it.each(["runtimePath", "rowId"])("names {%s} and the command when it is used", (name) => {
+    const problem = projectRuntimeHostCommandPlaceholderProblem(withArgs([`x-{${name}}`]));
+    expect(problem).toContain("Dev");
+    expect(problem).toContain('"release"');
+    expect(problem).toContain(`can't use {${name}}`);
+    expect(problem).toContain("{projectRoot}, {cwd}, {name}, {threadId}, and {runtimeId}");
   });
 });

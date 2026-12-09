@@ -9,11 +9,11 @@ import {
 } from "@t3tools/client-runtime/work-log/user-input";
 import {
   ORCHESTRATION_V2_WORKSPACE_PREPARATION_FAILURE_CODE,
-  isProjectRuntimeFailureCode,
   type EnvironmentId,
   type ThreadId,
 } from "@t3tools/contracts";
 import { scopeThreadRef } from "@t3tools/client-runtime/environment";
+import { isProjectRuntimeRetryableFailure } from "@t3tools/shared/projectRuntimes";
 import { useSyncLayout } from "@legendapp/list/react";
 import { Link } from "@tanstack/react-router";
 import { notificationChildThreadId } from "@t3tools/client-runtime/state/thread-execution";
@@ -495,7 +495,7 @@ function WorkEntryLogRow(props: WorkEntryRowProps) {
       item.runId !== null &&
       retryableWorkspacePreparationRunIds.has(item.runId) &&
       (item.failure.code === ORCHESTRATION_V2_WORKSPACE_PREPARATION_FAILURE_CODE ||
-        isProjectRuntimeFailureCode(item.failure.code))
+        isProjectRuntimeRetryableFailure(item.failure))
         ? item.runId
         : null;
     return (

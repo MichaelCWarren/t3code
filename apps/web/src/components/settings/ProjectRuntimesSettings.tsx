@@ -36,14 +36,21 @@ import { SettingsPageContainer, SettingsRow, SettingsSection } from "./settingsL
 import { useSaveProjectRuntime } from "./useSaveProjectRuntime";
 
 export function ProjectRuntimesSettingsPanel() {
+  const gt = useGT();
   const setting = useSearchableSetting();
   const { scope, environment } = useSettingsScope();
   const connected = environment?.connection.phase === "connected";
   return (
     <SettingsPageContainer className="@container/runtimes gap-8">
-      {connected &&
-      environment.serverConfig !== null &&
-      environment.serverConfig.environment.capabilities.projectRuntimeSettings !== true ? (
+      {connected && environment.serverConfig?.environment.platform.os === "windows" ? (
+        <SettingsSection {...setting("runtimes")}>
+          <p className="px-4 py-3 text-sm text-muted-foreground">
+            {gt`Runtimes aren't supported when T3 Code runs on Windows. Projects on ${{ environment: environment.label }} run on the host.`}
+          </p>
+        </SettingsSection>
+      ) : connected &&
+        environment.serverConfig !== null &&
+        environment.serverConfig.environment.capabilities.projectRuntimeSettings !== true ? (
         <SettingsSection {...setting("runtimes")}>
           <p className="px-4 py-3 text-sm text-muted-foreground">
             <T>
@@ -260,6 +267,7 @@ function EnvironmentRuntimes({
                 <ProjectRuntimeEditor
                   key={editKey}
                   runtimeId={selectedRuntimeId}
+                  environmentLabel={environment.label}
                   draft={draft}
                   onDraftChange={(next) =>
                     setEdit({

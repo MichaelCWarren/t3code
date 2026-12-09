@@ -3,19 +3,21 @@ import {
   type RuntimePathProblem,
   type ScopedThreadRef,
 } from "@t3tools/contracts";
-import { scopeProjectRef } from "@t3tools/client-runtime/environment";
 import { msg, T, useGT, useMessages } from "gt-react";
 import { useState } from "react";
 
 import { useRelativeTimeState } from "../../hooks/useRelativeTimeState";
 import type { MessageResolver } from "../../i18n/messages";
-import { useServerConfigs, useQuietThreadShell } from "../../state/entities";
+import { useProject, useServerConfigs } from "../../state/entities";
 import { runtimePathProblemFix } from "../settings/ProjectRuntimesSettings.logic";
 import { Button } from "../ui/button";
 import { Spinner } from "../ui/spinner";
+import { McpUnreachableLine } from "./McpUnreachableLine";
+import { RuntimeStoppedByNote } from "./RuntimeControl";
 import { RuntimeIcon, runtimeStateLabel } from "./RuntimeIcon";
 import { RuntimePanelSection } from "./RuntimePanelSection";
-import { useProjectRuntime } from "./useProjectRuntime";
+import { runtimeLifecycleAction } from "./runtimePanel.logic";
+import { useProjectRuntime, useThreadProjectRef } from "./useProjectRuntime";
 import { useRuntimeControls } from "./useRuntimeControls";
 
 const SECTION_HEADER_CLASS_NAME =
@@ -39,8 +41,9 @@ export default function RuntimePanel(props: {
   const gt = useGT();
   const messages = useMessages();
   const { environmentId } = props.threadRef;
-  const shell = useQuietThreadShell(props.threadRef);
-  const projectRef = shell === null ? null : scopeProjectRef(environmentId, shell.projectId);
+  const threadProject = useThreadProjectRef(props.threadRef);
+  const projectRef = threadProject?.projectRef ?? null;
+  const project = useProject(projectRef);
   const runtime = useProjectRuntime(projectRef);
   const controls = useRuntimeControls(projectRef);
   const panelsSupported =
@@ -48,7 +51,7 @@ export default function RuntimePanel(props: {
   const checkedAgo = useRelativeTimeState(runtime?.pathCheck?.checkedAt ?? null);
   const [detailsOpen, setDetailsOpen] = useState<boolean | null>(null);
 
-  if (runtime === null || shell === null) {
+  if (runtime === null || projectRef === null) {
     return (
       <p className="px-4 py-3 text-xs text-muted-foreground">
         <T>This project runs on the host.</T>
@@ -57,6 +60,7 @@ export default function RuntimePanel(props: {
   }
 
   const { displayName, config, pathCheck, message } = runtime;
+  const lifecycle = runtimeLifecycleAction(runtime);
   const missing = config === undefined;
   const state = missing ? "error" : runtime.state;
   const stateText = runtimeStateLabel(state, messages);
@@ -84,24 +88,25 @@ export default function RuntimePanel(props: {
         <div className="min-w-0 flex-1">
           <div className="truncate text-sm text-foreground">{displayName}</div>
           <div className="line-clamp-3 text-muted-foreground">{statusLine}</div>
+          {runtime.stoppedBy === undefined ? null : (
+            <RuntimeStoppedByNote stoppedBy={runtime.stoppedBy} />
+          )}
         </div>
-        {missing ? null : state === "running" ? (
-          config.stop === undefined ? null : (
-            <Button
-              variant="outline"
-              size="xs"
-              disabled={!controls.canStop}
-              onClick={() => void controls.stop(displayName)}
-            >
-              {controls.pending === "stop" ? <Spinner /> : null}
-              <T>Stop</T>
-            </Button>
-          )
-        ) : state === "starting" ? (
+        {lifecycle === "stop" ? (
+          <Button
+            variant="outline"
+            size="xs"
+            disabled={!controls.canStop}
+            onClick={() => void controls.stop(displayName)}
+          >
+            {controls.pending === "stop" ? <Spinner /> : null}
+            <T>Stop</T>
+          </Button>
+        ) : lifecycle === "starting" ? (
           <Button variant="outline" size="xs" disabled>
             <T>Starting…</T>
           </Button>
-        ) : (
+        ) : lifecycle === "start" || lifecycle === "retry" ? (
           <Button
             variant="outline"
             size="xs"
@@ -109,9 +114,9 @@ export default function RuntimePanel(props: {
             onClick={() => void controls.start()}
           >
             {controls.pending === "start" ? <Spinner /> : null}
-            {state === "error" ? gt`Retry` : gt`Start`}
+            {lifecycle === "retry" ? gt`Retry` : gt`Start`}
           </Button>
-        )}
+        ) : null}
       </div>
 
       {config?.panels === undefined || config.panels.length === 0 ? null : panelsSupported ? (
@@ -119,11 +124,14 @@ export default function RuntimePanel(props: {
           <RuntimePanelSection
             key={panel.id}
             environmentId={environmentId}
-            projectId={shell.projectId}
+            projectId={projectRef.projectId}
             runtimeId={ProjectRuntimeId.make(runtime.runtimeId)}
             threadId={props.threadRef.threadId}
             panel={panel}
             visible={props.visible}
+            workspaceRoot={project?.workspaceRoot}
+            worktreePath={threadProject?.worktreePath ?? null}
+            pathMap={config.pathMap}
           />
         ))
       ) : (
@@ -181,6 +189,9 @@ export default function RuntimePanel(props: {
                   </li>
                 ))}
               </ul>
+            ) : null}
+            {problems.length > 0 && pathCheck.mcpUnreachable !== undefined ? (
+              <McpUnreachableLine url={pathCheck.mcpUnreachable.url} />
             ) : null}
             {problems.length === 0 && pathCheck.message !== undefined ? (
               <p className="text-muted-foreground">{pathCheck.message}</p>

@@ -72,13 +72,23 @@ model.
   read. A command that waited for another one's turn is checked again, who asked, file and
   approval, before it starts; one refused then ran nothing, so the project's `remove` does not run
   for it either.
-- **T3 Code starts a project's runtime on its own only after a person started it.** Repository
-  content (a detected `devcontainer.json` or compose file, or `t3.json` `runIn`) can pick the
-  runtime, whose start command runs as the server's OS user. So every automatic start goes
-  through [`RuntimeService`](../../apps/server/src/projectRuntimes/RuntimeService.ts), which
-  refuses a stopped runtime unless the `runtimes.start` client RPC recorded an approval for that
-  project and runtime in the server's database. The same lint rule keeps that write side out of
-  MCP tools; `t3_runtime_control` still starts a runtime but records nothing.
+- **T3 Code starts a project's runtime on its own only as a person approved its definition.**
+  Repository content (a detected `devcontainer.json` or compose file, or `t3.json` `runIn`) can
+  pick the runtime, whose start command runs as the server's OS user. The approval is of the
+  runtime's commands plus its detected definition files, so a change to either asks again. Only
+  client RPCs record it: `runtimes.start`, or a person's message or launch, and an approval made
+  for a send is undone if intake rejects that command.
+  [`RuntimeService`](../../apps/server/src/projectRuntimes/RuntimeService.ts) refuses an automatic
+  start when the approval is missing or stale, or after an explicit Stop, and Stops persist across
+  restarts. `t3_runtime_control start` needs an existing approval and never undoes a person's
+  Stop. The same lint rule keeps the write side out of MCP tools.
+- **A host command runs only if a person saved it in a runtime's `hostCommands` in server
+  settings.** `t3_host_command` takes only a name; repository files (`t3.json` included) cannot
+  define host commands, and no MCP tool writes them. Saving one trusts every agent of a project
+  that runs in that runtime, in any access mode, to run it on the host as the server's OS user,
+  with no per-run approval. A per-run approval would guard nothing, because the command usually
+  points at repository scripts the agent can edit.
+  [`HostCommands`](../../apps/server/src/projectRuntimes/HostCommands.ts) runs it.
 - **A repository's push hooks run for an agent below Full access only as a person approved
   them.** `pull_request_create` pushes as the server's OS user, and Git would run the checkout's
   `pre-push` and `reference-transaction` hooks, which the agent may have written. By the rule

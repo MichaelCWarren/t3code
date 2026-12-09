@@ -5,6 +5,22 @@ import { findReusableProjectScriptTerminal } from "./projectScriptTerminal";
 describe("findReusableProjectScriptTerminal", () => {
   it.each([
     {
+      name: "skips an idle host terminal, even when it is active",
+      drawerTerminalIds: ["term-2-host", "term-1"],
+      activeTerminalId: "term-2-host",
+      panelTerminalIds: [],
+      runningTerminalIds: [],
+      expected: "term-1",
+    },
+    {
+      name: "finds nothing when only a host terminal exists",
+      drawerTerminalIds: ["term-2-host"],
+      activeTerminalId: "term-2-host",
+      panelTerminalIds: [],
+      runningTerminalIds: [],
+      expected: null,
+    },
+    {
       name: "never reuses a right-panel terminal, even when stale in drawer state",
       drawerTerminalIds: ["term-1"],
       activeTerminalId: "term-1",

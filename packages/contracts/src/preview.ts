@@ -1,6 +1,13 @@
 import { Schema } from "effect";
-import { NonNegativeInt, PositiveInt, ThreadId, TrimmedNonEmptyString } from "./baseSchemas.ts";
+import {
+  NonNegativeInt,
+  PositiveInt,
+  ProjectId,
+  ThreadId,
+  TrimmedNonEmptyString,
+} from "./baseSchemas.ts";
 import { BROWSER_PROFILE_MAX_COUNT, BrowserProfile, BrowserProfileId } from "./browserProfile.ts";
+import { ProjectRuntimeId } from "./projectRuntimes.ts";
 
 export const PREVIEW_URL_MAX_LENGTH = 2_048;
 export const CONFIGURED_LOCAL_SERVER_URLS_MAX_ITEMS = 32;
@@ -348,6 +355,17 @@ export const DiscoveredLocalServer = Schema.Struct({
   ),
   /** Started by the thread's agent. Older servers omit it. */
   agent: Schema.optionalKey(Schema.NullOr(Schema.Struct({ threadId: ThreadId }))),
+  /** Published by the project's runtime; it can't be stopped from here. */
+  runtime: Schema.optionalKey(
+    Schema.NullOr(
+      Schema.Struct({
+        projectId: ProjectId,
+        runtimeId: ProjectRuntimeId,
+        /** The runtime's own address for it, such as a `.test` URL, for opening in a browser. */
+        url: Schema.optionalKey(Url),
+      }),
+    ),
+  ),
 });
 export type DiscoveredLocalServer = typeof DiscoveredLocalServer.Type;
 

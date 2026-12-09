@@ -62,6 +62,7 @@ import { buildCodexAdditionalContext } from "./CodexDeveloperInstructions.ts";
 import { DocumentText } from "./DocumentText.ts";
 import { EnvironmentThemeService } from "../environmentTheme.ts";
 import { ProviderRegistry } from "./ProviderRegistry.ts";
+import { HostCommands } from "../projectRuntimes/HostCommands.ts";
 import { RuntimeService } from "../projectRuntimes/RuntimeService.ts";
 import budget from "./agentContextBudget.json" with { type: "json" };
 
@@ -100,6 +101,7 @@ const toolHandlerServices = Layer.mergeAll(
   Layer.mock(GitManager)({}),
   Layer.mock(RemoteDelegation)({}),
   Layer.mock(RuntimeService)({}),
+  Layer.mock(HostCommands)({}),
   Layer.mock(ScheduledTaskService)({}),
   Layer.mock(SecretRequests)({}),
   Layer.mock(FeedbackStore)({}),

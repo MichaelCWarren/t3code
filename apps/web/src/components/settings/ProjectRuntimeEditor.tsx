@@ -1,5 +1,10 @@
-import type { ProjectRuntimeId } from "@t3tools/contracts";
 import {
+  PROJECT_RUNTIME_HOST_COMMAND_DEFAULT_TIMEOUT_SECONDS,
+  PROJECT_RUNTIME_HOST_COMMAND_MAX_TIMEOUT_SECONDS,
+  type ProjectRuntimeId,
+} from "@t3tools/contracts";
+import {
+  PROJECT_RUNTIME_HOST_COMMAND_PLACEHOLDERS,
   projectRuntimeExecModes,
   type ProjectRuntimePlaceholder,
   projectRuntimeRoutes,
@@ -16,11 +21,13 @@ import { Spinner } from "../ui/spinner";
 import { Switch } from "../ui/switch";
 import { Textarea } from "../ui/textarea";
 import {
+  newHostCommandDraft,
   newPanelActionDraft,
   newPanelDraft,
   newPathMapRowDraft,
   type ProjectRuntimeDraft,
   type ProjectRuntimeDraftIssues,
+  type RuntimeHostCommandDraft,
   type RuntimePanelActionDraft,
   type RuntimePanelDraft,
   type RuntimePathMapRowDraft,
@@ -231,6 +238,7 @@ function ListHeader({
 
 export function ProjectRuntimeEditor({
   runtimeId,
+  environmentLabel,
   draft,
   onDraftChange,
   issues,
@@ -245,6 +253,7 @@ export function ProjectRuntimeEditor({
   test,
 }: {
   readonly runtimeId: ProjectRuntimeId;
+  readonly environmentLabel: string;
   readonly draft: ProjectRuntimeDraft;
   readonly onDraftChange: (next: ProjectRuntimeDraft) => void;
   readonly issues: ProjectRuntimeDraftIssues;
@@ -272,7 +281,7 @@ export function ProjectRuntimeEditor({
   const insideLabel = gt`Set by T3 inside the runtime`;
   const argumentsLabel = gt`Set by the run arguments`;
   const flagLabel = gt`Passed with a flag`;
-  const passthroughLabel = gt`Passed through from this machine`;
+  const passthroughLabel = gt`Passed through from ${{ environment: environmentLabel }}`;
   const defaultLabel = (value: string) => gt`Default (${{ value }})`;
 
   const setPanel = (index: number, patch: Partial<RuntimePanelDraft>) =>
@@ -289,13 +298,19 @@ export function ProjectRuntimeEditor({
         i === actionIndex ? { ...action, ...patch } : action,
       ),
     });
+  const setHostCommand = (index: number, patch: Partial<RuntimeHostCommandDraft>) =>
+    set({
+      hostCommands: draft.hostCommands.map((command, i) =>
+        i === index ? { ...command, ...patch } : command,
+      ),
+    });
   const setPathRow = (index: number, patch: Partial<RuntimePathMapRowDraft>) =>
     set({
       pathMap: (draft.pathMap ?? []).map((row, i) => (i === index ? { ...row, ...patch } : row)),
     });
   const runInOptions = [
     { value: "runtime", label: gt({ context: "runs inside the runtime" })`Runtime` },
-    { value: "host", label: gt({ context: "runs on this machine" })`Host` },
+    { value: "host", label: gt({ context: "runs on the environment's host" })`Host` },
   ] as const;
 
   return (
@@ -348,7 +363,7 @@ export function ProjectRuntimeEditor({
           context={context}
           field="detectPaths"
           label={gt`Detect paths`}
-          hint={gt`Auto picks the first runtime with a path that exists. Relative paths are inside the project; ~ is your home.`}
+          hint={gt`Auto picks the first runtime with a path that exists. Relative paths are inside the project; ~ is the home folder on ${{ environment: environmentLabel }}.`}
           value={draft.detectPaths}
           rows={2}
           onChange={(detectPaths) => set({ detectPaths })}
@@ -413,6 +428,22 @@ export function ProjectRuntimeEditor({
           label={gt`Stop timeout (seconds)`}
           value={draft.stopTimeoutSeconds}
           onChange={(stopTimeoutSeconds) => set({ stopTimeoutSeconds })}
+        />
+        <TextField
+          context={context}
+          field="ports.args"
+          rows={3}
+          label={gt`Ports arguments`}
+          hint={gt`Lists the host ports the runtime publishes, so its web servers show as previews. Leave empty for none.`}
+          value={draft.portsArgs}
+          onChange={(portsArgs) => set({ portsArgs })}
+        />
+        <TextField
+          context={context}
+          field="ports.timeoutSeconds"
+          label={gt`Ports timeout (seconds)`}
+          value={draft.portsTimeoutSeconds}
+          onChange={(portsTimeoutSeconds) => set({ portsTimeoutSeconds })}
         />
         <TextField
           context={context}
@@ -488,7 +519,7 @@ export function ProjectRuntimeEditor({
           context={context}
           field="hostAddress"
           label={gt`Host address`}
-          hint={gt`How the runtime reaches this machine.`}
+          hint={gt`How the runtime reaches ${{ environment: environmentLabel }}.`}
           value={draft.hostAddress}
           onChange={(hostAddress) => set({ hostAddress })}
         />
@@ -813,6 +844,75 @@ export function ProjectRuntimeEditor({
         >
           <PlusIcon className="size-3" aria-hidden />
           <T>Add panel</T>
+        </Button>
+      </EditorSection>
+
+      <EditorSection
+        title={gt`Host commands`}
+        description={gt`Commands an agent in a thread can ask to run on this machine while the project runs in this runtime. Write one argument per line. Placeholders: ${{ list: placeholderList(PROJECT_RUNTIME_HOST_COMMAND_PLACEHOLDERS) }}`}
+      >
+        {draft.hostCommands.map((command, index) => {
+          const prefix = `hostCommands.${index}`;
+          return (
+            <div key={command.key} className="space-y-3 rounded-lg border border-border/60 p-3">
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-xs font-medium text-foreground">
+                  {command.label || command.id || gt`New host command`}
+                </span>
+                <Button
+                  size="xs"
+                  variant="ghost-muted"
+                  disabled={context.disabled}
+                  onClick={() =>
+                    set({ hostCommands: draft.hostCommands.filter((_, i) => i !== index) })
+                  }
+                >
+                  <T>Remove host command</T>
+                </Button>
+              </div>
+              <TextField
+                context={context}
+                field={`${prefix}.id`}
+                label={gt`Command name`}
+                hint={gt`The name the agent asks for.`}
+                value={command.id}
+                mono
+                onChange={(id) => setHostCommand(index, { id })}
+              />
+              <TextField
+                context={context}
+                field={`${prefix}.label`}
+                label={gt`Command label`}
+                value={command.label}
+                onChange={(label) => setHostCommand(index, { label })}
+              />
+              <TextField
+                context={context}
+                field={`${prefix}.args`}
+                rows={3}
+                label={gt`Command arguments`}
+                value={command.args}
+                onChange={(args) => setHostCommand(index, { args })}
+              />
+              <TextField
+                context={context}
+                field={`${prefix}.timeoutSeconds`}
+                label={gt`Command timeout (seconds)`}
+                hint={gt`Defaults to ${{ seconds: PROJECT_RUNTIME_HOST_COMMAND_DEFAULT_TIMEOUT_SECONDS }}. At most ${{ max: PROJECT_RUNTIME_HOST_COMMAND_MAX_TIMEOUT_SECONDS }}.`}
+                value={command.timeoutSeconds}
+                onChange={(timeoutSeconds) => setHostCommand(index, { timeoutSeconds })}
+              />
+            </div>
+          );
+        })}
+        <Button
+          size="xs"
+          variant="outline"
+          disabled={context.disabled}
+          onClick={() => set({ hostCommands: [...draft.hostCommands, newHostCommandDraft()] })}
+        >
+          <PlusIcon className="size-3" aria-hidden />
+          <T>Add host command</T>
         </Button>
       </EditorSection>
     </div>

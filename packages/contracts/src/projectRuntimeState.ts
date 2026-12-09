@@ -31,8 +31,12 @@ export const RuntimePathCheckSummary = Schema.Struct({
   checkedAt: Schema.optionalKey(IsoDateTime),
   checkedCount: Schema.optionalKey(Schema.Number),
   problems: Schema.optionalKey(Schema.Array(RuntimePathProblem)),
+  mcpUnreachable: Schema.optionalKey(Schema.Struct({ url: Schema.String })),
 });
 export type RuntimePathCheckSummary = typeof RuntimePathCheckSummary.Type;
+
+export const RuntimeStoppedBy = Schema.Literals(["person", "agent"]);
+export type RuntimeStoppedBy = typeof RuntimeStoppedBy.Type;
 
 export const RuntimeProjectState = Schema.Struct({
   projectId: ProjectId,
@@ -43,6 +47,8 @@ export const RuntimeProjectState = Schema.Struct({
   since: IsoDateTime,
   message: Schema.optionalKey(BoundedText),
   pathCheck: Schema.optionalKey(RuntimePathCheckSummary),
+  /** Set only while `state` is "stopped" because of an explicit Stop. */
+  stoppedBy: Schema.optionalKey(RuntimeStoppedBy),
 });
 export type RuntimeProjectState = typeof RuntimeProjectState.Type;
 
@@ -60,7 +66,12 @@ export class RuntimeNotConfiguredError extends Schema.TaggedError<RuntimeNotConf
 
 export class RuntimeMissingError extends Schema.TaggedError<RuntimeMissingError>()(
   "RuntimeMissingError",
-  { projectId: ProjectId, runtimeId: Schema.String },
+  {
+    projectId: ProjectId,
+    runtimeId: Schema.String,
+    from: Schema.optional(Schema.Literals(["t3.json", "settings"])),
+    reason: Schema.optional(Schema.Literals(["not-configured", "windows-host"])),
+  },
 ) {
   /** A getter, not a field, so the wire shape is unchanged. */
   get code(): string {
@@ -68,7 +79,14 @@ export class RuntimeMissingError extends Schema.TaggedError<RuntimeMissingError>
   }
 
   override get message(): string {
-    return `This project is set to run in "${this.runtimeId}", which isn't configured. Add it in Settings → Runtimes or change the project's Run in setting.`;
+    const fromFile = this.from === "t3.json";
+    if (this.reason === "windows-host") {
+      return `This project is set to run in "${this.runtimeId}"${fromFile ? " by its t3.json" : ""}, but runtimes don't work when the T3 Code server runs on Windows. Set Run in to Host.`;
+    }
+    const subject = fromFile
+      ? `This project's t3.json sets Run in to "${this.runtimeId}"`
+      : `This project is set to run in "${this.runtimeId}"`;
+    return `${subject}, but no runtime named "${this.runtimeId}" is set up on this server. Set Run in to Host, or add a runtime named "${this.runtimeId}".`;
   }
 }
 
@@ -102,14 +120,39 @@ export class RuntimeCommandError extends Schema.TaggedError<RuntimeCommandError>
 
 export class RuntimeStartNotApprovedError extends Schema.TaggedError<RuntimeStartNotApprovedError>()(
   "RuntimeStartNotApprovedError",
-  { projectId: ProjectId, runtimeId: Schema.String, displayName: Schema.String },
+  {
+    projectId: ProjectId,
+    runtimeId: Schema.String,
+    displayName: Schema.String,
+    environmentLabel: Schema.optionalKey(Schema.String),
+    reason: Schema.optionalKey(
+      Schema.Literals([
+        "not-approved",
+        "definition-changed",
+        "stopped-by-person",
+        "stopped-by-agent",
+      ]),
+    ),
+  },
 ) {
   get code(): string {
     return PROJECT_RUNTIME_START_NOT_APPROVED_CODE;
   }
 
   override get message(): string {
-    return `${this.displayName} is stopped. Start it from thread details or the Runtime tab, then try again. T3 Code starts a runtime on its own only after you have started it or sent a message in this project.`;
+    const subject =
+      this.environmentLabel === undefined
+        ? this.displayName
+        : `${this.displayName} on ${this.environmentLabel}`;
+    switch (this.reason) {
+      case "definition-changed":
+        return `${subject} is stopped, and its commands or definition files changed since a person last started it. Start it or send a message, then try again.`;
+      case "stopped-by-person":
+      case "stopped-by-agent":
+        return `${subject} was stopped by ${this.reason === "stopped-by-person" ? "a person" : "an agent"}. T3 Code won't start it on its own until a person starts it or sends a message in this project.`;
+      default:
+        return `${subject} is stopped. T3 Code starts a runtime on its own only after a person starts it or sends a message in this project. Start it or send a message, then try again.`;
+    }
   }
 }
 
@@ -155,7 +198,7 @@ const describePathProblem = (
     problem.problem === "not-shared"
       ? "exists but empty, which usually means it isn't mounted"
       : "doesn't exist";
-  return `${error.projectName} can't start in ${error.displayName}. The ${subject} isn't shared with the runtime. ${error.hostLabel}: ${problem.hostPath}. In the runtime (${inRuntime}): ${state}. Fix: add a bind mount for this folder to the runtime's config and rebuild, or add a path map entry in Settings → Runtimes → ${error.displayName}.`;
+  return `${error.projectName} can't start in ${error.displayName}. The ${subject} isn't shared with the runtime. ${error.hostLabel}: ${problem.hostPath}. In the runtime (${inRuntime}): ${state}. Fix: add a bind mount for this folder to the runtime's config and rebuild, or add a path map entry to ${error.displayName}'s runtime settings.`;
 };
 
 export class RuntimePathCheckError extends Schema.TaggedError<RuntimePathCheckError>()(

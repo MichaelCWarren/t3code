@@ -45,6 +45,11 @@ import {
 } from "@t3tools/contracts";
 import { symlinksSupported } from "@t3tools/shared/testing/symlinks";
 import * as ServerConfig from "../config.ts";
+import {
+  BackgroundGit,
+  GitRuntimeRouterSlot,
+  type GitRuntimeRouter,
+} from "../projectRuntimes/git/RuntimeGitRouter.ts";
 import { isNonRepositoryGitStderr, makeGitVcsDriverCore } from "./GitVcsDriverCore.ts";
 import * as GitVcsDriver from "./GitVcsDriver.ts";
 import { VcsAutomaticFetchInterval } from "./VcsAutomaticFetchInterval.ts";
@@ -57,6 +62,22 @@ const decodeVcsListRefsResult = Schema.decodeUnknownSync(VcsListRefsResult);
 const layerServerConfig = ServerConfig.layerTest(process.cwd(), {
   prefix: "t3-git-vcs-driver-test-",
 });
+const fakeRouter = (overrides: Partial<GitRuntimeRouter>): GitRuntimeRouter => ({
+  active: () => true,
+  plan: () => Effect.succeed({ _tag: "host", fallback: "none" }),
+  runtimeFailed: () => Effect.die("no runtime"),
+  restart: () => Effect.void,
+  stop: () => Effect.void,
+  routedProject: () => Effect.undefined,
+  routesReadsToRuntime: () => Effect.succeed(false),
+  tempDirectory: () => Effect.undefined,
+  backgroundBlocked: () => Effect.succeed(false),
+  versionKey: () => Effect.succeed("host"),
+  startRefusal: () => Effect.undefined,
+  worktreeLayoutTarget: () => Effect.undefined,
+  ...overrides,
+});
+
 const layerTest = GitVcsDriver.layer.pipe(
   Layer.provideMerge(layerServerConfig),
   Layer.provideMerge(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer)),
@@ -1480,7 +1501,106 @@ describe("pullCurrentBranch", () => {
         assert.equal(yield* git(cwd, ["status", "--porcelain"]), "");
       }).pipe(Effect.provide(layerTest)),
   );
+
+  it.effect("the status fetch carries BackgroundGit whoever starts it", () =>
+    Effect.scoped(
+      Effect.gen(function* () {
+        const { cwd } = yield* cloneBehindRemote;
+        const delegate = yield* ChildProcessSpawner.ChildProcessSpawner;
+        const marks: Array<{ readonly command: string; readonly background: boolean }> = [];
+        const spawner = ChildProcessSpawner.make((command) =>
+          Effect.gen(function* () {
+            if (ChildProcess.isStandardCommand(command)) {
+              const background = yield* BackgroundGit;
+              for (const name of ["fetch", "ls-remote", "set-head", "count-objects"]) {
+                if (command.args.includes(name)) marks.push({ command: name, background });
+              }
+            }
+            return yield* delegate.spawn(command);
+          }),
+        );
+        const driver = yield* makeGitVcsDriverCore().pipe(
+          Effect.provideService(ChildProcessSpawner.ChildProcessSpawner, spawner),
+        );
+        yield* driver.statusDetailsRemote(cwd);
+        const seen = new Set(marks.map((mark) => mark.command));
+        assert.isTrue(seen.has("fetch"));
+        assert.isTrue(seen.has("ls-remote"));
+        assert.isTrue(seen.has("count-objects"));
+        assert.deepStrictEqual(
+          marks.filter((mark) => !mark.background),
+          [],
+        );
+      }),
+    ).pipe(Effect.provide(layerTest)),
+  );
+
+  it.effect("skips the status fetch while the project's runtime is not running", () =>
+    Effect.scoped(
+      Effect.gen(function* () {
+        const { cwd } = yield* cloneBehindRemote;
+        const delegate = yield* ChildProcessSpawner.ChildProcessSpawner;
+        const fetches: Array<ReadonlyArray<string>> = [];
+        const spawner = ChildProcessSpawner.make((command) => {
+          if (ChildProcess.isStandardCommand(command) && command.args.includes("fetch")) {
+            fetches.push(command.args.map(String));
+          }
+          return delegate.spawn(command);
+        });
+        const driver = yield* makeGitVcsDriverCore().pipe(
+          Effect.provideService(ChildProcessSpawner.ChildProcessSpawner, spawner),
+        );
+        const status = yield* driver.statusDetailsRemote(cwd).pipe(
+          Effect.provideService(GitRuntimeRouterSlot, {
+            current: fakeRouter({ backgroundBlocked: () => Effect.succeed(true) }),
+          }),
+        );
+        assert.deepStrictEqual(fetches, []);
+        assert.equal(status.behindCount, 0);
+      }),
+    ).pipe(Effect.provide(layerTest)),
+  );
 });
+
+it.effect("caches the git version per location", () =>
+  Effect.scoped(
+    Effect.gen(function* () {
+      const cwd = yield* makeTmpDir();
+      yield* initRepoWithCommit(cwd);
+      const delegate = yield* ChildProcessSpawner.ChildProcessSpawner;
+      let versionProbes = 0;
+      const spawner = ChildProcessSpawner.make((command) => {
+        if (ChildProcess.isStandardCommand(command) && command.args.includes("version")) {
+          versionProbes++;
+        }
+        return delegate.spawn(command);
+      });
+      const driver = yield* makeGitVcsDriverCore().pipe(
+        Effect.provideService(ChildProcessSpawner.ChildProcessSpawner, spawner),
+      );
+      const location = { current: "a" as string | undefined };
+      const slot = {
+        current: fakeRouter({ versionKey: () => Effect.sync(() => location.current) }),
+      };
+      const reviewDiff = (name: string) =>
+        writeTextFile(cwd, name, "new\n").pipe(
+          Effect.andThen(driver.getReviewDiffPreview({ cwd })),
+          Effect.provideService(GitRuntimeRouterSlot, slot),
+        );
+      yield* reviewDiff("one.txt");
+      const probesForA = versionProbes;
+      assert.isAbove(probesForA, 0);
+      yield* reviewDiff("two.txt");
+      assert.equal(versionProbes, probesForA);
+      location.current = "b";
+      yield* reviewDiff("three.txt");
+      assert.equal(versionProbes, probesForA * 2);
+      location.current = undefined;
+      yield* reviewDiff("four.txt");
+      assert.isAbove(versionProbes, probesForA * 2);
+    }),
+  ).pipe(Effect.provide(layerTest)),
+);
 
 it.effect("finds a Greek branch when the uppercase query prefix ends in sigma", () =>
   Effect.gen(function* () {

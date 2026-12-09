@@ -194,6 +194,36 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))("ServerEnvironmen
     }),
   );
   it.effect.each([
+    { platform: "darwin", supported: true },
+    { platform: "linux", supported: true },
+    { platform: "win32", supported: false },
+  ] as const)("advertises runtimes on $platform: $supported", (host) =>
+    Effect.gen(function* () {
+      const fileSystem = yield* FileSystem.FileSystem;
+      const baseDir = yield* fileSystem.makeTempDirectoryScoped({
+        prefix: "t3-server-environment-runtimes-test-",
+      });
+      const descriptor = yield* Effect.gen(function* () {
+        const serverEnvironment = yield* ServerEnvironment.ServerEnvironment;
+        return yield* serverEnvironment.getDescriptor;
+      }).pipe(
+        Effect.provide(layerServerEnvironment(baseDir)),
+        Effect.provideService(HostProcess.Platform, host.platform),
+      );
+      const { capabilities } = descriptor;
+      const expected = host.supported ? true : undefined;
+      expect({
+        projectRuntimeSettings: capabilities.projectRuntimeSettings,
+        runtimeStates: capabilities.runtimeStates,
+        runtimePanels: capabilities.runtimePanels,
+      }).toEqual({
+        projectRuntimeSettings: expected,
+        runtimeStates: expected,
+        runtimePanels: expected,
+      });
+    }),
+  );
+  it.effect.each([
     { name: "missing", content: undefined },
     { name: "empty", content: "" },
   ])("concurrent initializers recover a $name environment id file", ({ content }) =>

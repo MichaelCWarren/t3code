@@ -10,7 +10,8 @@ description: Build and publish a T3 Code fork release (self-signed macOS DMG plu
 
 1. `linux`, in the dev container: picks the version, writes the notes, builds the JS bundle and the
    linux-arm64 CLI archive.
-2. `mac`, on the Mac: packages and signs the bundle as the DMG.
+2. `mac`, on the Mac: packages and signs the bundle as the DMG. From the dev container it runs through
+   the `release-mac` host command; when the project runs on Host it runs directly.
 3. `publish`, in the dev container: creates the GitHub release and points the update feed at it.
 
 The release ships `origin/main` unless the user names a commit. A named commit must be in `main`.
@@ -22,12 +23,41 @@ Check `uname -s`.
 
 ### In the dev container (`Linux`)
 
-The DMG can't build here. Run `USHER_MAX_WAIT=0 scripts/fork/release.sh linux [commit]` from the
-repository root.
+One `/fork-release` turn finishes the release from here.
 
-- If it prints "Nothing to release", the newest release already ships `main`. Report that and stop.
-- Otherwise the Linux half is built. Tell the user to switch this project's **Run in** to **Host**
-  (Settings → Projects), then run `/fork-release` again to package, sign, and publish.
+1. If `release/fork/release.env` and `release/fork/cli/*.tar.gz` both exist and the user named no
+   commit, the Linux half is done; go to step 2. Otherwise run
+   `USHER_MAX_WAIT=0 scripts/fork/release.sh linux [commit]` from the repository root. If it prints
+   "Nothing to release", the newest release already ships `main`. Report that and stop.
+2. If `release/fork/mac` already holds a `.dmg`, go to step 3. Otherwise call `t3_host_command` with
+   name `release-mac`. It runs on the Mac right away, and the call blocks until the DMG is built (up
+   to the entry's timeout).
+3. Run `USHER_MAX_WAIT=0 scripts/fork/release.sh publish`.
+
+Host commands exist only while the project runs in the runtime. When the project runs on Host,
+`uname -s` is `Darwin` and the Mac path below applies.
+
+If step 2 does not finish with a built DMG:
+
+- **Not configured** (the tool says `release-mac` is not a host command of this runtime, or the
+  project is not running in a runtime): tell the user to add this in Settings → Runtimes → their dev
+  runtime → Host commands:
+  - name `release-mac`
+  - label `Package and sign the fork DMG`
+  - command `scripts/fork/release.sh mac`
+  - timeout 2700 seconds
+
+  Then say the Linux half is built and `/fork-release` will pick up from the Mac step. Stop.
+
+- **Failed** (non-zero exit): read `outputTail`. If Command Line Tools 26 or the certificate is
+  missing, report what it printed and stop; never create a new certificate. If it says the version
+  is "already released", run the `linux` step again. If it failed on the trust step, a host command
+  cannot type a password: give the user the one-time `sudo security add-trusted-cert ...` command
+  from the Mac section below to run in a terminal on the Mac, then run `/fork-release` again.
+- **Timed out** (`timedOut: true`): report the timeout and the tail. If the build was still
+  progressing, suggest raising the entry's timeout (max 3600 seconds).
+- **Cancelled**: the user stopped the turn. Do not retry. Say the Linux half is built and
+  `/fork-release` resumes from the Mac step.
 
 ### On the Mac (`Darwin`)
 
@@ -61,5 +91,5 @@ public. If it says so, the version is taken, so run the `linux` step again for a
 ## Report
 
 Give the release tag and its URL (`https://github.com/MichaelCWarren/t3code/releases/tag/<tag>`),
-the commit and upstream tag it contains, and whether the update feed moved. If you ran on the Mac,
-remind the user to switch the project's **Run in** back to the dev container.
+the commit and upstream tag it contains, and whether the update feed moved. If you ran on the Mac (the project
+ran on Host), remind the user to switch the project's **Run in** back to the dev container.

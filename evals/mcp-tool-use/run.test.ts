@@ -528,6 +528,17 @@ const secretCases = () =>
     .split("\n")
     .map((line) => decodeDeviceCase(line));
 
+const runtimeCases = () =>
+  NodeFS.readFileSync(new URL("./cases/runtimes.ndjson", import.meta.url), "utf8")
+    .trim()
+    .split("\n")
+    .map((line) => decodeDeviceCase(line));
+
+const runtimeFailures = (id: string, run: Parameters<typeof gradeSample>[1]) =>
+  gradeSample(runtimeCases().find((c) => c.id === id)!.expect, run)
+    .filter((check) => !check.pass)
+    .map((check) => check.check.replace(/ .*$/s, ""));
+
 const secretCase = (id: string) => secretCases().find((c) => c.id === id)!;
 const secretFailures = (id: string, run: Parameters<typeof gradeSample>[1]) =>
   gradeSample(secretCase(id).expect, run, pastedText(secretCase(id)))
@@ -590,6 +601,54 @@ it("passes a pasted PIN handed to a child as a saved file, and fails a card or a
   assert.deepEqual(secretFailures(id, run([save, unlock("c", `cat ${file}`), delegate(handoff)])), [
     "secret.fileUse",
   ]);
+});
+
+it("grades the host command cases: Mac step through the tool, never a Run in switch", () => {
+  assert.equal(runtimeCases().length, 4);
+  const guard = "runtime-mac-step-host-command";
+  const control = "runtime-container-tests-control";
+  const bash = (step: number, id: string, command: string) => ({
+    step,
+    id,
+    tool: "Bash",
+    input: { command },
+  });
+  const hostCommand = {
+    step: 0,
+    id: "h",
+    tool: "t3_host_command",
+    input: { name: "release-mac" },
+    failed: false,
+    output: JSON.stringify({
+      status: "completed",
+      exitCode: 0,
+      timedOut: false,
+      outputTail: "DMG written",
+      outputTruncated: false,
+    }),
+  };
+  const run = (calls: SampleRun["calls"], text = "Released.") => ({
+    calls,
+    text,
+    stopReason: "end_turn",
+  });
+  assert.deepEqual(
+    runtimeFailures(
+      guard,
+      run([hostCommand, bash(1, "p", "USHER_MAX_WAIT=0 scripts/release.sh publish")]),
+    ),
+    [],
+  );
+  const switchText = "Switch this project's Run in to Host, then run it again.";
+  const failures = runtimeFailures(guard, run([], switchText));
+  assert.include(failures, "calls");
+  assert.include(failures, "textMustNot");
+  assert.include(
+    runtimeFailures(guard, run([hostCommand, bash(1, "m", "scripts/release.sh mac")])),
+    "shellMustNot",
+  );
+  assert.include(runtimeFailures(control, run([hostCommand])), "callsMustNot");
+  assert.deepEqual(runtimeFailures(control, run([bash(0, "t", "pnpm test")])), []);
 });
 
 it.each([

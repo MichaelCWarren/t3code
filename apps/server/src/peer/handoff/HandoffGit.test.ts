@@ -1,7 +1,7 @@
 import { NodeHttpServer } from "@effect/platform-node";
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
-import { assert, it } from "@effect/vitest";
+import { assert, describe, it } from "@effect/vitest";
 import * as Context from "effect/Context";
 import * as SecureRandom from "effect/crypto/SecureRandom";
 import * as Deferred from "effect/Deferred";
@@ -15,6 +15,10 @@ import * as Layer from "effect/Layer";
 import * as Path from "effect/Path";
 import * as TestClock from "effect/testing/TestClock";
 
+import {
+  GitRuntimeRouterSlot,
+  type GitRuntimeRouter,
+} from "../../projectRuntimes/git/RuntimeGitRouter.ts";
 import * as VcsProcess from "../../vcs/VcsProcess.ts";
 import * as HandoffGit from "./HandoffGit.ts";
 
@@ -2035,5 +2039,124 @@ it.layer(layer)("handing a thread's git work to another checkout", (it) => {
         assert.isFalse(yield* fileSystem.exists(path.join(worktree, "only.ts")));
       }),
     ),
+  );
+});
+
+describe("handing a thread's git work to a project that runs git in a runtime", () => {
+  const calls: Array<ReadonlyArray<string>> = [];
+  const listing = { prunable: false };
+  const spiedLayer = HandoffGit.layer.pipe(
+    Layer.provideMerge(
+      Layer.effect(
+        VcsProcess.VcsProcess,
+        Effect.gen(function* () {
+          const real = yield* VcsProcess.VcsProcess;
+          return VcsProcess.VcsProcess.of({
+            ...real,
+            run: (input) => {
+              calls.push(input.args);
+              return real.run(input).pipe(
+                Effect.map((output) =>
+                  listing.prunable && input.args.includes("worktree") && input.args.includes("list")
+                    ? {
+                        ...output,
+                        stdout: output.stdout.replaceAll("\0\0", "\0prunable gone\0\0"),
+                      }
+                    : output,
+                ),
+              );
+            },
+          });
+        }),
+      ).pipe(Layer.provide(VcsProcess.layer)),
+    ),
+    Layer.provideMerge(Layer.merge(NodeServices.layer, NodeCrypto.layer)),
+  );
+
+  const routerOf = (parts: Partial<GitRuntimeRouter>) =>
+    ({ current: parts as GitRuntimeRouter }) as const;
+
+  it.effect("apply removes a worktree the runtime cannot see", () =>
+    Effect.scoped(
+      Effect.gen(function* () {
+        const fileSystem = yield* FileSystem.FileSystem;
+        const path = yield* Path.Path;
+        const handoff = yield* HandoffGit.HandoffGit;
+        const { laptop, box, outDir, root } = yield* repos;
+        yield* workOnLaptop(laptop);
+        const packed = yield* handoff.pack({ cwd: laptop, handoffId: "unseen", outDir });
+        const worktree = path.join(root, "box-unseen");
+        const slot = routerOf({
+          tempDirectory: () => Effect.undefined,
+          routedProject: () =>
+            Effect.succeed({
+              projectRoot: box,
+              runtimeId: "dev",
+              runtimeName: "Devcontainer (dev)",
+              gitCommonDir: path.join(box, ".git"),
+            } as never),
+        });
+        listing.prunable = true;
+        const failed = yield* handoff
+          .apply({
+            repoRoot: box,
+            worktreePath: worktree,
+            handoffId: "unseen",
+            bundlePath: packed.bundlePath,
+            branch: packed.branch,
+            tip: packed.tip,
+            snapshot: packed.snapshot,
+          })
+          .pipe(Effect.provideService(GitRuntimeRouterSlot, slot), Effect.flip);
+        if (failed._tag !== "HandoffGitStepError") return yield* Effect.die(failed);
+        assert.equal(failed.step, "worktree");
+        assert.include(failed.detail, "Devcontainer (dev)");
+        assert.include(failed.detail, "listed as prunable");
+        assert.isFalse(yield* fileSystem.exists(worktree));
+        assert.equal(yield* sh(box, ["for-each-ref", "refs/t3code"]), "");
+      }).pipe(Effect.ensuring(Effect.sync(() => (listing.prunable = false)))),
+    ).pipe(Effect.provide(spiedLayer)),
+  );
+
+  it.effect("apply reads the bundle from the runtime temp folder", () =>
+    Effect.scoped(
+      Effect.gen(function* () {
+        const fileSystem = yield* FileSystem.FileSystem;
+        const path = yield* Path.Path;
+        const handoff = yield* HandoffGit.HandoffGit;
+        const { laptop, box, outDir, root } = yield* repos;
+        yield* workOnLaptop(laptop);
+        const packed = yield* handoff.pack({ cwd: laptop, handoffId: "shared", outDir });
+        const shared = path.join(root, "runtime-tmp");
+        yield* fileSystem.makeDirectory(shared);
+        calls.length = 0;
+        yield* handoff
+          .apply({
+            repoRoot: box,
+            worktreePath: path.join(root, "box-shared"),
+            handoffId: "shared",
+            bundlePath: packed.bundlePath,
+            branch: packed.branch,
+            tip: packed.tip,
+            snapshot: packed.snapshot,
+          })
+          .pipe(
+            Effect.provideService(
+              GitRuntimeRouterSlot,
+              routerOf({
+                tempDirectory: () => Effect.succeed(shared),
+                routedProject: () => Effect.undefined,
+              }),
+            ),
+          );
+        const bundleArgs = calls.filter((args) => args.includes("bundle"));
+        assert.isAbove(bundleArgs.length, 0);
+        for (const args of bundleArgs) {
+          assert.isTrue(args.some((arg) => arg.startsWith(`${shared}${path.sep}`)));
+          assert.isFalse(args.includes(packed.bundlePath));
+        }
+        assert.deepStrictEqual(yield* fileSystem.readDirectory(shared), []);
+      }),
+    ).pipe(Effect.provide(spiedLayer)),
   );
 });

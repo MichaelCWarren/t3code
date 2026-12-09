@@ -12,6 +12,8 @@ import {
   OrchestratorMcpFailure,
   PreviewTabId,
   ProjectId,
+  PROJECT_RUNTIME_PRESETS,
+  type ProjectRuntimeId,
   ProviderInstanceId,
   ProviderInteractionMode,
   RuntimeMode,
@@ -69,6 +71,10 @@ import { FEEDBACK_CLI_CLIENT_LABEL } from "../feedback/FeedbackReport.ts";
 import * as Feedback from "../feedback/FeedbackService.ts";
 import * as FeedbackHandlers from "./toolkits/feedback/handlers.ts";
 import { FeedbackToolkit } from "./toolkits/feedback/tools.ts";
+import * as HostCommands from "../projectRuntimes/HostCommands.ts";
+import * as RuntimeService from "../projectRuntimes/RuntimeService.ts";
+import * as RuntimeHandlers from "./toolkits/runtime/handlers.ts";
+import { RuntimeToolkit } from "./toolkits/runtime/tools.ts";
 import { OrchestratorToolkit } from "./toolkits/orchestrator/tools.ts";
 import { PreviewToolkit } from "./toolkits/preview/tools.ts";
 import { PreviewControlsToolkit } from "./toolkits/previewControls/tools.ts";
@@ -1560,6 +1566,88 @@ it.effect("offers agent feedback tools only while the setting is on, to every cl
       for (const token of ["agentToken", "cliToken"]) {
         expect(yield* listed(token)).toEqual(["t3_feedback"]);
       }
+    }),
+  ).pipe(Effect.provide(NodeHttpServer.layerTest)),
+);
+
+it.effect("lists runtime tools only while a runtime is configured", () =>
+  Effect.scoped(
+    Effect.gen(function* () {
+      const agentScope: McpInvocationContext.McpThreadInvocationScope = {
+        environmentId,
+        requestNamespace: "agentToken",
+        thread: {
+          threadId: ThreadId.make("thread-runtimes"),
+          providerSessionId: "agentToken",
+          providerInstanceId: ProviderInstanceId.make("codex"),
+        },
+        client: undefined,
+        capabilities: new Set(["orchestration"]),
+        issuedAt: 1,
+      };
+      const settingsContext = yield* Layer.build(ServerSettings.layerTest());
+      const settings = Context.get(settingsContext, ServerSettings.ServerSettingsService);
+      const serverLayer = McpHttpServer.layerMcpTransport(
+        McpHttpServer.toolkitRegistration(RuntimeToolkit, RuntimeHandlers.layer),
+      ).pipe(
+        Layer.provide(Layer.succeedContext(settingsContext)),
+        Layer.provide(McpToolAccessTestkit.liveThreadsLayer),
+        Layer.provide(Layer.mock(RuntimeService.RuntimeService)({})),
+        Layer.provide(Layer.mock(HostCommands.HostCommands)({})),
+        Layer.provide(
+          Layer.mock(McpSessionRegistry.McpSessionRegistry)({
+            resolve: (token) => Effect.succeed(token === "agentToken" ? agentScope : undefined),
+          }),
+        ),
+        Layer.provide(
+          Layer.succeed(McpHttpServer.McpClientAuthenticator)({
+            authenticate: () => Effect.undefined,
+          }),
+        ),
+      );
+      yield* HttpRouter.serve(serverLayer, { disableListenLog: true, disableLogger: true }).pipe(
+        Layer.build,
+      );
+      const httpClient = yield* HttpClient.HttpClient;
+      const listed = Effect.gen(function* () {
+        const headers = {
+          accept: "application/json, text/event-stream",
+          authorization: "Bearer agentToken",
+        };
+        const initialize = yield* httpClient.post("/mcp", {
+          headers,
+          body: HttpBody.text(
+            `{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-06-18","capabilities":{},"clientInfo":{"name":"probe","version":"1.0.0"}}}`,
+            "application/json",
+          ),
+        });
+        const response = yield* httpClient.post("/mcp", {
+          headers: {
+            ...headers,
+            "mcp-session-id": initialize.headers["mcp-session-id"]!,
+            "mcp-protocol-version": "2025-06-18",
+          },
+          body: HttpBody.text(
+            JSON.stringify({ jsonrpc: "2.0", id: 2, method: "tools/list", params: {} }),
+            "application/json",
+          ),
+        });
+        const body = JSON.parse(yield* response.text) as {
+          readonly result: { readonly tools: ReadonlyArray<{ readonly name: string }> };
+        };
+        return body.result.tools.map((tool) => tool.name).toSorted();
+      });
+
+      expect(yield* listed).toEqual([]);
+
+      yield* settings.updateSettings({
+        runtimes: {
+          ["dev" as ProjectRuntimeId]: PROJECT_RUNTIME_PRESETS.find(
+            (preset) => preset.id === "dev",
+          )!.runtime,
+        },
+      });
+      expect(yield* listed).toEqual(["t3_host_command", "t3_runtime_control", "t3_runtime_read"]);
     }),
   ).pipe(Effect.provide(NodeHttpServer.layerTest)),
 );

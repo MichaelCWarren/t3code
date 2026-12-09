@@ -49,6 +49,7 @@ import {
   PATCH_RENDER_PREFIX_ARGS,
   splitNullSeparatedGitStdoutPaths,
 } from "./GitVcsDriverCore.ts";
+import { runtimeGitVersionKey } from "../projectRuntimes/git/RuntimeGitRouter.ts";
 import { withRuntimeWorktreeCheck } from "../projectRuntimes/git/withRuntimeWorktreeCheck.ts";
 import * as CheckoutCloner from "./CheckoutCloner.ts";
 import * as CheckpointCaptureIndex from "./checkpointCaptureIndex.ts";
@@ -820,20 +821,22 @@ export const makeVcsDriverShape = Effect.fn("makeGitVcsDriverShape")(function* (
     });
 
   // --diff-merges=remerge needs Git 2.36.
-  let remergeDiffSupported: boolean | undefined;
+  const remergeDiffSupport = new Map<string, boolean>();
   const supportsRemergeDiff = Effect.fn("GitVcsDriver.supportsRemergeDiff")(function* (
     cwd: string,
   ) {
-    if (remergeDiffSupported === undefined) {
-      const version = yield* execute({
-        operation: "GitVcsDriver.version",
-        cwd,
-        args: ["version"],
-      }).pipe(Effect.option);
-      if (Option.isNone(version)) return false;
-      remergeDiffSupported = gitSupportsRemergeDiff(version.value.stdout);
-    }
-    return remergeDiffSupported;
+    const key = yield* runtimeGitVersionKey(cwd);
+    const cached = key === undefined ? undefined : remergeDiffSupport.get(key);
+    if (cached !== undefined) return cached;
+    const version = yield* execute({
+      operation: "GitVcsDriver.version",
+      cwd,
+      args: ["version"],
+    }).pipe(Effect.option);
+    if (Option.isNone(version)) return false;
+    const supported = gitSupportsRemergeDiff(version.value.stdout);
+    if (key !== undefined) remergeDiffSupport.set(key, supported);
+    return supported;
   });
 
   const detectRepository: VcsDriver.VcsDriver["Service"]["detectRepository"] = Effect.fn(
