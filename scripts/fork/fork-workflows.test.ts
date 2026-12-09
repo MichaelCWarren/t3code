@@ -104,7 +104,7 @@ describe("sync conflict routing", () => {
 
 it("binds every job that reads FORK_SYNC_TOKEN or the signing secrets to the fork-release environment", () => {
   const holders = [
-    ".github/workflows/fork-sync.yml",
+    ".github/workflows/fork-daily-release.yml",
     ".github/workflows/fork-sync-resolve.yml",
     ".github/workflows/release-desktop.yml",
   ].flatMap((path) =>
@@ -119,14 +119,14 @@ it("binds every job that reads FORK_SYNC_TOKEN or the signing secrets to the for
 });
 
 it("runs scripts/fork in the sync job only from the copy taken from main before the merge", () => {
-  const sync = jobs(read(".github/workflows/fork-sync.yml")).sync ?? "";
+  const sync = jobs(read(".github/workflows/fork-daily-release.yml")).sync ?? "";
   expect(linesMatching(sync, /cp -R scripts\/fork "\$RUNNER_TEMP\/fork-scripts"/)).toHaveLength(1);
   expect(linesMatching(sync, /\$RUNNER_TEMP\/fork-scripts\//).length).toBeGreaterThan(1);
   expect(linesMatching(sync, /(^|[\s"'(])scripts\/fork\//)).toEqual([]);
 });
 
 it("keeps the sync cron green and idle until FORK_SYNC_TOKEN is set", () => {
-  const syncJobs = jobs(read(".github/workflows/fork-sync.yml"));
+  const syncJobs = jobs(read(".github/workflows/fork-daily-release.yml"));
   expect(syncJobs.ready).toMatch(/if \[ -z "\$FORK_SYNC_TOKEN" \]/);
   expect(syncJobs.ready).toContain("::notice::");
   expect(syncJobs.sync).toMatch(/^ {4}needs: ready$/m);
@@ -141,7 +141,7 @@ it("makes the Fork check rollup wait on every other fork-checks job", () => {
 
 it("fetches upstream tags only into refs/upstream-tags", () => {
   for (const path of [
-    ".github/workflows/fork-sync.yml",
+    ".github/workflows/fork-daily-release.yml",
     ".github/workflows/fork-sync-resolve.yml",
     ".github/workflows/fork-release.yml",
   ]) {
@@ -152,10 +152,10 @@ it("fetches upstream tags only into refs/upstream-tags", () => {
   }
 });
 
-describe("fork-sync.yml", () => {
-  const workflow = read(".github/workflows/fork-sync.yml");
+describe("fork-daily-release.yml", () => {
+  const workflow = read(".github/workflows/fork-daily-release.yml");
   const allFiles = [
-    ".github/workflows/fork-sync.yml",
+    ".github/workflows/fork-daily-release.yml",
     "scripts/fork/disable-inherited-workflows.sh",
     "scripts/fork/open-sync-pr.sh",
   ].map((path) => ({ path, text: read(path) }));
