@@ -20,7 +20,11 @@ running while you work.
 
 ## Choose a frontend
 
+<<<<<<< HEAD
 Open **View → Use Custom Frontend…** in the desktop app. Paste a development server URL or a build folder path, then choose **Trust and Use**. T3 Code remembers this choice on this device.
+=======
+Open **View → Use Custom Frontend…** in the desktop app. On Windows and Linux, tap **Alt** to show the menu. Paste a development server URL or a build folder path, then choose **Trust and Use**. T3 Code remembers this choice on this device.
+>>>>>>> refs/upstream-tags/v0.1.16-nightly.20261209.5967^{commit}
 
 - **Live edits** — In a compatible T3 Code checkout, run `vp run dev:web` and paste the **Local** URL. React and CSS changes usually appear without a page reload. Changes outside a component can reload the whole window.
 - **Built files** — Paste the full path to the folder containing `index.html`, such as `~/projects/t3code/apps/web/dist`, or choose **Browse…**. T3 Code watches the folder and reloads when the build changes.

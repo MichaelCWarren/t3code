@@ -9008,6 +9008,14 @@
   "9ade536105186bfc": "Le serveur de cet environnement ne permet pas encore l’épinglage. Mettez à jour le serveur pour utiliser Épingler.",
   "9f6d295cdaf7958b": "Le serveur de cet environnement ne permet pas encore de réordonner les fils épinglés. Mettez à jour le serveur pour réordonner les épingles.",
   "3b890173a6021412": "Mettez à jour le serveur de cet environnement pour réordonner les fils actifs.",
+<<<<<<< HEAD
+=======
+  "54604e3f4e62f601": ["Désépingler le groupe « ", ["name"], " » ?"],
+  "a7c968e6e1d16e87": "Les fils du groupe seront retirés de votre section des épinglés.",
+  "d1b05dce314d9c1e": "Désépingler le fil « ce fil » ?",
+  "d76787f796274a3c": ["Désépingler le fil « ", ["title"], " » ?"],
+  "6695b76e97426e7a": "Le fil sera retiré de votre section des épinglés.",
+>>>>>>> refs/upstream-tags/v0.1.16-nightly.20261209.5967^{commit}
   "705d2c620bd5c963": "Fil supprimé, mais la navigation a échoué",
   "e7948a6f2bea1555": "Échec de l’annulation de l’archivage",
   "99a1e8b0fadf39c2": "Ce fil est le seul associé à ce worktree :",
@@ -9483,6 +9491,8 @@
   "392f151cfaf9c7cc": "Enter pour enregistrer le commentaire de la citation ; Command/Ctrl+Enter pour enregistrer et envoyer ; Shift+Enter pour une nouvelle ligne.",
   "719979312f837062": "Ajoutez un commentaire facultatif...",
   "5faaba2f94d48413": "Raccourcir le commentaire",
+  "3c8a9de1773bb67a": "Abandonner votre commentaire ?",
+  "abac141768d80661": "Continuer la modification",
   "55ea4384a5bea291": "Enregistrer",
   "f4238bce6dd83f34": [
     "Les commentaires peuvent contenir jusqu’à",
@@ -10160,6 +10170,8 @@
     }
   ],
   "247271111f0b1553": ["Se connecter à ", ["server"]],
+  "44217ed844aab32e": ["Ne plus demander de se connecter à ", ["server"]],
+  "7833bb766b06f6d4": "Ne plus demander",
   "03266c0790a8be16": ["Connecté à ", ["server"]],
   "f52e87345a345e4a": [["server"], " nécessite une connexion dans T3 Code"],
   "40444c5493b45927": "L'agent a besoin de cette connexion pour utiliser le serveur. Vous la terminerez dans votre navigateur.",
@@ -19707,7 +19719,6 @@
   "5b0e2687bc15a535": "Lignes de fil de la barre latérale",
   "7ab7e47220db2448": "État par défaut des fichiers du diff",
   "705185649eb930eb": "Modifications d’espaces dans le diff",
-  "462923364881e9ec": "Ouvrir proactivement les panneaux des pull requests et des modifications",
   "086390aaf8ac8864": "Afficher les skills dans le menu slash",
   "a8b9148b7c375981": "Zone de saisie en texte enrichi",
   "707775b217e0ff0b": "Raccourci d’envoi",
@@ -19819,7 +19830,6 @@
   "ff16061e72d7207b": "Réinitialiser l’état par défaut des fichiers du diff à la valeur par défaut",
   "2af9803f8d97f2e2": "Réduits",
   "0f2f621b14cb9594": "Développés",
-  "ac6e0ccffc526b89": "Ouvre d’abord les pull requests associées. Sinon, ouvre Modifications pour des changements touchant au moins 3 fichiers ou 50 lignes.",
   "04f0afcb696860e0": "Réinitialiser les panneaux proactifs à la valeur par défaut",
   "d0f59e3bd18a620a": "Quand compacter un fil Claude inactif de plus de 200 000 tokens : à votre retour, juste avant l’expiration de son cache de prompt, ou jamais. Chaque fournisseur Claude peut remplacer ce paramètre.",
   "c4187917b1a58a7f": "Réinitialiser le compactage des fils inactifs à la valeur par défaut",
@@ -21772,7 +21782,6 @@
   "70b8c36ffa9244b8": "diff ignorer espaces modifications par défaut",
   "3d6868c98d7d9bc1": "réduit développé réduire développer fichiers pull request pr onglet code",
   "569646fa8c570d95": "empilé scindé côte à côte unifié vue en ligne",
-  "3e887183b5762f70": "proactif ouvrir automatiquement diff pull request pr panneau de droite agent fin",
   "4a474a930795b92a": "commande menu dollar $ slash /",
   "6f260bda07e34519": "zone de saisie texte enrichi tiptap gras italique markdown stylé wysiwyg",
   "6aa85bf2d9d5f5e1": "entrée retour commande ctrl multiligne prompt nouvelle ligne zone de saisie",
@@ -22017,7 +22026,10 @@
   "e2d530b6975f1016": "Ignorer l’avis de mise à jour du fournisseur",
   "3cef7762c22f5fb1": "Ignorer jusqu’au prochain changement de statut du fournisseur",
   "0d3c18666db35887": ["Actions du groupe ", ["name"]],
+<<<<<<< HEAD
   "fff4e0dabbb7668d": "Nouveau fil dans le groupe",
+=======
+>>>>>>> refs/upstream-tags/v0.1.16-nightly.20261209.5967^{commit}
   "e63f39d2dec63ede": "Désépingler le groupe",
   "9f574222c0dc9b59": "Épingler le groupe",
   "d13b02f1d40e3334": "Rouvrir le groupe",
@@ -23493,5 +23505,361 @@
   "8a7fde7c3ead39fc": "Guide de revue prêt",
   "6d7f7e9d1c304fbf": "Échec du guide de revue",
   "3c0251c48f1b09b1": "Ouvrir le guide",
+<<<<<<< HEAD
   "f105ebba00bd4f07": "Impossible de démarrer un guide de revue"
+=======
+  "f105ebba00bd4f07": "Impossible de démarrer un guide de revue",
+  "60b223a4ed49fb07": "La clé de cette machine a changé. Actualisez et comparez à nouveau le code.",
+  "93cd1976850fed52": ["Le relais a refusé la demande de la machine (", ["reason"], ")."],
+  "2bd26446508bc312": "Cette demande de machine n'existe plus.",
+  "c68e969fff89a16e": "Cette demande de machine a déjà été traitée.",
+  "6fc38d4f0413a5d5": "Trop de machines attendent pour cette adresse.",
+  "ee5ae0984a30bebf": "Le chargement des demandes de machines a expiré.",
+  "d9496b9763a7f3b3": "L'ajout de la machine a expiré.",
+  "54466884913fc9fd": "Le refus de la machine a expiré.",
+  "3fee85a44fb6e14e": "Impossible de charger les demandes de machines.",
+  "56aab9a5adf8bd92": "Impossible de charger les demandes de machines :",
+  "64d07c90396d11ae": "Impossible d'ajouter la machine.",
+  "d94081fe7365f85b": "Impossible d'ajouter la machine :",
+  "a91876ba6f77c9da": "Impossible de refuser la machine.",
+  "9d4f6d521e23b390": "Impossible de refuser la machine :",
+  "92ec6fee3f2afee1": "Connectez-vous à T3 Connect avant d'ajouter ou de refuser une machine.",
+  "f86e7e678621647e": "Impossible d'ajouter la machine",
+  "8b883c038d6b98a6": "Impossible de refuser la machine",
+  "d87189f4efe88d9a": "Réessayez dans un instant.",
+  "cd54512f1e4f9f95": "Machines en attente d'ajout",
+  "d0f0ffdbc8828415": [
+    "Indiqué : ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " ",
+    {
+      "i": 2,
+      "v": "v"
+    },
+    ", T3 Code ",
+    {
+      "i": 3,
+      "v": "v"
+    }
+  ],
+  "e68641b96cc3941d": [
+    "Vu depuis ",
+    {
+      "i": 1,
+      "v": "v"
+    }
+  ],
+  "b8993e80e33c44b6": [
+    "Demandé ",
+    {
+      "i": 1,
+      "v": "v"
+    }
+  ],
+  "b8cdfff5c128f754": "Refuser",
+  "826346d0d6895dd7": "Ajouter la machine",
+  "60886391b6fa0380": "La clé de cette demande ne correspond pas. Refusez-la.",
+  "53d86c6c1d6bd54c": "Ajoutez-la uniquement si la machine affiche ce code.",
+  "ed5a32eddd489a9d": "En attente de la connexion de la machine",
+  "90dc1a10c5f91071": ["Impossible de lister les cibles épinglées : ", ["cause"]],
+  "a76c815f75905b7c": ["Impossible d’épingler ou de désépingler la connexion : ", ["cause"]],
+  "2738331b829934c0": "Impossible d’épingler l’environnement",
+  "97f8c83ea826b655": "Impossible de désépingler l’environnement",
+  "fd9d8d170c75cbb5": "Échec de l’épinglage de l’environnement.",
+  "4836930a469c8a9c": "Échec du désépinglage de l’environnement.",
+  "70cf445fcddd0a13": "Désépingler",
+  "a0264063c718257f": "Épingler",
+  "3f48a92617b7e6ce": "Épinglés",
+  "f505b62311ba6476": "Autres environnements",
+  "36fe056f9e13d36f": ["Désépingler ", ["label"]],
+  "b71568956ab7ff02": ["Épingler ", ["label"]],
+  "4b3c32488aeb6888": ["La session de cet appareil sur ", ["host"], " a expiré"],
+  "4f999b756625e3c9": ["L’accès de cet appareil à ", ["host"], " a été révoqué"],
+  "2c0262f6931c8c4d": ["T3 Code sur ", ["host"], " n’a pas reçu la connexion de cet appareil"],
+  "96b19540d3b0d48b": "T3 Connect a rejeté la preuve de connexion de cet appareil",
+  "133b5b6c6db541b9": [
+    "T3 Code sur ",
+    ["host"],
+    " a rejeté la preuve de connexion de cet appareil"
+  ],
+  "99764ff16fb386f2": ["Cet appareil n’a pas la permission d’accéder à ", ["host"]],
+  "f121312ffb55e385": [
+    "La session de cet appareil sur ",
+    ["host"],
+    " a expiré. Réessayez, ou déconnectez-vous de T3 Connect puis reconnectez-vous."
+  ],
+  "296de0abdaad2844": [
+    "La session de cet appareil sur ",
+    ["host"],
+    " a expiré. Appairez-le à nouveau avec un nouveau lien d’appairage depuis ",
+    ["host"],
+    "."
+  ],
+  "055014fc8f5555d6": [
+    "L’accès de cet appareil à ",
+    ["host"],
+    " a été révoqué. Réessayez, ou approuvez à nouveau cet appareil sur ",
+    ["host"],
+    "."
+  ],
+  "f74bda2f439dc17e": [
+    "L’accès de cet appareil à ",
+    ["host"],
+    " a été révoqué. Appairez-le à nouveau avec un nouveau lien d’appairage depuis ",
+    ["host"],
+    "."
+  ],
+  "16c7db717f07a9cc": [
+    "Vérifiez si un proxy inverse devant ",
+    ["host"],
+    " supprime l’en-tête Authorization, ou appairez à nouveau cet appareil avec un nouveau lien d’appairage depuis ",
+    ["host"],
+    "."
+  ],
+  "2e7dc4607c528a79": "Réessayez. Si l’échec persiste, déconnectez-vous de T3 Connect puis reconnectez-vous.",
+  "f6b8265f592c9ff9": [
+    "Réessayez. Si l’échec persiste, vérifiez tout proxy entre cet appareil et ",
+    ["host"],
+    ", ou appairez cet appareil à nouveau."
+  ],
+  "cfce15ec99663778": [
+    "La connexion de cet appareil à ",
+    ["host"],
+    " n’accorde pas l’accès requis. Réessayez, ou déconnectez-vous de T3 Connect puis reconnectez-vous."
+  ],
+  "be9c037310085460": [
+    "La connexion de cet appareil à ",
+    ["host"],
+    " n’accorde pas l’accès requis. Appairez-le à nouveau avec un lien d’appairage depuis ",
+    ["host"],
+    " qui accorde les permissions nécessaires."
+  ],
+  "a424fe10a4cfed9d": [
+    "T3 Code sur ",
+    ["host"],
+    " n’a pas accepté la connexion de cet appareil. Réessayez, ou déconnectez-vous de T3 Connect puis reconnectez-vous."
+  ],
+  "57b997ea239b01eb": "L’environnement n’a reçu aucun identifiant pour cette requête.",
+  "4e35f20768655e8d": "La session de l’environnement a expiré.",
+  "3db2fe8775c0c11c": "La session de l’environnement a été révoquée.",
+  "dfed99393c514126": "Cette session d’environnement a expiré. Actualisez la page ou appairez cet appareil à nouveau.",
+  "e86e515f1ecc08b7": "Cette session d’environnement a été révoquée. Appairez cet appareil à nouveau pour rétablir l’accès.",
+  "34bb5bc6948a02bf": [
+    "Impossible de charger l’activité de la ",
+    [
+      "term",
+      "select",
+      {
+        "cr": "demande de modification",
+        "mr": "merge request",
+        "other": "pull request"
+      }
+    ]
+  ],
+  "6e3c8364346c2462": ["Espace disque presque plein · ", ["free"], " libres"],
+  "dc7dde9e5aa8c55e": "Les agents échouent une fois le disque plein. Libérez de l’espace ou supprimez les worktrees inutilisés.",
+  "58a95270c996a4c9": ["Espace disque faible · ", ["free"], " libres"],
+  "db135655b9ec1f23": [["percent"], " % utilisé · 1 disque · ", ["name"]],
+  "378baf0052fef265": [
+    ["free"],
+    " libres sur ",
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " disque"],
+        "other": [["count"], " disques"]
+      }
+    ]
+  ],
+  "0ac46648469c172c": [["used"], " / ", ["total"], " utilisés (", ["percent"], "%)"],
+  "dad537d19fd2b20d": [["free"], " libres sur ", ["total"]],
+  "5e392fe6184a9cfd": [["percent"], " % utilisé"],
+  "41301931ddd142c7": [["used"], " sur ", ["total"], " utilisés, ", ["free"], " libres"],
+  "8c4d63afc3ec27fc": "Espace disque faible",
+  "efe351f7ec99eea8": "Impossible de lire cette réponse.",
+  "15dd6ee655517763": "Impossible de reprendre la lecture.",
+  "f6b33f6c6ccc404d": "Actions sur la sélection",
+  "a64fc1719e73c34e": "Lire à partir d'ici",
+  "96596a9c1cf43dcc": "Impossible de lire à voix haute",
+  "a5f0bcfda41e0b8c": "Reprendre la lecture",
+  "945aec5c9eb93728": "Mettre la lecture en pause",
+  "da71f3e542e592d1": "Préparation de la lecture",
+  "1651b2b4470b3502": "Lecture à voix haute",
+  "ee5965c6551e270b": "Aller au passage en cours",
+  "3156457de567e2e3": "Vitesse de lecture à voix haute",
+  "88e63f144acff25e": "Arrêter la lecture",
+  "912fdb97fe4427d7": "Annuler la génération vocale",
+  "09b131a81b2a523b": "Impossible de lancer la connexion avec OpenRouter. Réessayez.",
+  "02157f2744ed96c4": "OpenRouter n’a pas accepté cette connexion. Reconnectez-vous.",
+  "293d38ac52586556": "Impossible de joindre OpenRouter. Réessayez.",
+  "e395a22746810e5d": "Cette connexion OpenRouter a expiré. Reconnectez-vous.",
+  "f4abbd30baa9742f": "OpenRouter n’a pas accepté ce code. Reconnectez-vous.",
+  "3b93e2367d454a12": "Code d’OpenRouter",
+  "efe494823426a7f9": "Se reconnecter",
+  "fa06965dfd9ea0d0": "Se connecter avec OpenRouter",
+  "afbadb4e8f9cf280": "Terminez la connexion sur OpenRouter, puis revenez ici.",
+  "394673f8222519ae": "ou collez une clé d’API",
+  "06b1ecea7b15828d": ["Lire les réponses à voix haute avec ", ["name"], " ?"],
+  "bee4ec4cd3cfddf7": "La mise à jour de la clé garde la lecture à voix haute activée.",
+  "d714166664a03cf0": [
+    "Toutes les personnes qui utilisent ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " pour la dictée ou la lecture à voix haute sur ",
+    {
+      "c": {
+        "i": 3,
+        "v": "v"
+      },
+      "i": 2,
+      "t": "strong"
+    },
+    " perdront l’accès."
+  ],
+  "6a2aa7285096e11d": [
+    "Les réponses que vous lisez sont envoyées à ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " via ",
+    {
+      "c": {
+        "i": 3,
+        "v": "v"
+      },
+      "i": 2,
+      "t": "strong"
+    },
+    ", qui facture sa clé d’API. La clé est partagée avec la dictée."
+  ],
+  "82c3fa468dc6423c": [
+    "Connectez-vous à ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " pour continuer."
+  ],
+  "b0900f4938210634": "Clé API",
+  "d36051f565e7adbe": "Impossible de télécharger le modèle. Vérifiez la connexion et l’espace disque de l’environnement.",
+  "0a75e07822f0a9dc": "Impossible de modifier le modèle. Réessayez.",
+  "71c234bec79ffadf": "Synchronisation des mots",
+  "3c7e71927fd34fac": "Suit exactement chaque mot prononcé et commence la lecture pile au mot choisi. Sans elle, la surbrillance est estimée. Le modèle est réservé à un usage non commercial.",
+  "6824eba4ad58e35a": "Annuler le téléchargement de la synchronisation des mots",
+  "6914a3bab90407f8": "Supprimer le modèle de synchronisation des mots",
+  "28b12cbfd2d8ff59": ["Télécharger ", ["size"]],
+  "5980af7915ca477f": "Aucun fichier de modèle vocal n’a été trouvé à cet emplacement.",
+  "7cf85962765685ae": "Téléchargé une fois dans l’environnement sélectionné, qui lit les réponses sans que le texte le quitte.",
+  "5022f68899d7f68b": "Rechercher des modèles vocaux",
+  "a895ce2cca36dcc5": "Modèles de lecture à voix haute",
+  "885e0aee8c35a656": "Impossible de charger les modèles vocaux. Vérifiez l’environnement sélectionné et la configuration du fournisseur.",
+  "261386581f512a13": "Fournisseur vocal",
+  "9ed2e7d282523c0e": [
+    ["environment"],
+    " n’a pas de clé d’API ",
+    ["company"],
+    ". Ajoutez-en une avec le bouton de clé."
+  ],
+  "effc8d20d853fff8": [
+    "Cet environnement n’a pas de clé d’API ",
+    ["company"],
+    ". Ajoutez-en une avec le bouton de clé."
+  ],
+  "281d3070965b1ad3": "Lisez les réponses terminées avec le bouton de lecture à côté de Copier. Les fournisseurs hébergés reçoivent le texte via l’environnement sélectionné ; un modèle local s’y exécute.",
+  "6245b7bc0bbe2c25": "Fournisseur de lecture à voix haute",
+  "16686b85fec51704": "Voix du système",
+  "dae732e30148d98c": "Désactivé",
+  "d5d3f2346f187a20": "Gérer la clé de lecture à voix haute",
+  "b4ce3aedbbaf7da7": "Modèle",
+  "22ad648f364e866c": ["Le modèle ", ["company"], " qui lit les réponses à voix haute."],
+  "46358e5ef2c56554": "Modèle de lecture à voix haute",
+  "19e2a9ff13a49122": "Voix",
+  "eebf4c72cea52c81": "Une valeur vide utilise la voix par défaut du fournisseur.",
+  "3a00471c7a24c9ca": "Par défaut",
+  "191adbb054026bc0": "Voix de lecture à voix haute",
+  "97f5396b2104de65": "Rechercher des voix",
+  "95392c8b9041ca83": "Voix par défaut",
+  "b971c34c2a6001c1": "Vitesse",
+  "b406fdff78ca6204": "Vitesse de lecture.",
+  "06159fe223ae0433": "Ignorer les blocs de code",
+  "8e581086faee8a75": "Lit le texte et les identifiants en ligne sans lire les blocs de code.",
+  "a7ed9f047a895afc": "Ignorer les blocs de code pendant la lecture",
+  "c4bc14284dfb850e": "Aperçu",
+  "327315889483ee44": "Lit un court extrait avec le fournisseur vocal sélectionné.",
+  "184c28e16922152d": "Voici T3 Code. La réponse de votre agent est prête à être lue à voix haute.",
+  "95be9183d2878d55": "Arrêter l’aperçu",
+  "92d17671e6a4dff8": "Lire l’aperçu",
+  "3b7e02db063aee0c": [
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " ",
+    {
+      "c": [
+        "via ",
+        {
+          "i": 3,
+          "v": "v"
+        }
+      ],
+      "i": 2,
+      "t": "span"
+    }
+  ],
+  "26aafec418058787": "Sur cet appareil",
+  "6793112a0a873441": "Gérer la clé",
+  "172bd168010e1783": "Aucun modèle vocal ne correspond.",
+  "15cf1e5f6faf65ee": "Aucune voix ne correspond.",
+  "466fedece1f482ae": "Modèle",
+  "b04d07a7e53f477b": "Le modèle OpenRouter qui transcrit votre dictée.",
+  "e7099a2abf7a2773": "tts synthèse vocale parler lecture à voix haute voix lecture Grok OpenRouter ElevenLabs",
+  "9cbfb8fc9be6b579": ["Suivi des demandes de fusion ", ["references"]],
+  "8aa9ad39cfb09049": "Le relais limite les mises à jour d'activité de l'agent provenant de cet environnement.",
+  "a00650204a67f954": "Seule une adresse trouvée par T3 Connect peut être associée directement.",
+  "3706b4712aa54731": "Connectez-vous à cet environnement avant de l’associer directement.",
+  "19ec7f443ee94399": "Mettez à jour T3 Code sur cet environnement pour l’associer directement.",
+  "2f27f3ecb9bf8c15": ["L’environnement n’a pas pu émettre de code d’association : ", ["cause"]],
+  "fdf05ae83a79abfe": "Cet environnement n’est plus enregistré.",
+  "515cd49a93147b17": "Cet appareil n’a pas pu signer la demande d’association.",
+  "1ed563e1ec14a8ef": "Associez cette adresse pour qu’elle continue de fonctionner sans T3 Connect. L’hôte affiche cet appareil dans Partage et accès.",
+  "621b9cb6cfa5b290": "Associer directement",
+  "4d46008614db6682": "Connectez-vous à cet environnement via T3 Connect avant de l’associer directement.",
+  "392aee0f679754d8": "Vous vous êtes déconnecté de T3 Connect pendant l’association.",
+  "7277ba8fdbec9bf4": "associé directement",
+  "cae9a2562d292fb2": "Supprimé lorsque vous vous déconnectez de T3 Connect ou changez de compte.",
+  "d26940b4c84bc412": "Impossible d’associer directement",
+  "cf60d69dc03bf548": "Cette route a été modifiée ou supprimée pendant l’association.",
+  "7fb949a3145125c8": "Association…",
+  "d1f5354a78226035": "Ce fil est dans sa propre fenêtre",
+  "8f854df0cff4fba4": "Ramener ici",
+  "42b160509203f90d": "Afficher la fenêtre",
+  "4e4aef4304d3d46b": "Revenir à la fenêtre principale",
+  "fdce7a834dd0dc4e": "Détacher dans une fenêtre",
+  "3c308ae0ad70a2b1": "Faites un clic droit sur un fil pour l’ouvrir dans sa propre fenêtre.",
+  "d5955ff43dc976f4": "Fenêtres de fil détachées",
+  "0419a86dcbff1088": "beta popout détacher flottante indépendante fil fenêtre",
+  "1157f537c401b4c1": "Afficher les sous-agents",
+  "812a2837be6f89a7": "Ce fil n’a pas encore de sous-agents.",
+  "af78759c2937cec5": "Aucun sous-agent dans ce fil pour le moment.",
+  "9a471246c0b75e69": "Sous-agents",
+  "87c43dba480dd8e0": "Suivez et ouvrez les sous-agents en cours pour ce fil.",
+  "37369a29116b293b": "Retour aux sous-agents",
+  "8d085c9ed0273724": "Arrêter tout le flux de travail",
+  "e7f34f4a3a1ad8ad": "Arrêter le sous-agent",
+  "06dea1c0b1c820eb": "Ouvrir les sous-agents dans le panneau",
+  "ab3eb29c2afd79f9": "Réponse requise",
+  "bb587c71ad619254": "Impossible de charger les sous-agents",
+  "56a3cb02e961194c": "Aucun sous-agent pour le moment",
+  "1108860eb12b1a2c": "Ouvrir proactivement les panneaux des sous-agents, des pull requests et des modifications",
+  "5343a6d5a58c9fee": "Ouvre d’abord les sous-agents actifs et les pull requests associées. Sinon, ouvre Modifications pour des changements touchant au moins 3 fichiers ou 50 lignes.",
+  "03f05e395eb0ecad": "proactif ouvrir automatiquement sous-agents agents diff pull request pr panneau de droite agent fin"
+>>>>>>> refs/upstream-tags/v0.1.16-nightly.20261209.5967^{commit}
 }

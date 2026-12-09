@@ -96,10 +96,14 @@ export class ThreadHandoff extends Context.Service<
       readonly projectId?: ProjectId | undefined;
       readonly turnItemId?: TurnItemId | undefined;
     }) => Effect.Effect<OrchestrationV2ThreadHandoff, ThreadHandoffError>;
-    /** Declines the request `turnItemId`, or cancels a move still waiting for its turn to end. */
+    /**
+     * Declines the request `turnItemId`, cancels a move still waiting for its turn to end, or
+     * clears a failed one, so its notice closes on every client.
+     */
     readonly cancel: (input: {
       readonly threadId: ThreadId;
       readonly turnItemId?: TurnItemId | undefined;
+      readonly handoffId?: string | undefined;
     }) => Effect.Effect<void, ThreadHandoffError>;
     /**
      * Makes a thread that was moved here an ordinary thread of this environment, for a user
@@ -594,6 +598,7 @@ const make = Effect.gen(function* () {
                   Effect.provideService(Path.Path, path),
                 )
               : [];
+<<<<<<< HEAD
       const tempDir = yield* fileSystem
         .makeTempDirectoryScoped({
           prefix: "t3-handoff-",
@@ -608,6 +613,17 @@ const make = Effect.gen(function* () {
               }),
           ),
         );
+=======
+      const tempDir = yield* fileSystem.makeTempDirectoryScoped({ prefix: "t3-handoff-" }).pipe(
+        Effect.mapError(
+          () =>
+            new ThreadHandoffError({
+              reason: "failed",
+              message: "No temp space for the move.",
+            }),
+        ),
+      );
+>>>>>>> refs/upstream-tags/v0.1.16-nightly.20261209.5967^{commit}
       const subagents = yield* subagentsOf(threadId);
       const checkouts = new Map<string, string>();
       for (const { child } of subagents.listed.toReversed()) {
@@ -805,6 +821,14 @@ const make = Effect.gen(function* () {
           (cause) => new ThreadHandoffError({ reason: "failed", message: cause.message, cause }),
         ),
       );
+      const cwd =
+        records.thread.worktreePath ??
+        (yield* projects.getById(records.thread.projectId).pipe(
+          Effect.map((project) => Option.getOrUndefined(project)?.workspaceRoot),
+          Effect.orElseSucceed(() => undefined),
+        ));
+      // The move would refuse it once accepted, so no destination is offered.
+      const notGit = cwd !== undefined && !(yield* git.canPack(cwd));
       return yield* Effect.forEach(
         listed,
         (link) =>
@@ -820,6 +844,14 @@ const make = Effect.gen(function* () {
                     : link.status !== "reachable"
                       ? "Not answering right now."
                       : "This link is read-only, so nothing can be moved over it.",
+              };
+            }
+            if (notGit) {
+              return {
+                ...destination,
+                projectId: null,
+                reason:
+                  "This thread's folder is not a Git repository with a commit, so it cannot move.",
               };
             }
             return yield* inspectRemoteProject(
@@ -1110,13 +1142,22 @@ const make = Effect.gen(function* () {
         .getThreadRecords(input.threadId, [])
         .pipe(Effect.mapError(notFound));
       const handoff = thread.handoff;
-      if (handoff?.state !== "pending") {
+      if (
+        (handoff?.state !== "pending" && handoff?.state !== "failed") ||
+        (input.handoffId !== undefined && handoff.handoffId !== input.handoffId)
+      ) {
         return yield* new ThreadHandoffError({
           reason: "refused",
           message: "This thread has no move to cancel.",
         });
       }
-      yield* setHandoff(input.threadId, handoff.state, null, "cancel", handoff.handoffId);
+      yield* setHandoff(
+        input.threadId,
+        handoff.state,
+        null,
+        handoff.state === "failed" ? "dismiss" : "cancel",
+        handoff.handoffId,
+      );
     },
   );
 

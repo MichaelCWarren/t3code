@@ -92,5 +92,15 @@ describe("findForMessageMatch", () => {
     expect(countThreadSearchOccurrences("le cafeteria", find.query)).toBe(0);
     const phrase = "First deploy the test build. Then deploy Café after approval.";
     expect(findForMessageMatch({ snippet: phrase }, "deploy cafe").query).toBe("deploy Café");
+<<<<<<< HEAD
+=======
+  });
+
+  it("opens on the whole word, not an earlier hit inside a word", () => {
+    for (const before of ["auto", "e\u0301"]) {
+      const find = findForMessageMatch({ snippet: `${before}resume, then Résumé` }, "resume");
+      expect(find.query).toBe("Résumé");
+    }
+>>>>>>> refs/upstream-tags/v0.1.16-nightly.20261209.5967^{commit}
   });
 });

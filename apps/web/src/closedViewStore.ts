@@ -65,7 +65,11 @@ const isClosedViewEntry = (entry: unknown): entry is ClosedViewEntry => {
     case "diff":
     case "files":
     case "pull-requests":
+<<<<<<< HEAD
     case "runtime":
+=======
+    case "subagents":
+>>>>>>> refs/upstream-tags/v0.1.16-nightly.20261209.5967^{commit}
       return surface.id === surface.kind;
     case "preview":
       return surface.resourceId === null || typeof surface.resourceId === "string";
