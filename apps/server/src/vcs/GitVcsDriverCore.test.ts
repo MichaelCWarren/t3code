@@ -1512,7 +1512,7 @@ describe("pullCurrentBranch", () => {
           Effect.gen(function* () {
             if (ChildProcess.isStandardCommand(command)) {
               const background = yield* BackgroundGit;
-              for (const name of ["fetch", "set-head", "count-objects"]) {
+              for (const name of ["fetch", "ls-remote", "set-head", "count-objects"]) {
                 if (command.args.includes(name)) marks.push({ command: name, background });
               }
             }
@@ -1525,7 +1525,7 @@ describe("pullCurrentBranch", () => {
         yield* driver.statusDetailsRemote(cwd);
         const seen = new Set(marks.map((mark) => mark.command));
         assert.isTrue(seen.has("fetch"));
-        assert.isTrue(seen.has("set-head"));
+        assert.isTrue(seen.has("ls-remote"));
         assert.isTrue(seen.has("count-objects"));
         assert.deepStrictEqual(
           marks.filter((mark) => !mark.background),
