@@ -6,6 +6,7 @@ import {
 } from "@t3tools/contracts";
 import {
   projectRuntimeExecPlaceholderProblem,
+  projectRuntimeHostCommandPlaceholderProblem,
   projectRuntimePathMapProblems,
   projectRuntimeRunningPatternProblem,
 } from "@t3tools/shared/projectRuntimes";
@@ -35,6 +36,8 @@ export const ensureProjectRuntimeWritesAllowed = Effect.fn(
       runtime.status.runningPattern,
     );
     if (patternProblem !== undefined) return yield* fail(patternProblem);
+    const hostCommandProblem = projectRuntimeHostCommandPlaceholderProblem(runtime);
+    if (hostCommandProblem !== undefined) return yield* fail(hostCommandProblem);
     if (runtime.pathMap === undefined) continue;
     const [problem] = projectRuntimePathMapProblems(runtime.displayName, runtime.pathMap);
     if (problem !== undefined) return yield* fail(problem);

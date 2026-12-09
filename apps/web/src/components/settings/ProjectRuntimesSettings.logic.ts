@@ -6,7 +6,9 @@ import {
   RUN_IN_AUTO,
   RUN_IN_HOST,
   RunInSetting,
+  PROJECT_RUNTIME_HOST_COMMAND_MAX_TIMEOUT_SECONDS,
   type ProjectRuntimeDetectResult,
+  type ProjectRuntimeHostCommand,
   type ProjectRuntimePanel,
   type ProjectRuntimePanelAction,
   type ProjectId,
@@ -71,6 +73,14 @@ export interface RuntimePanelDraft {
   readonly actions: ReadonlyArray<RuntimePanelActionDraft>;
 }
 
+export interface RuntimeHostCommandDraft {
+  readonly key: string;
+  readonly id: string;
+  readonly label: string;
+  readonly args: string;
+  readonly timeoutSeconds: string;
+}
+
 /**
  * Strings and booleans only. A field that is unset is `""` or `null`, never a default, so what
  * the user saves is exactly what they set.
@@ -106,6 +116,7 @@ export interface ProjectRuntimeDraft {
   readonly env: string | null;
   readonly envPassthrough: string | null;
   readonly panels: ReadonlyArray<RuntimePanelDraft>;
+  readonly hostCommands: ReadonlyArray<RuntimeHostCommandDraft>;
 }
 
 let draftKeyCounter = 0;
@@ -125,6 +136,14 @@ export const newPanelActionDraft = (): RuntimePanelActionDraft => ({
   runIn: "runtime",
   confirm: "",
   destructive: false,
+});
+
+export const newHostCommandDraft = (): RuntimeHostCommandDraft => ({
+  key: newDraftKey(),
+  id: "",
+  label: "",
+  args: "",
+  timeoutSeconds: "",
 });
 
 export const newPanelDraft = (): RuntimePanelDraft => ({
@@ -210,6 +229,13 @@ export function draftFromRuntime(config: ProjectRuntimeConfig): ProjectRuntimeDr
         confirm: action.confirm ?? "",
         destructive: action.destructive ?? false,
       })),
+    })),
+    hostCommands: Object.entries(config.hostCommands ?? {}).map(([id, command]) => ({
+      key: `host-command-${id}`,
+      id,
+      label: command.label,
+      args: linesToText(command.args),
+      timeoutSeconds: command.timeoutSeconds?.toString() ?? "",
     })),
   };
 }
@@ -425,6 +451,25 @@ export function runtimeFromDraft(
     };
   });
 
+  const hostCommandIds = new Set<string>();
+  const hostCommands: Record<string, ProjectRuntimeHostCommand> = {};
+  draft.hostCommands.forEach((command, index) => {
+    const prefix = `hostCommands.${index}`;
+    const id = slug(`${prefix}.id`, command.id);
+    if (hostCommandIds.has(id)) {
+      issue(`${prefix}.id`, resolve(msg("Host command names must be unique.")));
+    }
+    hostCommandIds.add(id);
+    const label = command.label.trim();
+    if (label === "") issue(`${prefix}.label`, resolve(msg("Enter a label.")));
+    const args = requiredArgs(`${prefix}.args`, command.args);
+    const timeoutSeconds = number(`${prefix}.timeoutSeconds`, command.timeoutSeconds, {
+      min: 1,
+      max: PROJECT_RUNTIME_HOST_COMMAND_MAX_TIMEOUT_SECONDS,
+    });
+    hostCommands[id] = { label, args, ...(timeoutSeconds === undefined ? {} : { timeoutSeconds }) };
+  });
+
   const routes = {
     ...(draft.routesAgents === "" ? {} : { agents: draft.routesAgents === "on" }),
     ...(draft.routesTerminal === "" ? {} : { terminal: draft.routesTerminal === "on" }),
@@ -476,6 +521,7 @@ export function runtimeFromDraft(
     ...(env === undefined ? {} : { env: Object.fromEntries(env) }),
     ...(passthrough === undefined ? {} : { envPassthrough: passthrough }),
     ...(panels.length === 0 ? {} : { panels }),
+    ...(draft.hostCommands.length === 0 ? {} : { hostCommands }),
   };
 
   if (Object.keys(issues).length > 0) return Result.fail(issues);

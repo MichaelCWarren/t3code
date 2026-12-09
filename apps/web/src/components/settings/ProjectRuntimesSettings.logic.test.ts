@@ -10,6 +10,7 @@ import { describe, expect, it } from "vite-plus/test";
 import {
   argLinesFromText,
   draftFromRuntime,
+  newHostCommandDraft,
   newPanelActionDraft,
   newPanelDraft,
   newPathMapRowDraft,
@@ -99,6 +100,49 @@ describe("runtimeFromDraft", () => {
       "pathMap",
       "start.timeoutSeconds",
       "status.runningPattern",
+    ]);
+  });
+
+  it("round-trips host commands exactly", () => {
+    const runtime: ProjectRuntimeConfig = {
+      ...preset("dev").runtime,
+      hostCommands: {
+        a: { label: "A", args: ["x", " y "] },
+        b: { label: "B", args: ["z"], timeoutSeconds: 60 },
+      },
+    };
+    const result = runtimeFromDraft(draftFromRuntime(runtime));
+
+    expect(result).toEqual(Result.succeed(runtime));
+    expect(Result.isSuccess(result) && Object.keys(result.success.hostCommands ?? {})).toEqual([
+      "a",
+      "b",
+    ]);
+    expect(Result.isSuccess(result) && "timeoutSeconds" in result.success.hostCommands!.a!).toBe(
+      false,
+    );
+  });
+
+  it("saves no hostCommands key when the list is empty", () => {
+    const result = runtimeFromDraft(devDraft());
+    expect(Result.isSuccess(result) && "hostCommands" in result.success).toBe(false);
+  });
+
+  it("reports host command issues by row", () => {
+    const row = { ...newHostCommandDraft(), id: "release", label: "Release", args: "run" };
+    const issues = issuesOf({
+      ...devDraft(),
+      hostCommands: [
+        row,
+        { ...row },
+        { ...newHostCommandDraft(), id: "other", timeoutSeconds: "3601" },
+      ],
+    });
+    expect(Object.keys(issues).toSorted()).toEqual([
+      "hostCommands.1.id",
+      "hostCommands.2.args",
+      "hostCommands.2.label",
+      "hostCommands.2.timeoutSeconds",
     ]);
   });
 

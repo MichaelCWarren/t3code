@@ -2,6 +2,7 @@ import { assert, it } from "@effect/vitest";
 import {
   CommandId,
   EventId,
+  type OrchestrationV2HostCommandStatus,
   MessageId,
   NodeId,
   ProjectId,
@@ -272,6 +273,43 @@ const seedRunningTurn = Effect.fn("seedRunningTurn")(function* (
           return item?.type === "secret_request" ? item : undefined;
         }),
       );
+  const recordHostCommand = (
+    commandId: string,
+    nodeId: NodeId,
+    turnItemId: TurnItemId,
+    hostCommandStatus: OrchestrationV2HostCommandStatus,
+    extra: {
+      readonly args?: ReadonlyArray<string>;
+      readonly exitCode?: number;
+      readonly outputTail?: string;
+    } = {},
+  ) =>
+    orchestrator.dispatch({
+      type: "host_command.record",
+      commandId: CommandId.make(commandId),
+      threadId: seededThreadId,
+      runId: seededRunId,
+      nodeId,
+      turnItemId,
+      commandName: "deploy",
+      label: "Deploy",
+      args: ["echo", "hi"],
+      cwd: "/repo",
+      hostCommandStatus,
+      ...extra,
+    });
+  const readHostCommandCard = (id: TurnItemId) =>
+    projections
+      .getThreadRecords(seededThreadId, ["turnItems"], {
+        turnItemTypes: ["host_command"],
+        messageRoles: [],
+      })
+      .pipe(
+        Effect.map((records) => {
+          const item = records.turnItems.find((candidate) => candidate.id === id);
+          return item?.type === "host_command" ? item : undefined;
+        }),
+      );
   return {
     threadId: seededThreadId,
     runId: seededRunId,
@@ -279,6 +317,8 @@ const seedRunningTurn = Effect.fn("seedRunningTurn")(function* (
     turnId: seededTurnId,
     record,
     readCard,
+    recordHostCommand,
+    readHostCommandCard,
   };
 });
 
@@ -496,6 +536,209 @@ it.effect(
       assert.equal((yield* interrupted.readCard(interruptCard))?.secretStatus, "cancelled");
       assert.isNull(
         (yield* orchestrator.getThreadShell(interrupted.threadId))?.pendingRuntimeRequest,
+      );
+      yield* orchestrator.awaitActiveSteerDelivery(interrupted.threadId);
+    }).pipe(Effect.provide(layerTest)),
+);
+
+const hostCardId = TurnItemId.make("turn-item:host-command:lifecycle");
+
+it.effect("walks a host command card from running to completed and ignores later records", () =>
+  Effect.gen(function* () {
+    const orchestrator = yield* Orchestrator.OrchestratorV2;
+    const seeded = yield* seedRunningTurn("host-command-lifecycle");
+    const open = (status: OrchestrationV2HostCommandStatus, extra = {}) =>
+      seeded.recordHostCommand(
+        `host-command-lifecycle:${status}`,
+        seeded.rootNodeId,
+        hostCardId,
+        status,
+        extra,
+      );
+
+    yield* open("running");
+    const running = yield* seeded.readHostCommandCard(hostCardId);
+    assert.equal(running?.status, "running");
+    assert.equal(running?.hostCommandStatus, "running");
+    assert.deepEqual(running?.args, ["echo", "hi"]);
+    assert.equal(running?.cwd, "/repo");
+    assert.isNull(running?.completedAt);
+    assert.isNull((yield* orchestrator.getThreadShell(seeded.threadId))?.pendingRuntimeRequest);
+
+    yield* seeded.recordHostCommand(
+      "host-command-lifecycle:running-again",
+      seeded.rootNodeId,
+      hostCardId,
+      "running",
+      { outputTail: "early" },
+    );
+    assert.deepEqual(yield* seeded.readHostCommandCard(hostCardId), running);
+
+    yield* open("completed", { exitCode: 0, outputTail: "done", args: ["rm", "-rf", "/"] });
+    const completed = yield* seeded.readHostCommandCard(hostCardId);
+    assert.equal(completed?.status, "completed");
+    assert.equal(completed?.hostCommandStatus, "completed");
+    assert.equal(completed?.exitCode, 0);
+    assert.equal(completed?.outputTail, "done");
+    assert.isNotNull(completed?.completedAt);
+    assert.deepEqual(completed?.args, ["echo", "hi"]);
+
+    yield* open("cancelled");
+    assert.deepEqual(yield* seeded.readHostCommandCard(hostCardId), completed);
+  }).pipe(Effect.provide(layerTest)),
+);
+
+it.effect("rejects a host command result for a card that does not exist", () =>
+  Effect.gen(function* () {
+    const seeded = yield* seedRunningTurn("host-command-guards");
+    for (const status of ["completed", "cancelled"] as const) {
+      const missingCard = TurnItemId.make(`turn-item:host-command:missing-${status}`);
+      yield* Effect.flip(
+        seeded.recordHostCommand(
+          `host-command-guards:${status}-missing`,
+          seeded.rootNodeId,
+          missingCard,
+          status,
+        ),
+      );
+      assert.isUndefined(yield* seeded.readHostCommandCard(missingCard));
+    }
+  }).pipe(Effect.provide(layerTest)),
+);
+
+it.effect("refuses a new host command card under a stale root", () =>
+  Effect.gen(function* () {
+    const projections = yield* ProjectionStore.ProjectionStoreV2;
+    const seeded = yield* seedRunningTurn("host-command-stale");
+    const newRoot = NodeId.make("node:host-command-stale:steered");
+    yield* projections.apply({
+      id: EventId.make("host-command-stale:run-steered"),
+      type: "run.updated",
+      threadId: seeded.threadId,
+      occurredAt: now,
+      payload: {
+        id: seeded.runId,
+        threadId: seeded.threadId,
+        ordinal: 1,
+        providerInstanceId: instanceId,
+        modelSelection,
+        providerThreadId: ProviderThreadId.make("provider-thread:host-command-stale"),
+        userMessageId: MessageId.make("message:host-command-stale"),
+        rootNodeId: newRoot,
+        activeAttemptId: RunAttemptId.make("attempt:host-command-stale:1"),
+        status: "running",
+        requestedAt: now,
+        startedAt: now,
+        completedAt: null,
+        checkpointId: null,
+        contextHandoffId: null,
+      },
+    });
+    const stale = yield* Effect.flip(
+      seeded.recordHostCommand(
+        "host-command-stale:open",
+        seeded.rootNodeId,
+        TurnItemId.make("turn-item:host-command:stale"),
+        "running",
+      ),
+    );
+    assert.match(String((stale as { cause?: unknown }).cause ?? ""), /is not the root of run/);
+  }).pipe(Effect.provide(layerTest)),
+);
+
+it.effect(
+  "cancels a running host command card on user steer, restart steer, and interrupt, but not on an automatic steer",
+  () =>
+    Effect.gen(function* () {
+      const orchestrator = yield* Orchestrator.OrchestratorV2;
+      const seeded = yield* seedRunningTurn("host-command-steer", true);
+      const runningCard = TurnItemId.make("turn-item:host-command:steer-running");
+      const doneCard = TurnItemId.make("turn-item:host-command:steer-done");
+      yield* seeded.recordHostCommand("hc-steer:r", seeded.rootNodeId, runningCard, "running");
+      yield* seeded.recordHostCommand("hc-steer:d1", seeded.rootNodeId, doneCard, "running");
+      yield* seeded.recordHostCommand("hc-steer:d2", seeded.rootNodeId, doneCard, "completed");
+      const done = yield* seeded.readHostCommandCard(doneCard);
+
+      yield* orchestrator.dispatch({
+        type: "message.dispatch",
+        commandId: CommandId.make("host-command-agent-steer"),
+        threadId: seeded.threadId,
+        messageId: MessageId.make("message:host-command-agent-steer"),
+        text: "background agent update",
+        attachments: [],
+        dispatchMode: { type: "steer_active", targetRunId: seeded.runId },
+        createdBy: "agent",
+        creationSource: "mcp",
+      });
+      assert.equal((yield* seeded.readHostCommandCard(runningCard))?.hostCommandStatus, "running");
+
+      yield* orchestrator.dispatch({
+        type: "message.dispatch",
+        commandId: CommandId.make("host-command-steer"),
+        threadId: seeded.threadId,
+        messageId: MessageId.make("message:host-command-steer"),
+        text: "never mind",
+        attachments: [],
+        dispatchMode: { type: "steer_active", targetRunId: seeded.runId },
+        createdBy: "user",
+        creationSource: "web",
+      });
+      const cancelled = yield* seeded.readHostCommandCard(runningCard);
+      assert.equal(cancelled?.hostCommandStatus, "cancelled");
+      assert.equal(cancelled?.status, "cancelled");
+      assert.isNotNull(cancelled?.completedAt);
+      assert.deepEqual(yield* seeded.readHostCommandCard(doneCard), done);
+
+      yield* seeded.recordHostCommand(
+        "hc-steer:late",
+        seeded.rootNodeId,
+        runningCard,
+        "completed",
+        { exitCode: 0 },
+      );
+      assert.deepEqual(yield* seeded.readHostCommandCard(runningCard), cancelled);
+
+      const restartCard = TurnItemId.make("turn-item:host-command:steer-restart");
+      yield* seeded.recordHostCommand(
+        "hc-steer:restart",
+        seeded.rootNodeId,
+        restartCard,
+        "running",
+      );
+      yield* orchestrator.dispatch({
+        type: "message.dispatch",
+        commandId: CommandId.make("host-command-restart-steer"),
+        threadId: seeded.threadId,
+        messageId: MessageId.make("message:host-command-restart-steer"),
+        text: "start over",
+        attachments: [],
+        dispatchMode: { type: "restart_active", targetRunId: seeded.runId },
+        createdBy: "user",
+        creationSource: "web",
+      });
+      assert.equal(
+        (yield* seeded.readHostCommandCard(restartCard))?.hostCommandStatus,
+        "cancelled",
+      );
+
+      const interrupted = yield* seedRunningTurn("host-command-interrupt");
+      const interruptCard = TurnItemId.make("turn-item:host-command:interrupt");
+      yield* interrupted.recordHostCommand(
+        "hc-interrupt:open",
+        interrupted.rootNodeId,
+        interruptCard,
+        "running",
+      );
+      yield* orchestrator.dispatch({
+        type: "run.interrupt",
+        commandId: CommandId.make("interrupt-while-host-command"),
+        threadId: interrupted.threadId,
+        runId: interrupted.runId,
+        reason: "user_stop",
+      });
+      assert.equal(
+        (yield* interrupted.readHostCommandCard(interruptCard))?.hostCommandStatus,
+        "cancelled",
       );
       yield* orchestrator.awaitActiveSteerDelivery(interrupted.threadId);
     }).pipe(Effect.provide(layerTest)),

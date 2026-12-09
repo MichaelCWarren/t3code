@@ -1,8 +1,8 @@
-import { terminalNumber } from "@t3tools/shared/terminalLabels";
+import { isHostTerminalId, terminalNumber } from "@t3tools/shared/terminalLabels";
 
 /**
  * Project actions reuse only an idle drawer terminal (the active one first). Right-panel ids are
- * excluded: one PTY would render in both surfaces. Setup and settle script shells are excluded:
+ * excluded: one PTY would render in both surfaces. Host terminals are excluded: scripts run in the runtime. Setup and settle script shells are excluded:
  * their environment differs, so reopening one restarts it and clears the script's output.
  */
 export function findReusableProjectScriptTerminal(input: {
@@ -16,6 +16,7 @@ export function findReusableProjectScriptTerminal(input: {
   const idleDrawerTerminalIds = input.drawerTerminalIds.filter(
     (terminalId) =>
       terminalNumber(terminalId) !== undefined &&
+      !isHostTerminalId(terminalId) &&
       !input.panelTerminalIds.has(terminalId) &&
       !input.runningTerminalIds.includes(terminalId) &&
       !input.closingTerminalIds.includes(terminalId),

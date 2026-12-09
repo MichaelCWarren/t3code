@@ -5270,6 +5270,26 @@
       }
     ]
   ],
+  "27497315b7634b2b": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Executou ", ["count"], " comando do host"],
+        "other": ["Executou ", ["count"], " comandos do host"]
+      }
+    ]
+  ],
+  "89998382e3e2e264": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Tentou executar ", ["count"], " comando do host"],
+        "other": ["Tentou executar ", ["count"], " comandos do host"]
+      }
+    ]
+  ],
   "f228a8b0988c3d29": [
     [
       "count",

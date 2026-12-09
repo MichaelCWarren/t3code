@@ -866,6 +866,26 @@
       }
     ]
   ],
+  "27497315b7634b2b": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Executou ", ["count"], " comando do host"],
+        "other": ["Executou ", ["count"], " comandos do host"]
+      }
+    ]
+  ],
+  "89998382e3e2e264": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Tentou executar ", ["count"], " comando do host"],
+        "other": ["Tentou executar ", ["count"], " comandos do host"]
+      }
+    ]
+  ],
   "f228a8b0988c3d29": [
     [
       "count",
@@ -8458,6 +8478,7 @@
   "7ddf4a6c388df5f9": "Único",
   "8439849a7c713585": "Empilhados",
   "bceed73aed25e9b6": "Lado a lado",
+  "563287aada5a162d": "Executa no host",
   "d3b0cba53b777347": ["Fechar ", ["terminal"], " (", ["shortcut"], ")"],
   "b628586cd575faab": ["Fechar ", ["terminal"]],
   "e7a3239dc21174b3": ["Dividir terminal horizontalmente (máx. ", ["max"], " por grupo)"],
@@ -8470,6 +8491,8 @@
   "455a49ba1fb24aef": "Novo terminal",
   "cbbd08753f9cc234": ["Fechar terminal (", ["shortcut"], ")"],
   "c058cbab7f260701": "Fechar terminal",
+  "222c78e304cab238": "Novo terminal do host",
+  "76894400bdb6b846": "Host",
   "9b1326a11cfe3308": "Ainda não há sessões de terminal nesta thread.",
   "f49a87f1d9610d58": "Executado quando uma thread em worktree começa e quando a pasta dela é restaurada",
   "98afc858aabb8604": "Executado quando o worktree de uma thread é removido",
@@ -18243,6 +18266,18 @@
   "cd31ebcb15054d4a": "Rótulo",
   "1d65001d215ed9f3": "Texto de confirmação",
   "37466918d10ed4f4": "Por padrão, um aviso criado a partir do rótulo.",
+  "5a6fb74a1eff757b": "Comandos do host",
+  "9e85d96eacf3057c": [
+    "Comandos que um agente em uma conversa pode pedir para executar nesta máquina enquanto o projeto roda neste ambiente. Escreva um argumento por linha. Marcadores: ",
+    ["list"]
+  ],
+  "9e4570b233d12a2e": "Novo comando do host",
+  "34ee6b2a5107083d": "Nome do comando",
+  "ab7ac019f8836f6c": "O nome que o agente pede.",
+  "aab0ec7a2347b51b": "Rótulo do comando",
+  "9e6696188fd5f2df": "Argumentos do comando",
+  "092a3123814b2332": "Tempo limite do comando (segundos)",
+  "1109a7c4075d6e3d": ["Padrão: ", ["seconds"], ". No máximo ", ["max"], "."],
   "cc61c0e08d01bcfe": "Todas",
   "755bcaa3c0656622": "Somente hooks",
   "bea73bb805313fa5": "Iniciar o runtime",
@@ -18255,6 +18290,8 @@
   "69aa6268577880e8": "Remover ação",
   "7ecaede3bde34ead": "Destrutiva",
   "8f29d7a4db5790c9": "Adicionar painel",
+  "b5645b6688334d45": "Remover comando do host",
+  "a9cbda532865b136": "Adicionar comando do host",
   "c27dd5e72d7027db": "Salve as alterações antes de testar",
   "1a3576b568f62606": "Adicione um projeto para testar este runtime",
   "d7eb109eb78033f6": "Você não pode testar runtimes neste ambiente",
@@ -18294,6 +18331,7 @@
   "541f264fe7b77347": "Digite um título.",
   "0aa5442b968255df": "Os IDs de ação devem ser únicos dentro de um painel.",
   "eebb2222a74104dc": "Digite um rótulo.",
+  "75f012cbc574497c": "Os nomes dos comandos do host devem ser únicos.",
   "75907ecfec6c416a": "Já existe um runtime com este nome.",
   "0fdfbacdcfc3ec53": "Digite um nome diferente.",
   "5b8e7604828ddd24": ["Auto · ", ["name"]],
@@ -21748,7 +21786,7 @@
   "4bfcc5874edbfbc4": "Balanceamento de carga",
   "71d313d6073a3f20": "automático máquina ambiente recursos cpu memória capacidade preferência peso projetos compartilhados",
   "27c0cd860622936f": "Compartilhamento de pull requests",
-  "9571705d3c715363": "runtime container devcontainer docker compose exec run in path map mounts panels git hooks executar em mapa de caminhos painéis",
+  "36d85d11f5bec0b9": "runtime container devcontainer docker compose exec run in path map mounts panels git hooks executar em mapa de caminhos painéis comandos do host",
   "82282535384a68b7": "preset new devcontainer docker compose container predefinição novo",
   "f820aa6f07a35735": "Provedores de segredos",
   "59dec694d3e79544": "1password cofre credenciais chave de api",

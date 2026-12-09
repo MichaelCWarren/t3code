@@ -528,6 +528,28 @@ describe("buildThreadFeed", () => {
     expect(feed).toMatchObject([{ type: "message", message: { text: "Done" } }]);
   });
 
+  it.each(["running", "completed"] as const)(
+    "shows no feed entry for a %s host command",
+    (hostCommandStatus) => {
+      const hostCommand: OrchestrationV2TurnItem = {
+        ...base("item-host", "2026-06-20T00:00:02.000Z", 1),
+        type: "host_command",
+        commandName: "release-mac",
+        label: "Release (Mac)",
+        args: ["scripts/fork/release.sh", "mac"],
+        cwd: "/repo",
+        hostCommandStatus,
+        ...(hostCommandStatus === "completed" ? { exitCode: 0, outputTail: "ok" } : {}),
+      };
+      const feed = buildThreadFeed([
+        projected(userMessage(), 0),
+        projected(hostCommand, 1),
+        projected(assistantMessage(), 2),
+      ]);
+      expect(feed.map((entry) => entry.type)).toEqual(["message", "message"]);
+    },
+  );
+
   it("times a run from its own rows when the prompt above it is another run's", () => {
     // After a jump leaves a gap, the rows below it can start mid-run, under an older prompt.
     const later = RunId.make("run-2");

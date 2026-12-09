@@ -4,6 +4,7 @@ import {
   type RuntimeProjectState,
 } from "@t3tools/contracts";
 import * as Effect from "effect/Effect";
+import { HostCommands } from "../../../projectRuntimes/HostCommands.ts";
 import { runtimeMissingError } from "../../../projectRuntimes/ProjectRuntimeResolver.ts";
 import * as RuntimeService from "../../../projectRuntimes/RuntimeService.ts";
 import * as McpInvocationContext from "../../McpInvocationContext.ts";
@@ -44,6 +45,13 @@ const requireRuntimesConfigured = Effect.gen(function* () {
 });
 
 export const layer = McpToolAccess.toLayer(RuntimeToolkit, {
+  t3_host_command: McpToolAccess.actsAsCaller((input) =>
+    Effect.gen(function* () {
+      const scope = yield* McpInvocationContext.McpInvocationContext;
+      const hostCommands = yield* HostCommands;
+      return yield* hostCommands.run(scope, input);
+    }),
+  ),
   // The path check runs the runtime's status command and writes check files into its folders.
   t3_runtime_read: McpToolAccess.either(
     ({ checkPaths }) => checkPaths === true,

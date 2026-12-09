@@ -2,8 +2,9 @@ name: Fork sync
 
 on:
   schedule:
+    # Daily, an hour before fork-release, so each release ships that day's sync.
     # Avoid minute zero, when GitHub scheduled jobs are busiest.
-    - cron: "23,53 * * * *"
+    - cron: "23 8 * * *"
   workflow_dispatch:
 
 # GITHUB_TOKEN cannot push workflow-file changes, and its pushes do not trigger
@@ -17,7 +18,7 @@ permissions:
 
 jobs:
   # Until setup puts FORK_SYNC_TOKEN in the fork-release environment, the cron ends green
-  # instead of failing every half hour.
+  # instead of failing every day.
   ready:
     name: Check setup
     if: ${{ github.repository == 'MichaelCWarren/t3code' && (github.event_name != 'schedule' || vars.FORK_PAUSE != 'true') }}

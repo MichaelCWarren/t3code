@@ -131,3 +131,37 @@ it("maps caller paths with the scope's runtime path map and leaves them alone wi
     "/Users/me/app/a.ts",
   );
 });
+
+it.effect(
+  "hiddenUnlessRuntimeThread shows only to a non-subagent thread where runtimes exist",
+  () => {
+    const thread = {
+      threadId: ThreadId.make("thread-1"),
+      providerSessionId: "provider-session-1",
+      providerInstanceId: ProviderInstanceId.make("codex"),
+    };
+    const scopeWith = (
+      overrides: Partial<McpInvocationContext.McpInvocationScope>,
+    ): McpInvocationContext.McpInvocationScope => ({
+      environmentId: EnvironmentId.make("environment-1"),
+      requestNamespace: "provider-session-1",
+      thread,
+      client: undefined,
+      capabilities: new Set(["orchestration"]),
+      issuedAt: 1,
+      ...overrides,
+    });
+    const visibleTo = (scope: McpInvocationContext.McpInvocationScope) =>
+      Effect.sync(() => McpInvocationContext.hiddenUnlessRuntimeThread()).pipe(
+        Effect.provideService(McpInvocationContext.McpInvocationContext, scope),
+      );
+
+    return Effect.gen(function* () {
+      expect(yield* visibleTo(scopeWith({}))).toBe(true);
+      expect(yield* visibleTo(scopeWith({ runtimes: true }))).toBe(true);
+      expect(yield* visibleTo(scopeWith({ thread: undefined }))).toBe(false);
+      expect(yield* visibleTo(scopeWith({ thread: { ...thread, subagent: true } }))).toBe(false);
+      expect(yield* visibleTo(scopeWith({ runtimes: false }))).toBe(false);
+    });
+  },
+);

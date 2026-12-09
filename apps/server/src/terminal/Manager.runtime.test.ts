@@ -66,6 +66,7 @@ class FakePty implements PtyProcess {
 const RUNTIME_PID = 100;
 const HOST_PID = 200;
 const RUNTIME_KEY = "devcontainer\0/work/app";
+const HOST_TERMINAL_ID = "term-1-host";
 
 type Launch = (threadId: string) => Effect.Effect<
   Option.Option<{
@@ -368,6 +369,53 @@ it.layer(services, { excludeTestServices: true })("terminal manager in a runtime
       expect(events.find((event) => event.type === "restarted")).toMatchObject({
         snapshot: { status: "running", pid: RUNTIME_PID, cwd: moved, worktreePath: moved },
       });
+    }),
+  );
+
+  it.effect("opens a host terminal on the host in a runtime project", () =>
+    Effect.gen(function* () {
+      const { manager, cwd, hostSpawns } = yield* createManager(
+        () => runtimeSpawn(new FakePty(RUNTIME_PID)),
+        () => RUNTIME_KEY,
+      );
+      const snapshot = yield* manager.open(openInput({ cwd, terminalId: HOST_TERMINAL_ID }));
+
+      expect(hostSpawns).toHaveLength(1);
+      expect(snapshot.pid).toBe(HOST_PID);
+    }),
+  );
+
+  it.effect("leaves a host terminal running when its thread moves", () =>
+    Effect.gen(function* () {
+      const { manager, cwd, events, hostSpawns } = yield* createManager(
+        () => runtimeSpawn(new FakePty(RUNTIME_PID)),
+        () => RUNTIME_KEY,
+      );
+      yield* manager.open(openInput({ cwd, terminalId: HOST_TERMINAL_ID }));
+      yield* manager.restartForWorkspaceMove({
+        threadId: "runtime-thread",
+        cwd: yield* movedFolder(cwd),
+        worktreePath: null,
+      });
+
+      expect((hostSpawns[0] as FakePty).kills).toEqual([]);
+      expect(lifecycle(events, HOST_TERMINAL_ID)).toEqual(["started"]);
+    }),
+  );
+
+  it.effect("recovering an unknown host terminal through attach stays on the host", () =>
+    Effect.gen(function* () {
+      const { manager, cwd, hostSpawns } = yield* createManager(
+        () => runtimeSpawn(new FakePty(RUNTIME_PID)),
+        () => RUNTIME_KEY,
+      );
+      const stop = yield* manager.attachStream(
+        { ...openInput({ cwd, terminalId: HOST_TERMINAL_ID }), resume: true },
+        () => Effect.void,
+      );
+      stop();
+
+      expect(hostSpawns).toHaveLength(1);
     }),
   );
 

@@ -14,6 +14,7 @@ import * as Stream from "effect/Stream";
 
 import * as ThreadCommandExecutor from "../../../orchestration-v2/ThreadCommandExecutor.ts";
 import * as ThreadManagement from "../../../orchestration-v2/ThreadManagementService.ts";
+import * as HostCommands from "../../../projectRuntimes/HostCommands.ts";
 import * as RuntimeService from "../../../projectRuntimes/RuntimeService.ts";
 import * as McpInvocationContext from "../../McpInvocationContext.ts";
 import * as McpToolAccess from "../../McpToolAccess.ts";
@@ -33,9 +34,10 @@ interface Recorded {
   readonly reads: Array<ProjectId>;
   readonly starts: Array<ProjectId>;
   readonly stops: Array<{ readonly projectId: ProjectId; readonly by: RuntimeStoppedBy }>;
+  readonly hostCommands: Array<string>;
 }
 
-const newRecorded = (): Recorded => ({ reads: [], starts: [], stops: [] });
+const newRecorded = (): Recorded => ({ reads: [], starts: [], stops: [], hostCommands: [] });
 
 const stoppedState = (id: ProjectId) =>
   ({
@@ -85,6 +87,18 @@ const layerFor = (
             Effect.succeed(
               liveThreadShell(threadId, {
                 runtimeMode: caller.kind === "thread" ? caller.runtimeMode : "full-access",
+              }),
+            ),
+        }),
+        Layer.mock(HostCommands.HostCommands)({
+          run: (_scope, input) =>
+            Effect.sync(() => options.recorded?.hostCommands.push(input.name)).pipe(
+              Effect.as({
+                status: "completed" as const,
+                exitCode: 0,
+                timedOut: false,
+                outputTail: "",
+                outputTruncated: false,
               }),
             ),
         }),
@@ -233,5 +247,37 @@ it.effect("a call naming another environment is forwarded, not run here", () =>
       });
     }).pipe(Effect.provide(layerFor(fullAccess, [], { recorded })));
     expect(recorded.reads).toEqual([]);
+  }),
+);
+
+const hostCommand = Effect.gen(function* () {
+  const toolkit = yield* RuntimeToolkit;
+  const result = yield* toolkit
+    .handle("t3_host_command", { name: "release" })
+    .pipe(Stream.unwrap, Stream.runCollect);
+  return result.at(-1)?.result;
+});
+
+it.effect("t3_host_command refuses a read-only client without running anything", () =>
+  Effect.gen(function* () {
+    const recorded = newRecorded();
+    yield* Effect.gen(function* () {
+      expect(yield* hostCommand).toMatchObject({ code: "thread_credential_required" });
+    }).pipe(Effect.provide(layerFor({ kind: "read-only client" }, [], { recorded })));
+    expect(recorded.hostCommands).toEqual([]);
+  }),
+);
+
+it.effect("t3_host_command is open to a thread that needs approval for other changes", () =>
+  Effect.gen(function* () {
+    const recorded = newRecorded();
+    yield* Effect.gen(function* () {
+      expect(yield* hostCommand).toMatchObject({ status: "completed" });
+    }).pipe(
+      Effect.provide(
+        layerFor({ kind: "thread", runtimeMode: "approval-required" }, [], { recorded }),
+      ),
+    );
+    expect(recorded.hostCommands).toEqual(["release"]);
   }),
 );

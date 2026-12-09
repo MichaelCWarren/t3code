@@ -1026,6 +1026,42 @@ export const OrchestratorMcpRequestSecretResult = Schema.Union([
 ]);
 export type OrchestratorMcpRequestSecretResult = typeof OrchestratorMcpRequestSecretResult.Type;
 
+export const OrchestratorMcpHostCommandInput = Schema.Struct({
+  name: TrimmedNonEmptyString.annotate({
+    description: "A key of the project runtime's `hostCommands`.",
+  }),
+  clientRequestId: Schema.optional(OrchestratorMcpClientRequestId).annotate({
+    description: "Retry key.",
+  }),
+});
+export type OrchestratorMcpHostCommandInput = typeof OrchestratorMcpHostCommandInput.Type;
+
+export const OrchestratorMcpHostCommandResult = Schema.Union([
+  Schema.Struct({
+    status: Schema.Literals(["completed", "failed"]).annotate({
+      description:
+        "completed: exit 0. failed: a non-zero exit, a timeout, or a command that could not start.",
+    }),
+    exitCode: Schema.NullOr(Schema.Int).annotate({
+      description:
+        "null when there is no exit code: it did not start, or a signal ended it. outputTail says what happened.",
+    }),
+    timedOut: Schema.Boolean,
+    outputTail: Schema.String.annotate({
+      description: "The last part of stdout and stderr together.",
+    }),
+    outputTruncated: Schema.Boolean,
+  }),
+  Schema.Struct({
+    status: Schema.Literal("cancelled").annotate({
+      description:
+        "The turn was interrupted or steered, or the run ended, and the command was stopped.",
+    }),
+    note: Schema.optional(Schema.String),
+  }),
+]);
+export type OrchestratorMcpHostCommandResult = typeof OrchestratorMcpHostCommandResult.Type;
+
 export const OrchestratorMcpEnvironmentLinkInput = Schema.Struct({
   environmentId: Schema.optional(EnvironmentId).annotate({
     description:

@@ -861,6 +861,26 @@
       }
     ]
   ],
+  "27497315b7634b2b": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Körde ", ["count"], " värdkommando"],
+        "other": ["Körde ", ["count"], " värdkommandon"]
+      }
+    ]
+  ],
+  "89998382e3e2e264": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Försökte köra ", ["count"], " värdkommando"],
+        "other": ["Försökte köra ", ["count"], " värdkommandon"]
+      }
+    ]
+  ],
   "f228a8b0988c3d29": [
     [
       "count",
@@ -8364,6 +8384,7 @@
   "7ddf4a6c388df5f9": "Enkel",
   "8439849a7c713585": "Staplade",
   "bceed73aed25e9b6": "Sida vid sida",
+  "563287aada5a162d": "Körs på värden",
   "d3b0cba53b777347": ["Stäng ", ["terminal"], " (", ["shortcut"], ")"],
   "b628586cd575faab": ["Stäng ", ["terminal"]],
   "e7a3239dc21174b3": ["Dela terminalen horisontellt (högst ", ["max"], " per grupp)"],
@@ -8376,6 +8397,8 @@
   "455a49ba1fb24aef": "Ny terminal",
   "cbbd08753f9cc234": ["Stäng terminal (", ["shortcut"], ")"],
   "c058cbab7f260701": "Stäng terminal",
+  "222c78e304cab238": "Ny värdterminal",
+  "76894400bdb6b846": "Värd",
   "9b1326a11cfe3308": "Inga terminalsessioner för den här tråden än.",
   "f49a87f1d9610d58": "Körs när en worktree-tråd startar och när dess mapp återställs",
   "98afc858aabb8604": "Körs när en tråds worktree tas bort",
@@ -18105,6 +18128,18 @@
   "cd31ebcb15054d4a": "Etikett",
   "1d65001d215ed9f3": "Bekräftelsetext",
   "37466918d10ed4f4": "Som standard en fråga som byggs från etiketten.",
+  "5a6fb74a1eff757b": "Värdkommandon",
+  "9e85d96eacf3057c": [
+    "Kommandon som en agent i en tråd kan be om att köra på den här datorn medan projektet körs i den här körmiljön. Skriv ett argument per rad. Platshållare: ",
+    ["list"]
+  ],
+  "9e4570b233d12a2e": "Nytt värdkommando",
+  "34ee6b2a5107083d": "Kommandonamn",
+  "ab7ac019f8836f6c": "Namnet som agenten ber om.",
+  "aab0ec7a2347b51b": "Kommandoetikett",
+  "9e6696188fd5f2df": "Kommandoargument",
+  "092a3123814b2332": "Tidsgräns för kommando (sekunder)",
+  "1109a7c4075d6e3d": ["Standard ", ["seconds"], ". Högst ", ["max"], "."],
   "cc61c0e08d01bcfe": "Alla",
   "755bcaa3c0656622": "Endast hooks",
   "bea73bb805313fa5": "Starta runtimen",
@@ -18117,6 +18152,8 @@
   "69aa6268577880e8": "Ta bort åtgärd",
   "7ecaede3bde34ead": "Destruktiv",
   "8f29d7a4db5790c9": "Lägg till panel",
+  "b5645b6688334d45": "Ta bort värdkommando",
+  "a9cbda532865b136": "Lägg till värdkommando",
   "c27dd5e72d7027db": "Spara ändringarna innan du testar",
   "1a3576b568f62606": "Lägg till ett projekt för att testa den här runtimen",
   "d7eb109eb78033f6": "Du kan inte testa runtimes i den här miljön",
@@ -18156,6 +18193,7 @@
   "541f264fe7b77347": "Ange en titel.",
   "0aa5442b968255df": "Åtgärds-ID:n måste vara unika inom en panel.",
   "eebb2222a74104dc": "Ange en etikett.",
+  "75f012cbc574497c": "Namn på värdkommandon måste vara unika.",
   "75907ecfec6c416a": "Det finns redan en runtime med det här namnet.",
   "0fdfbacdcfc3ec53": "Ange ett annat namn.",
   "5b8e7604828ddd24": ["Auto · ", ["name"]],
@@ -21615,7 +21653,7 @@
   "4bfcc5874edbfbc4": "Lastbalansering",
   "71d313d6073a3f20": "automatisk dator miljö resurser cpu minne kapacitet preferens vikt delade projekt",
   "27c0cd860622936f": "Delning av pull requests",
-  "9571705d3c715363": "runtime container devcontainer docker compose exec run in path map mounts panels git hooks kör i sökvägsmappning paneler",
+  "36d85d11f5bec0b9": "runtime container devcontainer docker compose exec run in path map mounts panels git hooks kör i sökvägsmappning paneler värdkommandon",
   "82282535384a68b7": "preset new devcontainer docker compose container förinställning ny",
   "f820aa6f07a35735": "Hemlighetsleverantörer",
   "59dec694d3e79544": "1password valv autentiseringsuppgifter api-nyckel",

@@ -155,3 +155,28 @@ it("says runtimes aren't supported when the server runs on Windows", async () =>
     .toBeVisible();
   await expect.element(page.getByRole("button", { name: "Add runtime" })).not.toBeInTheDocument();
 });
+
+it("saves a host command added in the editor", async () => {
+  state.permissions = [AuthSettingsWriteScope, AuthProvidersManageScope];
+  state.runtimes = { dev };
+  state.os = "linux";
+  updateSettings.mockClear();
+  updateSettings.mockResolvedValueOnce({
+    _tag: "Success",
+    value: { runtimes: { dev } },
+  });
+  await using _screen = await render(<ProjectRuntimesSettingsPanel />);
+
+  await page.getByRole("button", { name: "Add host command" }).click();
+  await page.getByLabelText("Command name").fill("release-mac");
+  await page.getByLabelText("Command label").fill("Release on Mac");
+  await page.getByLabelText("Command arguments").fill("./release.sh\n{cwd}");
+  await page.getByRole("button", { name: "Save" }).click();
+
+  await vi.waitFor(() => expect(updateSettings).toHaveBeenCalledTimes(1));
+  const { input } = updateSettings.mock.calls[0]![0];
+  expect(input.patch.runtimes.dev.hostCommands["release-mac"]).toEqual({
+    label: "Release on Mac",
+    args: ["./release.sh", "{cwd}"],
+  });
+});

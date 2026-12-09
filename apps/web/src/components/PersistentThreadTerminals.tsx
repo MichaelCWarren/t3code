@@ -7,6 +7,8 @@ import {
 } from "@t3tools/contracts";
 import { scopeProjectRef } from "@t3tools/client-runtime/environment";
 import { projectScriptCwd, projectScriptRuntimeEnv } from "@t3tools/shared/projectScripts";
+import { projectRuntimeRoutes } from "@t3tools/shared/projectRuntimes";
+import { isHostTerminalId } from "@t3tools/shared/terminalLabels";
 import { resolveTerminalSessionLabel } from "@t3tools/shared/terminalLabelsCopy";
 import { useMessages } from "gt-react";
 import { lazy, memo, Suspense, useEffect } from "react";
@@ -25,6 +27,7 @@ import { useProject, useQuietThreadShell } from "../state/entities";
 import { useEnvironmentScope } from "../state/session";
 import { useKnownTerminalSessions, useTerminalDrawerSessions } from "../state/terminalSessions";
 import { selectThreadTerminalUiState, useTerminalUiStateStore } from "../terminalUiStateStore";
+import { useProjectRuntime } from "./runtime/useProjectRuntime";
 import { useThreadTerminalActions } from "./terminal/useThreadTerminalActions";
 import { resolveTerminalWorktreePath } from "./ChatView.logic";
 
@@ -86,6 +89,9 @@ export const PersistentThreadTerminalDrawer = memo(function PersistentThreadTerm
       ? scopeProjectRef(draftThread.environmentId, draftThread.projectId)
       : null;
   const project = useProject(projectRef);
+  const projectRuntime = useProjectRuntime(projectRef);
+  const canOpenHostTerminal =
+    projectRuntime?.config !== undefined && projectRuntimeRoutes(projectRuntime.config).terminal;
   const terminalUiState = useTerminalUiStateStore((state) =>
     selectThreadTerminalUiState(state.terminalUiStateByThreadKey, threadRef),
   );
@@ -163,24 +169,32 @@ export const PersistentThreadTerminalDrawer = memo(function PersistentThreadTerm
     storeSetTerminalHeight(threadRef, height);
   };
 
-  const launchDrawerTerminal = (place: (terminalId: string) => void) => {
+  const launchDrawerTerminal = (place: (terminalId: string) => void, host?: boolean) => {
     if (!cwd) return;
     const launched = terminalActions.launchTerminal({
       place,
       location: { cwd, worktreePath: effectiveWorktreePath },
+      ...(host ? { host } : {}),
     });
     if (!launched) return;
     if (visible) focusTerminal(threadRef, launched.terminalId);
     void launched.result;
   };
+  const splitsHost = () => isHostTerminalId(terminalUiState.activeTerminalId);
   const splitTerminal = useStableCallback(() =>
-    launchDrawerTerminal((terminalId) => storeSplitTerminal(threadRef, terminalId)),
+    launchDrawerTerminal((terminalId) => storeSplitTerminal(threadRef, terminalId), splitsHost()),
   );
   const splitTerminalVertical = useStableCallback(() =>
-    launchDrawerTerminal((terminalId) => storeSplitTerminalVertical(threadRef, terminalId)),
+    launchDrawerTerminal(
+      (terminalId) => storeSplitTerminalVertical(threadRef, terminalId),
+      splitsHost(),
+    ),
   );
   const createNewTerminal = useStableCallback(() =>
     launchDrawerTerminal((terminalId) => storeNewTerminal(threadRef, terminalId)),
+  );
+  const createNewHostTerminal = useStableCallback(() =>
+    launchDrawerTerminal((terminalId) => storeNewTerminal(threadRef, terminalId), true),
   );
 
   const activateTerminal = (terminalId: string) => {
@@ -237,6 +251,7 @@ export const PersistentThreadTerminalDrawer = memo(function PersistentThreadTerm
             onSplitTerminal={splitTerminal}
             onSplitTerminalVertical={splitTerminalVertical}
             onNewTerminal={createNewTerminal}
+            onNewHostTerminal={canOpenHostTerminal ? createNewHostTerminal : undefined}
             splitShortcutLabel={visible ? splitShortcutLabel : undefined}
             splitVerticalShortcutLabel={visible ? splitVerticalShortcutLabel : undefined}
             newShortcutLabel={visible ? newShortcutLabel : undefined}

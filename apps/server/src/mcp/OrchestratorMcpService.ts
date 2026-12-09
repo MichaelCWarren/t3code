@@ -317,7 +317,7 @@ function agentStopReason(reason: string | undefined): string {
   return reason === undefined ? "Stopped by an agent" : `Stopped by an agent: ${reason}`;
 }
 
-function errorMessage(error: unknown): string {
+export function errorMessage(error: unknown): string {
   return error instanceof Error ? error.message : String(error);
 }
 
@@ -896,11 +896,11 @@ function canExposeTaskRunResult(run: OrchestrationV2Run | undefined): run is Orc
   );
 }
 
-function stablePart(value: string): string {
+export function stablePart(value: string): string {
   return encodeURIComponent(value);
 }
 
-function stableCommandId(input: {
+export function stableCommandId(input: {
   readonly scope: McpInvocationScope;
   readonly requestKey: string;
   readonly operation: string;
@@ -1319,6 +1319,14 @@ function turnItemText(item: OrchestrationV2TurnItem): string | null {
       return `Created thread ${item.targetThreadId} with ${item.targetProviderInstanceId} (${item.targetModel}).`;
     case "secret_request":
       return `Asked the user for ${item.label}: ${item.secretStatus}.`;
+    case "host_command": {
+      const outcome = [
+        item.exitCode === undefined ? null : `exit code ${item.exitCode}`,
+        item.timedOut === true ? "timed out" : null,
+      ].filter((part) => part !== null);
+      const head = `Ran host command ${item.commandName} (\`${item.args.join(" ")}\` in ${item.cwd}): ${item.hostCommandStatus}${outcome.length === 0 ? "" : `, ${outcome.join(", ")}`}.`;
+      return item.outputTail === undefined ? head : `${head}\n${item.outputTail}`;
+    }
     case "feedback_request":
       return `Asked the user to approve a ${item.preview.kind} report about ${item.preview.subject} for the T3 team: ${item.feedbackStatus}.`;
     case "handoff_request":

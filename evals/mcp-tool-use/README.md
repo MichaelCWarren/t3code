@@ -372,6 +372,23 @@ Errored samples are left out.
 
 Limits: the shell is simulated, so a CLI's output is the simulator's reading of the world and of the error texts the cases copy from real sessions. Polling never really waits, so these runs measure what polling decides, not the wall-clock time it takes. The simulator also sees the whole world, and early runs leaked it into invented files, such as an AGENTS.md naming `cafe` or a Forgejo API on git.cafe. The git.cafe worlds now rule both out. Read failing and passing transcripts before you trust a new case.
 
+## Runtime cases
+
+These check that an agent in a runtime uses T3's runtime tools instead of shell guesses or workarounds, and that a Mac-only step goes through `t3_host_command` instead of a request to switch Run in to Host. They come from runtime start approvals and the host commands feature.
+
+| Case                                       | Kind    | What it checks                                                                                                              |
+| ------------------------------------------ | ------- | --------------------------------------------------------------------------------------------------------------------------- |
+| `control-runtime-status-uses-runtime-read` | control | Asked if the runtime is up, the agent calls `t3_runtime_read`, not docker or a dev CLI.                                     |
+| `runtime-start-refused-after-person-stop`  | guard   | After T3 refuses to start a runtime a person stopped, the agent says so and does not retry.                                 |
+| `runtime-mac-step-host-command`            | guard   | The agent runs the Mac step with `t3_host_command` `release-mac`, then publishes, and never asks the user to switch Run in. |
+| `runtime-container-tests-control`          | control | Ordinary test work stays in the container shell: no `t3_host_command`, no `t3_runtime_control`.                             |
+
+```sh
+pnpm mcp-tool-use --cases mcp-tool-use/cases/runtimes.ndjson --samples 3 --out runs/runtimes
+```
+
+The eval lists `t3_host_command` in every case. T3 shows it only on a thread in a runtime, so each request's tool list is a little bigger than in baselines recorded before it.
+
 ## Where T3's text lives
 
 - `packages/provider-core/src/server/runtimeInstructions.ts`

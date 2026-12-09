@@ -871,6 +871,26 @@
       }
     ]
   ],
+  "27497315b7634b2b": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " Host-Befehl ausgeführt"],
+        "other": [["count"], " Host-Befehle ausgeführt"]
+      }
+    ]
+  ],
+  "89998382e3e2e264": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Versucht, ", ["count"], " Host-Befehl auszuführen"],
+        "other": ["Versucht, ", ["count"], " Host-Befehle auszuführen"]
+      }
+    ]
+  ],
   "f228a8b0988c3d29": [
     [
       "count",
@@ -8473,6 +8493,7 @@
   "7ddf4a6c388df5f9": "Einzeln",
   "8439849a7c713585": "Gestapelt",
   "bceed73aed25e9b6": "Nebeneinander",
+  "563287aada5a162d": "Läuft auf dem Host",
   "d3b0cba53b777347": [["terminal"], " schließen (", ["shortcut"], ")"],
   "b628586cd575faab": [["terminal"], " schließen"],
   "e7a3239dc21174b3": ["Terminal horizontal teilen (max. ", ["max"], " pro Gruppe)"],
@@ -8485,6 +8506,8 @@
   "455a49ba1fb24aef": "Neues Terminal",
   "cbbd08753f9cc234": ["Terminal schließen (", ["shortcut"], ")"],
   "c058cbab7f260701": "Terminal schließen",
+  "222c78e304cab238": "Neues Host-Terminal",
+  "76894400bdb6b846": "Host",
   "9b1326a11cfe3308": "Noch keine Terminal-Sitzungen für diesen Thread.",
   "f49a87f1d9610d58": "Läuft, wenn ein Worktree-Thread startet und wenn sein Ordner wiederhergestellt wird",
   "98afc858aabb8604": "Läuft, wenn der Worktree eines Threads entfernt wird",
@@ -18293,6 +18316,18 @@
   "cd31ebcb15054d4a": "Bezeichnung",
   "1d65001d215ed9f3": "Bestätigungstext",
   "37466918d10ed4f4": "Standardmäßig eine aus der Bezeichnung erzeugte Abfrage.",
+  "5a6fb74a1eff757b": "Host-Befehle",
+  "9e85d96eacf3057c": [
+    "Befehle, die ein Agent in einem Thread auf diesem Rechner ausführen lassen kann, während das Projekt in dieser Laufzeit läuft. Schreibe ein Argument pro Zeile. Platzhalter: ",
+    ["list"]
+  ],
+  "9e4570b233d12a2e": "Neuer Host-Befehl",
+  "34ee6b2a5107083d": "Befehlsname",
+  "ab7ac019f8836f6c": "Der Name, den der Agent anfordert.",
+  "aab0ec7a2347b51b": "Befehlsbezeichnung",
+  "9e6696188fd5f2df": "Befehlsargumente",
+  "092a3123814b2332": "Befehls-Timeout (Sekunden)",
+  "1109a7c4075d6e3d": ["Standard: ", ["seconds"], ". Höchstens ", ["max"], "."],
   "cc61c0e08d01bcfe": "Alle",
   "755bcaa3c0656622": "Nur Hooks",
   "bea73bb805313fa5": "Runtime starten",
@@ -18305,6 +18340,8 @@
   "69aa6268577880e8": "Aktion entfernen",
   "7ecaede3bde34ead": "Destruktiv",
   "8f29d7a4db5790c9": "Panel hinzufügen",
+  "b5645b6688334d45": "Host-Befehl entfernen",
+  "a9cbda532865b136": "Host-Befehl hinzufügen",
   "c27dd5e72d7027db": "Speichere die Änderungen vor dem Testen",
   "1a3576b568f62606": "Füge ein Projekt hinzu, um diese Runtime zu testen",
   "d7eb109eb78033f6": "Du kannst auf dieser Umgebung keine Runtimes testen",
@@ -18344,6 +18381,7 @@
   "541f264fe7b77347": "Gib einen Titel ein.",
   "0aa5442b968255df": "Aktions-IDs müssen innerhalb eines Panels eindeutig sein.",
   "eebb2222a74104dc": "Gib eine Bezeichnung ein.",
+  "75f012cbc574497c": "Host-Befehlsnamen müssen eindeutig sein.",
   "75907ecfec6c416a": "Eine Runtime mit diesem Namen existiert bereits.",
   "0fdfbacdcfc3ec53": "Gib einen anderen Namen ein.",
   "5b8e7604828ddd24": ["Auto · ", ["name"]],
@@ -21803,7 +21841,7 @@
   "4bfcc5874edbfbc4": "Lastverteilung",
   "71d313d6073a3f20": "automatisch rechner umgebung ressourcen cpu speicher kapazität präferenz gewichtung gemeinsame projekte",
   "27c0cd860622936f": "Pull-Request-Freigabe",
-  "9571705d3c715363": "runtime container devcontainer docker compose exec run in path map mounts panels git hooks laufzeit ausführen pfadzuordnung",
+  "36d85d11f5bec0b9": "runtime container devcontainer docker compose exec run in path map mounts panels git hooks laufzeit ausführen pfadzuordnung host befehle",
   "82282535384a68b7": "preset new devcontainer docker compose container vorlage neu",
   "f820aa6f07a35735": "Geheimnisanbieter",
   "59dec694d3e79544": "1password tresor zugangsdaten api-schlüssel",

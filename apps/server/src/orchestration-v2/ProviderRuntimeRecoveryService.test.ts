@@ -326,7 +326,7 @@ it.effect("cancels a stale waiting run when no checkpoint capture can finish it"
 });
 
 it.effect(
-  "recovery closes a secret card but leaves link and feedback cards and an unread steer open",
+  "recovery closes secret and host command cards but leaves link and feedback cards and an unread steer open",
   () => {
     const threadId = ThreadId.make("thread_secret_recovery");
     const runId = RunId.make("run_secret_recovery");
@@ -385,6 +385,15 @@ it.effect(
           feedbackStatus: "pending",
         },
         {
+          id: "turn-item:host-command:running-recovery",
+          threadId,
+          runId,
+          nodeId: null,
+          type: "host_command",
+          status: "running",
+          hostCommandStatus: "running",
+        },
+        {
           id: "turn-item:steer:recovery",
           threadId,
           runId,
@@ -430,6 +439,12 @@ it.effect(
       const secret = cards.find((card) => card.type === "secret_request");
       assert.equal(secret?.status, "cancelled");
       assert.equal(secret?.type === "secret_request" ? secret.secretStatus : null, "cancelled");
+      const hostCards = cards.filter((card) => card.type === "host_command");
+      assert.equal(hostCards.length, 1);
+      for (const card of hostCards) {
+        assert.equal(card.status, "cancelled");
+        assert.equal(card.type === "host_command" ? card.hostCommandStatus : null, "cancelled");
+      }
       // Nothing in memory waits on a link or feedback card; the user can still answer it.
       // Claude never reported reading the steer, so the orchestrator queues it.
       assert.deepEqual(

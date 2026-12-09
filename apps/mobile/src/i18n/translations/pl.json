@@ -5491,6 +5491,30 @@
       }
     ]
   ],
+  "27497315b7634b2b": [
+    [
+      "count",
+      "plural",
+      {
+        "few": ["Uruchomiono ", ["count"], " polecenia hosta"],
+        "many": ["Uruchomiono ", ["count"], " poleceń hosta"],
+        "one": ["Uruchomiono ", ["count"], " polecenie hosta"],
+        "other": ["Uruchomiono ", ["count"], " poleceń hosta"]
+      }
+    ]
+  ],
+  "89998382e3e2e264": [
+    [
+      "count",
+      "plural",
+      {
+        "few": ["Próbowano uruchomić ", ["count"], " polecenia hosta"],
+        "many": ["Próbowano uruchomić ", ["count"], " poleceń hosta"],
+        "one": ["Próbowano uruchomić ", ["count"], " polecenie hosta"],
+        "other": ["Próbowano uruchomić ", ["count"], " poleceń hosta"]
+      }
+    ]
+  ],
   "f228a8b0988c3d29": [
     [
       "count",

@@ -9,6 +9,7 @@ import {
   expandProjectRuntimeArgs,
   isProjectRuntimeRetryableFailure,
   panelIsShared,
+  projectRuntimeHostCommandPlaceholderProblem,
   projectRuntimePathMapProblems,
   projectRuntimeRunningPatternProblem,
   toHostPath,
@@ -202,5 +203,29 @@ describe("panelIsShared", () => {
 
   it("is false for a panel that runs in the runtime", () => {
     expect(panelIsShared({ ...usher, runIn: "runtime" })).toBe(false);
+  });
+});
+
+describe("projectRuntimeHostCommandPlaceholderProblem", () => {
+  const withArgs = (args: ReadonlyArray<string>) => ({
+    displayName: "Dev",
+    hostCommands: { release: { label: "Release", args: args as [string, ...string[]] } },
+  });
+
+  it("accepts the placeholders the host can fill and Go templates", () => {
+    const args = ["{projectRoot}", "{cwd}", "{name}", "{threadId}", "{runtimeId}", "{{.Name}}"];
+    expect(projectRuntimeHostCommandPlaceholderProblem(withArgs(args))).toBeUndefined();
+  });
+
+  it("accepts a runtime without host commands", () => {
+    expect(projectRuntimeHostCommandPlaceholderProblem({ displayName: "Dev" })).toBeUndefined();
+  });
+
+  it.each(["runtimePath", "rowId"])("names {%s} and the command when it is used", (name) => {
+    const problem = projectRuntimeHostCommandPlaceholderProblem(withArgs([`x-{${name}}`]));
+    expect(problem).toContain("Dev");
+    expect(problem).toContain('"release"');
+    expect(problem).toContain(`can't use {${name}}`);
+    expect(problem).toContain("{projectRoot}, {cwd}, {name}, {threadId}, and {runtimeId}");
   });
 });

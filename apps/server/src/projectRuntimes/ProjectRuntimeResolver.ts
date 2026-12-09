@@ -34,6 +34,8 @@ export type ProjectRuntimeResolution =
       readonly source: "auto" | "chosen";
       readonly runtimeId: ProjectRuntimeId;
       readonly runtime: ProjectRuntimeConfig;
+      /** Where a chosen runtime was picked: only `settings` is the person's own choice. */
+      readonly from?: "t3.json" | "settings";
       /** The first of the runtime's own detect paths that exists: the definition it was picked or approved by. */
       readonly detectPath?: string;
     }
@@ -158,6 +160,7 @@ const make = Effect.gen(function* () {
       return {
         kind: "runtime",
         source: "chosen",
+        from,
         runtimeId: runIn as ProjectRuntimeId,
         runtime,
         ...(detectPath === null ? {} : { detectPath }),
