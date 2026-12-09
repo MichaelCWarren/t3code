@@ -15583,8 +15583,6 @@
   "921e608e5fef7ef6": "Fel",
   "ffd760f65a190496": [["name"], " · ", ["state"]],
   "2c9f06d7e19509dc": ["Ingen runtime med namnet ", ["id"], " är konfigurerad"],
-  "337b2545556547e9": "Valdes av Auto",
-  "0885907c49e4a721": "Valdes i projektinställningarna",
   "7c0c276477c02489": "Worktrees-mapp",
   "ad4c55dda9238fab": "Bilagemapp",
   "c38e5da7d249e733": "Claude-hem",
