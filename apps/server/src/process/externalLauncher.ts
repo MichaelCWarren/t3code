@@ -33,10 +33,7 @@ import * as ChildProcess from "effect/process/ChildProcess";
 import * as ChildProcessSpawner from "effect/process/ChildProcessSpawner";
 
 import { makeStaleWhileRevalidate } from "../environment/staleWhileRevalidate.ts";
-<<<<<<< HEAD
-=======
 import * as WindowsShellOpen from "./windowsShellOpen.ts";
->>>>>>> refs/upstream-tags/v0.1.16-nightly.20261209.5967^{commit}
 import * as DesktopTelemetryReceiver from "../resourceTelemetry/DesktopTelemetryReceiver.ts";
 import { toHostDrivePath } from "../workspace/hostDrivePath.ts";
 import { WindowsVerbatimSpawn } from "./windowsVerbatimSpawn.ts";
@@ -885,14 +882,9 @@ const revealWindowsItem = Effect.fn("externalLauncher.revealWindowsItem")(functi
 
 const launchEditor = Effect.fn("externalLauncher.launchEditor")(function* (
   input: LaunchEditorInput,
-<<<<<<< HEAD
-  stockFolderClasses: Effect.Effect<ReadonlySet<string>>,
-  revealInDesktopApp: (path: string) => Effect.Effect<boolean>,
-=======
   folderHandlers: Effect.Effect<WindowsFolderHandlers>,
   revealInDesktopApp: (path: string) => Effect.Effect<boolean>,
   openFolder: WindowsShellOpen.WindowsFolderOpener,
->>>>>>> refs/upstream-tags/v0.1.16-nightly.20261209.5967^{commit}
 ) {
   // Clients send `~/` host paths as written, and launches run without a shell to expand them.
   const home = yield* HostProcess.HomeDirectory;
@@ -914,13 +906,9 @@ const launchEditor = Effect.fn("externalLauncher.launchEditor")(function* (
       const handlers = yield* folderHandlers;
       const path = yield* Path.Path.pipe(Effect.provide(NodePath.layerWin32));
       const parent = path.dirname(normalizeWindowsFileManagerPath(launch.target));
-<<<<<<< HEAD
-      if (stock.has("Folder") && stock.has(windowsFolderClass(parent))) {
-=======
       const folder = handlers.get("Folder");
       const ownClass = handlers.get(windowsFolderClass(parent));
       if (folder === "stock" && ownClass === "stock") {
->>>>>>> refs/upstream-tags/v0.1.16-nightly.20261209.5967^{commit}
         // Each explorer.exe /select leaves an Explorer process running after its window closes;
         // the desktop app selects the file in the running Explorer instead.
         if (yield* revealInDesktopApp(normalizeWindowsFileManagerPath(launch.target))) return;
@@ -1144,8 +1132,6 @@ export const make = Effect.gen(function* () {
       onSome: (receiver) =>
         receiver.revealItemInFolder(target).pipe(Effect.orElseSucceed(() => false)),
     });
-<<<<<<< HEAD
-=======
   const openFolder =
     (yield* WindowsShellOpen.Opener) ??
     (yield* Effect.acquireRelease(
@@ -1156,7 +1142,6 @@ export const make = Effect.gen(function* () {
       }).pipe(Effect.map(WindowsShellOpen.makeWorkerOpener)),
       (opener) => Effect.sync(opener.close),
     )).open;
->>>>>>> refs/upstream-tags/v0.1.16-nightly.20261209.5967^{commit}
 
   // Forwarders retain the underlying launcher and discovery spans.
   return ExternalLauncher.of({
@@ -1181,11 +1166,7 @@ export const make = Effect.gen(function* () {
     launchEditor: Effect.fnUntraced(
       function* (input) {
         return yield* provideCommandResolutionServices(
-<<<<<<< HEAD
-          launchEditor(input, cachedStockWindowsFolderClasses, revealInDesktopApp),
-=======
           launchEditor(input, cachedWindowsFolderHandlers, revealInDesktopApp, openFolder),
->>>>>>> refs/upstream-tags/v0.1.16-nightly.20261209.5967^{commit}
         );
       },
       Effect.provideService(ChildProcessSpawner.ChildProcessSpawner, spawner),

@@ -209,11 +209,7 @@ export function AssistantSelectionToolbar({
   };
   const askInSideChat = () => {
     if (tooLong || !onAskInSideChat?.(selection.citation)) return;
-<<<<<<< HEAD
-    window.getSelection()?.removeAllRanges();
-=======
     view.getSelection()?.removeAllRanges();
->>>>>>> refs/upstream-tags/v0.1.16-nightly.20261209.5967^{commit}
     dismiss();
   };
   const { messageId } = selection.citation;

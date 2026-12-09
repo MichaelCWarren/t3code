@@ -497,23 +497,6 @@ const windowsAgentListeners = (
     ]),
   );
 
-const windowsAgentListeners = (
-  processes: ReadonlyMap<number, WindowsProcessEnvironment.WindowsProcessEnvironment>,
-  serverPid: number,
-  launcherPid?: number,
-): ReadonlyMap<number, AgentListener | null> =>
-  new Map(
-    [...processes].map(([pid, { parentPid, value, commandLine }]) => [
-      pid,
-      value && !DEVTOOLS_PORT_ARGUMENT.test(commandLine)
-        ? {
-            threadId: ThreadId.make(value),
-            isAgentCli: isServerSpawnedChild(parentPid, serverPid, launcherPid),
-          }
-        : null,
-    ]),
-  );
-
 const parsePsCommandLines = (raw: string): ReadonlyMap<number, string> => {
   const lines = new Map<number, string>();
   for (const line of raw.split("\n")) {
@@ -708,8 +691,6 @@ export const make = Effect.gen(function* PortDiscoveryMake() {
         },
       ] as const;
     });
-<<<<<<< HEAD
-=======
     const readPsListeners = Effect.fnUntraced(function* () {
       const ps = (args: ReadonlyArray<string>) =>
         processRunner.run({
@@ -752,7 +733,6 @@ export const make = Effect.gen(function* PortDiscoveryMake() {
         ]),
       );
     });
->>>>>>> refs/upstream-tags/v0.1.16-nightly.20261209.5967^{commit}
     const readWindowsListeners = WindowsProcessEnvironment.queryWindowsProcessEnvironments(
       processRunner,
       hostEnvironment,
@@ -776,31 +756,12 @@ export const make = Effect.gen(function* PortDiscoveryMake() {
           ? new Map(yield* Effect.forEach(unread, readProcListener, { concurrency: 16 }))
           : hostPlatform === "win32"
             ? yield* readWindowsListeners
-<<<<<<< HEAD
-            : yield* processRunner
-                .run({
-                  command: "ps",
-                  args: ["-E", "-ww", "-o", "pid=,ppid=,command=", "-p", unread.join(",")],
-                  timeout: Duration.millis(PS_TIMEOUT_MS),
-                  maxOutputBytes: PS_MAX_OUTPUT_BYTES,
-                })
-                .pipe(
-                  Effect.map((result) =>
-                    parsePsEnvironmentThreads(result.stdout, process.pid, launcherPid),
-                  ),
-                  Effect.orElseSucceed(() => {
-                    agentScanPending = true;
-                    return new Map();
-                  }),
-                );
-=======
             : yield* readPsListeners().pipe(
                 Effect.orElseSucceed(() => {
                   agentScanPending = true;
                   return new Map<number, AgentListener | null>();
                 }),
               );
->>>>>>> refs/upstream-tags/v0.1.16-nightly.20261209.5967^{commit}
     const next = new Map<number, AgentListener | null>();
     for (const pid of pids) {
       const listener = cached.has(pid) ? cached.get(pid) : read.get(pid);

@@ -298,10 +298,6 @@ function collectMatches(
 // folder is read from that folder on. Each match starts where a bare path could and runs to the
 // next space, as other paths do.
 function* spacedFolderCandidates(line: string, folder: string): Generator<LinkCandidate> {
-<<<<<<< HEAD
-  const root = folder.replace(/[\\/]+$/u, "");
-  for (let index = line.indexOf(root); index !== -1; index = line.indexOf(root, index + 1)) {
-=======
   // Windows tools may print the folder with either separator, as in `C:/My App` for `C:\My App`.
   const separatorsAsEither = folder
     .replace(/[\\/]+$/u, "")
@@ -309,7 +305,6 @@ function* spacedFolderCandidates(line: string, folder: string): Generator<LinkCa
     .map((part) => part.replace(/[.*+?^${}()|[\]\\]/gu, "\\$&"))
     .join("[\\\\/]");
   for (const { 0: root, index } of line.matchAll(new RegExp(separatorsAsEither, "gu"))) {
->>>>>>> refs/upstream-tags/v0.1.16-nightly.20261209.5967^{commit}
     if (/[^\s"'`<>(=:[{*]/u.test(line.charAt(index - 1))) continue;
     const rest = /^(?:[\\/][^\s"'`<>]*)?/u.exec(line.slice(index + root.length))?.[0] ?? "";
     const after = line.slice(index + root.length + rest.length);

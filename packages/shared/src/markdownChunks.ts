@@ -1170,16 +1170,12 @@ function splitMarkdownBlocks(
       const nextLine = sourceLines[next];
       if (nextLine === undefined) break;
       if (next === end) {
-<<<<<<< HEAD
-        if (!CONTAINER_MARKERS.test(nextLine) && opensNonParagraph(nextLine, math)) break;
-=======
         if (
           !CONTAINER_MARKERS.test(nextLine) &&
           !INLINE_MATH_LINE.test(nextLine) &&
           opensNonParagraph(nextLine, math)
         )
           break;
->>>>>>> refs/upstream-tags/v0.1.16-nightly.20261209.5967^{commit}
       } else if (!(CONTAINER_MARKERS.test(nextLine) || /^[ \t]/.test(nextLine))) {
         // After blank lines only indented or container lines can continue it.
         break;

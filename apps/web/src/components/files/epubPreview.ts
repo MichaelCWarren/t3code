@@ -258,10 +258,6 @@ function cssUnescape(value: string) {
   );
 }
 
-<<<<<<< HEAD
-// An @import condition is an optional supports() followed by a media query list.
-function importCondition(condition: string) {
-=======
 // An @import condition is an optional layer, an optional supports() and a media query list.
 function importCondition(condition: string) {
   const layer = /^layer(?:\(\s*([^\s(){};]+)\s*\)|(?![\w(-]))\s*/i.exec(condition);
@@ -272,7 +268,6 @@ function importCondition(condition: string) {
 }
 
 function supportsCondition(condition: string): { supports?: string; media: string } {
->>>>>>> refs/upstream-tags/v0.1.16-nightly.20261209.5967^{commit}
   if (!/^supports\(/i.test(condition)) return { media: condition };
   let depth = 0;
   for (let i = 8; i < condition.length; i++) {
@@ -771,11 +766,7 @@ export async function openEpub(archive: JSZip) {
           base,
           cssUnescape(match[1] ?? match[2] ?? match[3] ?? ""),
         );
-<<<<<<< HEAD
-        const { supports, media } = importCondition(match[5]?.trim() ?? "");
-=======
         const { layer, supports, media } = importCondition(match[5]?.trim() ?? "");
->>>>>>> refs/upstream-tags/v0.1.16-nightly.20261209.5967^{commit}
         if (target && !stylePaths.has(target)) {
           if (layers) {
             const block = nested.reduceRight((inner, prelude) => `${prelude}{${inner}}`, layers);
@@ -788,14 +779,11 @@ export async function openEpub(archive: JSZip) {
             ...nested,
             ...(supports === undefined ? [] : [`@supports (${supports})`]),
             ...(query && media ? [`@media ${media}`] : []),
-<<<<<<< HEAD
-=======
             // Innermost, so the layer is only declared when the conditions match. A sheet with its own
             // imports is emitted in several blocks, and each bare `@layer{}` would be a separate layer.
             ...(layer === undefined
               ? []
               : [`@layer ${layer || `--t3-epub-anonymous-${anonymousLayers++}`}`]),
->>>>>>> refs/upstream-tags/v0.1.16-nightly.20261209.5967^{commit}
           ]);
           stylePaths.delete(target);
         }

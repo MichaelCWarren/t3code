@@ -590,8 +590,6 @@ const decodeAntigravityPluginPreferences = Schema.decodeEffect(
   ),
 );
 
-<<<<<<< HEAD
-=======
 const decodeAntigravityPluginManifest = Schema.decodeEffect(
   Schema.fromJsonString(Schema.Struct({ disabled: Schema.optional(Schema.Boolean) })),
 );
@@ -618,7 +616,6 @@ const isAntigravityPluginLoaded = Effect.fn("isAntigravityPluginLoaded")(functio
   return false;
 });
 
->>>>>>> refs/upstream-tags/v0.1.16-nightly.20261209.5967^{commit}
 const readEnabledMcpNames = Effect.fn("readEnabledMcpNames")(function* (configFile: string) {
   const fs = yield* FileSystem.FileSystem;
   const config = yield* fs
@@ -647,13 +644,6 @@ export const readAntigravityProfileMcpNames = Effect.fn("readAntigravityProfileM
       .pipe(Effect.flatMap(decodeAntigravityPluginPreferences), Effect.option);
     const pluginPreferences = Option.isSome(preferences) ? preferences.value.plugins : undefined;
     for (const plugin of plugins.toSorted()) {
-<<<<<<< HEAD
-      if (pluginPreferences?.[plugin]?.enabled === false) continue;
-      // agy reports a plugin's server as `<plugin>_<server>` in GetMcpServerStates.
-      const pluginNames = yield* readEnabledMcpNames(
-        path.join(pluginsDirectory, plugin, "mcp_config.json"),
-      );
-=======
       const pluginDirectory = path.join(pluginsDirectory, plugin);
       if (
         !(yield* isAntigravityPluginLoaded(pluginDirectory, pluginPreferences?.[plugin]?.enabled))
@@ -662,7 +652,6 @@ export const readAntigravityProfileMcpNames = Effect.fn("readAntigravityProfileM
       }
       // agy reports a plugin's server as `<plugin>_<server>` in GetMcpServerStates.
       const pluginNames = yield* readEnabledMcpNames(path.join(pluginDirectory, "mcp_config.json"));
->>>>>>> refs/upstream-tags/v0.1.16-nightly.20261209.5967^{commit}
       names.push(...pluginNames.map((name) => `${plugin}_${name}`));
     }
     return names;

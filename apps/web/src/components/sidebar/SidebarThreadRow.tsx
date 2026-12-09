@@ -1814,14 +1814,8 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
             aria-hidden
             className={cn(
               "pointer-events-none absolute start-3 -top-px bottom-0 w-2",
-<<<<<<< HEAD
-              props.activeGroup
-                ? "text-thread-group opacity-55"
-                : "text-sidebar-foreground opacity-20",
-=======
               "text-sidebar-foreground",
               props.activeGroup ? "opacity-40" : "opacity-20",
->>>>>>> refs/upstream-tags/v0.1.16-nightly.20261209.5967^{commit}
             )}
           >
             {props.lastInGroup ? null : (

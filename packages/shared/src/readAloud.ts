@@ -331,22 +331,11 @@ export function readAloudSpeech(
           continue;
         }
         // Words put in for an emoji or address are padded with spaces; none goes before a comma.
-<<<<<<< HEAD
-        // A space the reply itself has before the mark stays, as in `a ? b`, so each word is one
-        // it shows. Padding is spread over its node's source, so the mark's source decides.
-        const next = index + 1 < lineEnd ? run.text.charAt(index + 1) : " ";
-        const source = run.sources[index] ?? ADDED;
-        const ownSpace =
-          source > 0 &&
-          markdown.charAt(source) === character &&
-          SPACE.test(markdown.charAt(source - 1));
-=======
         // A space the reply itself has before the mark stays, as in `a ? b` or `a&nbsp;? b`, so
         // each word is one it shows.
         const next = index + 1 < lineEnd ? run.text.charAt(index + 1) : " ";
         // A space after a mark, as between table cells, is no padding.
         const ownSpace = line.sources.at(-1) !== ADDED || PAUSE.test(line.text.at(-2) ?? "");
->>>>>>> refs/upstream-tags/v0.1.16-nightly.20261209.5967^{commit}
         if (PAUSE.test(character) && SPACE.test(next) && line.text.endsWith(" ") && !ownSpace) {
           line.text = line.text.slice(0, -1);
           line.sources.pop();

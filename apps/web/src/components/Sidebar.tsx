@@ -48,11 +48,7 @@ import {
   THREAD_LIST_SETTLED_INITIAL_COUNT,
   THREAD_LIST_SETTLED_PAGE_COUNT,
 } from "@t3tools/client-runtime/state/thread-list";
-<<<<<<< HEAD
-import { activeThreadSortKey, sortSettledThreads } from "@t3tools/client-runtime/state/thread-sort";
-=======
 import { activeSortKeys, sortSettledThreads } from "@t3tools/client-runtime/state/thread-sort";
->>>>>>> refs/upstream-tags/v0.1.16-nightly.20261209.5967^{commit}
 import { threadGroups } from "@t3tools/client-runtime/state/thread-groups";
 import {
   filterSearchableThreads,

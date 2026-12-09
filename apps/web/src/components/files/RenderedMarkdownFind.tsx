@@ -78,14 +78,10 @@ function matchRange(
 
 function indexRowMatches(row: Element, query: string): RowMatches {
   const runs = collectFindRuns(row, true);
-<<<<<<< HEAD
-  const found = runs.map((run) => findThreadSearchOccurrences(run.text, query));
-=======
   const foundLengths = runs.map((): number[] => []);
   const found = runs.map((run, index) =>
     findThreadSearchOccurrences(run.text, query, foundLengths[index]),
   );
->>>>>>> refs/upstream-tags/v0.1.16-nightly.20261209.5967^{commit}
   const runStarts = new Int32Array(runs.length + 1);
   for (const [index, offsets] of found.entries()) {
     runStarts[index + 1] = runStarts[index]! + offsets.length;

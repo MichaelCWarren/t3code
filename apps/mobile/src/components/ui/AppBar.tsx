@@ -80,13 +80,6 @@ export function AppBar(props: AppBarProps) {
   );
   const listBeside = layout.usesSplitView && props.onBackToList !== undefined && !threadBelow;
   const rootBack =
-<<<<<<< HEAD
-    !layout.usesSplitView && props.onBackToList && navigation?.canGoBack() === false
-      ? props.onBackToList
-      : props.guardBack && props.onBack
-        ? props.onBack
-        : null;
-=======
     ownsInspectorBar && props.onBack
       ? props.onBack
       : !layout.usesSplitView && props.onBackToList && navigation?.canGoBack() === false
@@ -94,7 +87,6 @@ export function AppBar(props: AppBarProps) {
         : props.guardBack && props.onBack
           ? props.onBack
           : null;
->>>>>>> refs/upstream-tags/v0.1.16-nightly.20261209.5967^{commit}
   const { themeVariables } = useAppearancePreferences();
   const { colors } = useControlTheme();
   const usesNativeMailSearchToolbar = useNativeMailSearchToolbar();

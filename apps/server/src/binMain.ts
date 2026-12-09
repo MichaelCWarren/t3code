@@ -34,12 +34,9 @@ export async function runCliCommand() {
   } else if (command === "acp-mcp-bridge" || command === "acp-mcp-call") {
     const { runAcpMcpCliFastPath } = await import("./mcp/AcpMcpStdioBridge.ts");
     await runAcpMcpCliFastPath(command, process.argv.slice(3));
-<<<<<<< HEAD
-=======
   } else if (command === "__shell-open") {
     const { runWindowsShellOpenWorker } = await import("./process/windowsShellOpenWorker.ts");
     runWindowsShellOpenWorker();
->>>>>>> refs/upstream-tags/v0.1.16-nightly.20261209.5967^{commit}
   } else if (command === "__peer-name-lookup") {
     const { runPeerNameLookupWorker } = await import("./peer/peerNameLookupWorker.ts");
     runPeerNameLookupWorker();

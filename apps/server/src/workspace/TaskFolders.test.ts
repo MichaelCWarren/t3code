@@ -1,11 +1,7 @@
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import * as HostProcess from "@t3tools/shared/HostProcess";
-<<<<<<< HEAD
 import { assert, describe, it } from "@effect/vitest";
-=======
-import { assert, it } from "@effect/vitest";
->>>>>>> refs/upstream-tags/v0.1.16-nightly.20261209.5967^{commit}
 import {
   type ManagedPolicyDocument,
   ProjectRuntimeId,

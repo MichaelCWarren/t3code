@@ -111,18 +111,11 @@ function odfStyleHidden(
   return undefined;
 }
 // Writer saves bold, italic, underline and strikethrough as character or paragraph style properties, like RTF's \b, \i, \ul and \strike.
-<<<<<<< HEAD
-// Impress keeps a shape's text formatting in its drawing (graphic) style, such as the bold Shapes style.
-function odfStyleMarks(
-  styles: Map<string, XmlNode>,
-  family: "text" | "paragraph" | "graphic",
-=======
 // Impress keeps a shape's text formatting in its drawing (graphic) style, such as the bold Shapes style,
 // and a placeholder's in its presentation style, whose bullet list has text properties of its own.
 function odfStyleMarks(
   styles: Map<string, XmlNode>,
   family: "text" | "paragraph" | "graphic" | "presentation",
->>>>>>> refs/upstream-tags/v0.1.16-nightly.20261209.5967^{commit}
   name = "",
 ) {
   const found: Partial<Record<string, string>> = {};
@@ -330,18 +323,6 @@ async function odfHtml(
       ? odfStyleMarks(listStyles, paragraph ? "paragraph" : "text", node.attrs["text:style-name"])
       : node.name.startsWith("draw:") && node.attrs["draw:style-name"]
         ? odfStyleMarks(listStyles, "graphic", node.attrs["draw:style-name"])
-<<<<<<< HEAD
-        : undefined;
-  // A paragraph in a frame inside raised text sits at its own style's position.
-  const childScript = style?.script !== undefined ? style.script : paragraph ? null : script;
-  const childDecorations = style
-    ? (["u", "s"] as const).filter(
-        (mark) =>
-          !style.off.includes(mark) &&
-          (style.marks.includes(mark) || (!paragraph && decorations.includes(mark))),
-      )
-    : decorations;
-=======
         : node.name.startsWith("draw:") && node.attrs["presentation:style-name"]
           ? odfStyleMarks(listStyles, "presentation", node.attrs["presentation:style-name"])
           : undefined;
@@ -355,7 +336,6 @@ async function odfHtml(
           !style.off.includes(mark) && (style.marks.includes(mark) || inherited.includes(mark)),
       )
     : inherited;
->>>>>>> refs/upstream-tags/v0.1.16-nightly.20261209.5967^{commit}
   for (const child of node.children) {
     const html = await odfHtml(
       child,
@@ -372,13 +352,8 @@ async function odfHtml(
     );
     children += html;
     // A frame's paragraphs keep their own style, as in Writer: inside <strong> the browser would rebuild
-<<<<<<< HEAD
-    // it around them, so frames sit outside the anchor paragraph's marks.
-    const frame = paragraph && child.name.startsWith("draw:");
-=======
     // it around them, so frames sit outside the marks of the paragraph or span they are anchored in.
     const frame = (paragraph || node.name === "text:span") && child.name.startsWith("draw:");
->>>>>>> refs/upstream-tags/v0.1.16-nightly.20261209.5967^{commit}
     const last = runs.at(-1);
     if (last && last[1] === frame) last[0] += html;
     else if (html) runs.push([html, frame]);
@@ -663,14 +638,10 @@ export async function openDocument(
     for (const style of find(part, "style:style", "office:body")) {
       const family = style.attrs["style:family"];
       if (
-<<<<<<< HEAD
-        (family === "text" || family === "paragraph" || family === "graphic") &&
-=======
         (family === "text" ||
           family === "paragraph" ||
           family === "graphic" ||
           family === "presentation") &&
->>>>>>> refs/upstream-tags/v0.1.16-nightly.20261209.5967^{commit}
         style.attrs["style:name"]
       )
         listStyles.set(`${prefix}\n${family}\n${style.attrs["style:name"]}`, style);

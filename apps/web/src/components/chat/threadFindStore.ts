@@ -7,10 +7,7 @@ import { parseScopedThreadKey, scopedThreadKey } from "@t3tools/client-runtime/e
 import {
   findMessagePhrase,
   findSearchTokenRanges,
-<<<<<<< HEAD
-=======
   isMessageWordAt,
->>>>>>> refs/upstream-tags/v0.1.16-nightly.20261209.5967^{commit}
   messageSearchTokens,
 } from "@t3tools/shared/paletteSearch";
 import { create } from "zustand";

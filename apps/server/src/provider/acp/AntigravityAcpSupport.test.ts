@@ -16,10 +16,7 @@ import {
   antigravitySessionMeta,
   antigravitySessionMode,
   buildAntigravityPrompt,
-<<<<<<< HEAD
-=======
   readAntigravityProfileMcpNames,
->>>>>>> refs/upstream-tags/v0.1.16-nightly.20261209.5967^{commit}
 } from "./AntigravityAcpSupport.ts";
 
 const modelConfig = {
@@ -531,8 +528,6 @@ it.layer(NodeServices.layer)("buildAntigravityPrompt", (it) => {
     }),
   );
 });
-<<<<<<< HEAD
-=======
 
 describe("readAntigravityProfileMcpNames", () => {
   it.effect("waits only for servers of plugins agy loads", () =>
@@ -558,4 +553,3 @@ describe("readAntigravityProfileMcpNames", () => {
     }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
   );
 });
->>>>>>> refs/upstream-tags/v0.1.16-nightly.20261209.5967^{commit}

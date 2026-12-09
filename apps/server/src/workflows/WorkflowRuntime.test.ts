@@ -348,8 +348,6 @@ it.effect("a load error points at the file's line, not a helper whose name ends 
   }).pipe(Effect.provide(NodeServices.layer), Effect.scoped),
 );
 
-<<<<<<< HEAD
-=======
 it.effect("a definition without a payload is reported and keeps the other files' workflows", () =>
   Effect.gen(function* () {
     const { fileSystem, at, runtime } = yield* setup();
@@ -378,7 +376,6 @@ it.effect("a definition without a payload is reported and keeps the other files'
   }).pipe(Effect.provide(NodeServices.layer), Effect.scoped),
 );
 
->>>>>>> refs/upstream-tags/v0.1.16-nightly.20261209.5967^{commit}
 // Node keeps an imported module by its address, so a helper the file imports must load again too.
 it.live("a file loads again with the current version of the helpers it imports", () =>
   Effect.gen(function* () {

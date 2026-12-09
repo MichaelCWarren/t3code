@@ -71,10 +71,7 @@ const layerTest = (input: {
   readonly spawnResult?: (command: ChildProcess.StandardCommand) => MockSpawnResult | undefined;
   readonly existingPaths?: ReadonlyArray<string>;
   readonly revealInDesktopApp?: (path: string) => boolean;
-<<<<<<< HEAD
-=======
   readonly openFolder?: (path: string) => WindowsShellOpen.WindowsFolderOpenResult;
->>>>>>> refs/upstream-tags/v0.1.16-nightly.20261209.5967^{commit}
 }) => {
   const layerSpawner = Layer.succeed(
     ChildProcessSpawner.ChildProcessSpawner,
@@ -107,12 +104,9 @@ const layerTest = (input: {
                 revealItemInFolder: (path) => Effect.sync(() => input.revealInDesktopApp!(path)),
               })
             : Layer.empty,
-<<<<<<< HEAD
-=======
           input.openFolder
             ? Layer.succeed(WindowsShellOpen.Opener, async (path) => input.openFolder!(path))
             : Layer.empty,
->>>>>>> refs/upstream-tags/v0.1.16-nightly.20261209.5967^{commit}
           // Reveal fixtures name paths that do not exist on the test host.
           Layer.effect(
             FileSystem.FileSystem,
@@ -692,29 +686,6 @@ const stockShellVerb = (command: ChildProcess.StandardCommand) => ({
 const REPLACED_FOLDER_VERB = { stdout: "    (Default)    REG_SZ    open\r\n" };
 
 it.effect.each([
-<<<<<<< HEAD
-  ["selects the file with Explorer on stock Windows", undefined, true],
-  [
-    "selects the file through the desktop app that hosts the server",
-    undefined,
-    true,
-    undefined,
-    true,
-  ],
-  [
-    "keeps the PowerShell reveal for a replacement file manager",
-    { stdout: "    (Default)    REG_SZ    open\r\n" },
-    false,
-  ],
-  [
-    "keeps the PowerShell reveal for a replacement registered only under Folder",
-    { stdout: "    (Default)    REG_SZ    openindopus\r\n" },
-    false,
-    "Folder",
-  ],
-  ["keeps the PowerShell reveal when the registry lookup fails", { exitCode: 1 }, false],
-] as const)("%s", ([, registry, native, only, desktopHosted = false]) =>
-=======
   { name: "selects the file with Explorer on stock Windows", reveal: "explorer" },
   {
     name: "selects the file through the desktop app that hosts the server",
@@ -775,7 +746,6 @@ it.effect.each([
   readonly desktopHosted?: boolean;
   readonly lookups?: number;
 }>)("$name", (testCase) =>
->>>>>>> refs/upstream-tags/v0.1.16-nightly.20261209.5967^{commit}
   Effect.gen(function* () {
     const registry: MockSpawnResult | undefined =
       "registry" in testCase ? testCase.registry : undefined;
@@ -790,10 +760,7 @@ it.effect.each([
     const spawned: ChildProcess.StandardCommand[] = [];
     const verbatim: Array<readonly [string, ReadonlyArray<string>]> = [];
     const desktopReveals: string[] = [];
-<<<<<<< HEAD
-=======
     const folderOpens: string[] = [];
->>>>>>> refs/upstream-tags/v0.1.16-nightly.20261209.5967^{commit}
     const exit = yield* Effect.gen(function* () {
       const launcher = yield* ExternalLauncher.ExternalLauncher;
       return yield* launcher
@@ -817,15 +784,6 @@ it.effect.each([
             desktopReveals.push(path);
             return desktopHosted;
           },
-<<<<<<< HEAD
-          spawnResult: (command) =>
-            !command.command.endsWith("reg.exe")
-              ? undefined
-              : registry !== undefined &&
-                  (only === undefined || command.args[1] === `HKCR\\${only}\\shell`)
-                ? registry
-                : stockShellVerb(command),
-=======
           openFolder: (path) => {
             folderOpens.push(path);
             return "opener" in testCase ? testCase.opener : "failed";
@@ -838,7 +796,6 @@ it.effect.each([
               ? registry
               : stockShellVerb(command);
           },
->>>>>>> refs/upstream-tags/v0.1.16-nightly.20261209.5967^{commit}
         }),
       ),
     );
@@ -862,20 +819,7 @@ it.effect.each([
     assert.deepEqual(folderOpens, "opener" in testCase ? ["C:\\Users\\t3\\my project"] : []);
     if (testCase.reveal !== "powershell") {
       assert.isTrue(Exit.isSuccess(exit));
-<<<<<<< HEAD
-      assert.deepEqual(desktopReveals, ["C:\\Users\\t3\\my project\\a,b.ts"]);
-      assert.deepEqual(
-        verbatim,
-        desktopHosted
-          ? []
-          : [["C:\\Windows\\explorer.exe", ['/select,"C:\\Users\\t3\\my project\\a,b.ts"']]],
-      );
     } else {
-      assert.deepEqual(desktopReveals, []);
-      assert.deepEqual(verbatim, []);
-=======
-    } else {
->>>>>>> refs/upstream-tags/v0.1.16-nightly.20261209.5967^{commit}
       // The PowerShell launch is reached; this host has no powershell.exe to run it.
       assert.isTrue(Exit.isFailure(exit));
       if (Exit.isFailure(exit)) {

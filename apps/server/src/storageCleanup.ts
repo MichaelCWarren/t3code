@@ -2016,11 +2016,7 @@ const make = Effect.gen(function* () {
                   (result) => result.exitCode === 0 && trimAsciiWhitespace(result.stdout) === "",
                 ),
               ));
-<<<<<<< HEAD
-          eligible = integrated && unchangedApplies;
-=======
           eligible = !detached && integrated && unchangedApplies;
->>>>>>> refs/upstream-tags/v0.1.16-nightly.20261209.5967^{commit}
           if (eligible)
             removalReason =
               remote === null

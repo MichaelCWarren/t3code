@@ -14056,10 +14056,6 @@
   "58e50732a57c3e94": "Wird entfernt, wenn du dich von T3 Connect abmeldest oder das Konto wechselst.",
   "5a6ecd53c23f1ef1": [["address"], " · direkt gekoppelt"],
   "d26940b4c84bc412": "Direkte Kopplung fehlgeschlagen",
-<<<<<<< HEAD
-  "cf60d69dc03bf548": "Diese Route wurde während der Kopplung geändert oder entfernt."
-=======
   "cf60d69dc03bf548": "Diese Route wurde während der Kopplung geändert oder entfernt.",
   "20102b1884591f73": "Noch keine Agenten"
->>>>>>> refs/upstream-tags/v0.1.16-nightly.20261209.5967^{commit}
 }

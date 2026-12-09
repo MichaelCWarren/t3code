@@ -261,7 +261,6 @@ export function RightPanelSurfaceContent(props: {
           <ThreadPullRequestsPanel threadRef={threadRef} />
         </Suspense>
       );
-<<<<<<< HEAD
     case "runtime":
       return (
         <Suspense fallback={null}>
@@ -271,10 +270,8 @@ export function RightPanelSurfaceContent(props: {
           />
         </Suspense>
       );
-=======
     case "subagents":
       return <ThreadSubagentsPanel key={scopedThreadKey(threadRef)} threadRef={threadRef} />;
->>>>>>> refs/upstream-tags/v0.1.16-nightly.20261209.5967^{commit}
     case "thread":
       // Not lazy: revealing a suspended tiptap editor tears down its view and crashes the composer.
       return (

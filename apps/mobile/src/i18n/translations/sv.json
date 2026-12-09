@@ -13864,10 +13864,6 @@
   "58e50732a57c3e94": "Tas bort när du loggar ut från T3 Connect eller byter konto.",
   "5a6ecd53c23f1ef1": [["address"], " · parkopplad direkt"],
   "d26940b4c84bc412": "Det gick inte att parkoppla direkt",
-<<<<<<< HEAD
-  "cf60d69dc03bf548": "Den här rutten ändrades eller togs bort under parkopplingen."
-=======
   "cf60d69dc03bf548": "Den här rutten ändrades eller togs bort under parkopplingen.",
   "20102b1884591f73": "Inga agenter än"
->>>>>>> refs/upstream-tags/v0.1.16-nightly.20261209.5967^{commit}
 }

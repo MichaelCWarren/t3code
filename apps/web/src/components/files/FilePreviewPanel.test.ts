@@ -447,11 +447,7 @@ describe("document preview contents", () => {
     }
   });
 
-<<<<<<< HEAD
-  it("keeps bold from the drawing style of an ODP shape", async () => {
-=======
   it("keeps text formatting from the drawing style of an ODP shape", async () => {
->>>>>>> refs/upstream-tags/v0.1.16-nightly.20261209.5967^{commit}
     // Impress's Filled and Outlined drawing styles inherit bold text from its Shapes style.
     const ns =
       'xmlns:office="urn:oasis:names:tc:opendocument:xmlns:office:1.0" xmlns:style="urn:oasis:names:tc:opendocument:xmlns:style:1.0" xmlns:text="urn:oasis:names:tc:opendocument:xmlns:text:1.0" xmlns:draw="urn:oasis:names:tc:opendocument:xmlns:drawing:1.0" xmlns:fo="urn:oasis:names:tc:opendocument:xmlns:xsl-fo-compatible:1.0"';
@@ -462,13 +458,6 @@ describe("document preview contents", () => {
       )
       .file(
         "content.xml",
-<<<<<<< HEAD
-        `<office:document-content ${ns}><office:automatic-styles><style:style style:name="gr1" style:family="graphic" style:parent-style-name="Filled_20_Blue"><style:graphic-properties fo:min-height="0cm" fo:min-width="0cm"/><style:paragraph-properties style:writing-mode="lr-tb"/></style:style></office:automatic-styles><office:body><office:presentation><draw:page draw:name="page1"><draw:custom-shape draw:style-name="gr1" draw:layer="layout"><text:p>Filled blue label</text:p><draw:enhanced-geometry draw:type="rectangle"/></draw:custom-shape></draw:page></office:presentation></office:body></office:document-content>`,
-      );
-    const result = await openDocument(archive, "odp");
-    if (result.type !== "document") throw new Error("Expected document");
-    expect(result.pages[0]!.html).toBe("<strong><p>Filled blue label</p></strong>");
-=======
         `<office:document-content ${ns}><office:automatic-styles><style:style style:name="gr1" style:family="graphic" style:parent-style-name="Filled_20_Blue"><style:graphic-properties fo:min-height="0cm" fo:min-width="0cm"/><style:paragraph-properties style:writing-mode="lr-tb"/></style:style><style:style style:name="gr2" style:family="graphic"><style:text-properties style:text-underline-style="solid" style:text-line-through-style="solid" style:text-position="sub 58%"/></style:style><style:style style:name="P1" style:family="paragraph"><style:text-properties style:text-underline-style="none" style:text-line-through-style="none" style:text-position="0%"/></style:style></office:automatic-styles><office:body><office:presentation><draw:page draw:name="page1"><draw:custom-shape draw:style-name="gr1" draw:layer="layout"><text:p>Filled blue label</text:p><draw:enhanced-geometry draw:type="rectangle"/></draw:custom-shape><draw:custom-shape draw:style-name="gr2"><text:p>Old price</text:p><text:p text:style-name="P1">New price</text:p></draw:custom-shape></draw:page></office:presentation></office:body></office:document-content>`,
       );
     const result = await openDocument(archive, "odp");
@@ -494,7 +483,6 @@ describe("document preview contents", () => {
     const result = await openDocument(archive, "odp");
     if (result.type !== "document") throw new Error("Expected document");
     expect(result.pages[0]!.html).toBe("<strong><p>Quarterly results</p></strong>");
->>>>>>> refs/upstream-tags/v0.1.16-nightly.20261209.5967^{commit}
   });
 
   it("leaves ODT words without underline or strikethrough when their span turns them off", async () => {
@@ -520,8 +508,6 @@ describe("document preview contents", () => {
     // Inside <strong> or <u>, the browser would rebuild them around the frame's own paragraph.
     expect(result.pages[0]!.html).toBe(
       "<p><p>Inside frame</p><strong><u>Bold intro tail</u></strong></p>",
-<<<<<<< HEAD
-=======
     );
   });
 
@@ -536,7 +522,6 @@ describe("document preview contents", () => {
     // Inside <strong> or <em>, the browser would rebuild them around the frame's own paragraph.
     expect(result.pages[0]!.html).toBe(
       "<p>Start <span><strong><em>bold </em></strong></span><span><p>Inside frame</p></span><span><strong><em><span data-odf-whitespace> </span>after</em></strong></span> end</p>",
->>>>>>> refs/upstream-tags/v0.1.16-nightly.20261209.5967^{commit}
     );
   });
 
@@ -602,8 +587,6 @@ describe("document preview contents", () => {
     ]);
   });
 
-<<<<<<< HEAD
-=======
   it("applies an EPUB stylesheet imported into a cascade layer", async () => {
     const archive = new JSZip()
       .file(
@@ -647,7 +630,6 @@ describe("document preview contents", () => {
     ]);
   });
 
->>>>>>> refs/upstream-tags/v0.1.16-nightly.20261209.5967^{commit}
   it("reads EPUB stylesheets with many comments before a malformed @namespace without backtracking", async () => {
     const css = `@namespace x "urn:x";${"/* a */ ".repeat(3000)}@namespace`;
     const archive = new JSZip()

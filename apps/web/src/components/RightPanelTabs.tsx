@@ -691,13 +691,10 @@ function surfaceTitle(
       return `#${surface.number}`;
     case "pull-requests":
       return resolve(msg("Linked items"));
-<<<<<<< HEAD
     case "runtime":
       return resolve(msg("Runtime"));
-=======
     case "subagents":
       return resolve(msg("Subagents"));
->>>>>>> refs/upstream-tags/v0.1.16-nightly.20261209.5967^{commit}
     case "issue":
       // A git host numbers its issues; a tracker with keys of its own, such as Linear, names them.
       return /^\d+$/.test(surface.key) ? `#${surface.key}` : surface.key;
@@ -800,10 +797,8 @@ function SurfaceIcon({
       );
     case "pull-requests":
       return <PullRequestGlyph.link className="size-3 shrink-0" />;
-<<<<<<< HEAD
     case "runtime":
       return <Box className="size-3 shrink-0" />;
-=======
     case "subagents":
       return (
         <>
@@ -819,7 +814,6 @@ function SurfaceIcon({
           ) : null}
         </>
       );
->>>>>>> refs/upstream-tags/v0.1.16-nightly.20261209.5967^{commit}
     case "issue":
       return <IssueSurfaceIcon surface={surface} environmentId={environmentId} />;
     case "thread":

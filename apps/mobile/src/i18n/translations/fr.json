@@ -14063,10 +14063,6 @@
   "58e50732a57c3e94": "Supprimé lorsque vous vous déconnectez de T3 Connect ou changez de compte.",
   "5a6ecd53c23f1ef1": [["address"], " · associé directement"],
   "d26940b4c84bc412": "Impossible d’associer directement",
-<<<<<<< HEAD
-  "cf60d69dc03bf548": "Cette route a été modifiée ou supprimée pendant l’association."
-=======
   "cf60d69dc03bf548": "Cette route a été modifiée ou supprimée pendant l’association.",
   "20102b1884591f73": "Pas encore d’agent"
->>>>>>> refs/upstream-tags/v0.1.16-nightly.20261209.5967^{commit}
 }

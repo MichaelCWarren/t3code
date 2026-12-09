@@ -799,14 +799,11 @@ function lowerInPlace(text: string): string {
  */
 export function findMessagePhrase(text: string, query: string): SearchRange | null {
   return messagePhraseFinder(query)(text, lowerInPlace(text), () => foldInPlace(text));
-<<<<<<< HEAD
-=======
 }
 
 /** Whether `range` of `text` is a whole word, as message search ranks a hit. */
 export function isMessageWordAt(text: string, range: SearchRange): boolean {
   return startsWordAt(text, range.start) && makeWordEndCheck(text)(range.end);
->>>>>>> refs/upstream-tags/v0.1.16-nightly.20261209.5967^{commit}
 }
 
 // Words written together, as typed, rank above the same words apart, as in

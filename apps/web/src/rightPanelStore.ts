@@ -30,11 +30,8 @@ const RIGHT_PANEL_KINDS = [
   "terminal",
   "pull-request",
   "pull-requests",
-<<<<<<< HEAD
   "runtime",
-=======
   "subagents",
->>>>>>> refs/upstream-tags/v0.1.16-nightly.20261209.5967^{commit}
   "issue",
   "thread",
   "linked-thread",
@@ -98,11 +95,8 @@ export type RightPanelSurface =
       detailTab?: PullRequestDetailTab;
     }
   | { id: "pull-requests"; kind: "pull-requests" }
-<<<<<<< HEAD
   | { id: "runtime"; kind: "runtime" }
-=======
   | { id: "subagents"; kind: "subagents" }
->>>>>>> refs/upstream-tags/v0.1.16-nightly.20261209.5967^{commit}
   /**
    * An issue opened in the issues list's shared panel, or beside a thread. Like `pull-request`,
    * the reference lives in the id so several issues can stay open as peer tabs.
@@ -362,13 +356,10 @@ const singletonSurface = (
       return { id: "files", kind };
     case "pull-requests":
       return { id: "pull-requests", kind };
-<<<<<<< HEAD
     case "runtime":
       return { id: "runtime", kind };
-=======
     case "subagents":
       return { id: "subagents", kind };
->>>>>>> refs/upstream-tags/v0.1.16-nightly.20261209.5967^{commit}
     case "device":
       return { id: "device", kind };
   }

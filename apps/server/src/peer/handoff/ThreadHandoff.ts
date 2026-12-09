@@ -598,7 +598,6 @@ const make = Effect.gen(function* () {
                   Effect.provideService(Path.Path, path),
                 )
               : [];
-<<<<<<< HEAD
       const tempDir = yield* fileSystem
         .makeTempDirectoryScoped({
           prefix: "t3-handoff-",
@@ -613,17 +612,6 @@ const make = Effect.gen(function* () {
               }),
           ),
         );
-=======
-      const tempDir = yield* fileSystem.makeTempDirectoryScoped({ prefix: "t3-handoff-" }).pipe(
-        Effect.mapError(
-          () =>
-            new ThreadHandoffError({
-              reason: "failed",
-              message: "No temp space for the move.",
-            }),
-        ),
-      );
->>>>>>> refs/upstream-tags/v0.1.16-nightly.20261209.5967^{commit}
       const subagents = yield* subagentsOf(threadId);
       const checkouts = new Map<string, string>();
       for (const { child } of subagents.listed.toReversed()) {

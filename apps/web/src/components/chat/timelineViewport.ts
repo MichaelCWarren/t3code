@@ -114,11 +114,7 @@ export function attachTimelineViewport(
     mouseHeld = false;
   };
   const selectingText = () => {
-<<<<<<< HEAD
-    const selection = document.getSelection();
-=======
     const selection = doc.getSelection();
->>>>>>> refs/upstream-tags/v0.1.16-nightly.20261209.5967^{commit}
     return (
       mouseHeld &&
       selection !== null &&
@@ -217,15 +213,9 @@ export function attachTimelineViewport(
   scrollNode.addEventListener("wheel", handleWheel, { passive: true });
   scrollNode.addEventListener("touchmove", handleTouchMove, { passive: true });
   scrollNode.addEventListener("pointerdown", handlePointerDown, { passive: true });
-<<<<<<< HEAD
-  window.addEventListener("pointerup", releaseMouse, true);
-  window.addEventListener("pointercancel", releaseMouse, true);
-  const unregisterKeyDown = registerCommands({}, { observe: handleKeyDown });
-=======
   view.addEventListener("pointerup", releaseMouse, true);
   view.addEventListener("pointercancel", releaseMouse, true);
   const unregisterKeyDown = registerCommands({}, { observe: handleKeyDown, view });
->>>>>>> refs/upstream-tags/v0.1.16-nightly.20261209.5967^{commit}
   return {
     scrollNode,
     subscribe: (listener) => {
@@ -257,13 +247,8 @@ export function attachTimelineViewport(
       scrollNode.removeEventListener("wheel", handleWheel);
       scrollNode.removeEventListener("touchmove", handleTouchMove);
       scrollNode.removeEventListener("pointerdown", handlePointerDown);
-<<<<<<< HEAD
-      window.removeEventListener("pointerup", releaseMouse, true);
-      window.removeEventListener("pointercancel", releaseMouse, true);
-=======
       view.removeEventListener("pointerup", releaseMouse, true);
       view.removeEventListener("pointercancel", releaseMouse, true);
->>>>>>> refs/upstream-tags/v0.1.16-nightly.20261209.5967^{commit}
       unregisterKeyDown();
     },
   };
