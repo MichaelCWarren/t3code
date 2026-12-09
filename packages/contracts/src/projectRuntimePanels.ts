@@ -58,11 +58,22 @@ export const RuntimePanelSubscriptionInput = Schema.Struct({
 });
 export type RuntimePanelSubscriptionInput = typeof RuntimePanelSubscriptionInput.Type;
 
-/** What thread details shows for a panel: its rows counted by state, never the rows. */
+export const RuntimePanelThreadCounts = Schema.Struct({
+  running: Schema.Number,
+  queued: Schema.Number,
+});
+export type RuntimePanelThreadCounts = typeof RuntimePanelThreadCounts.Type;
+
+/** What thread details and the sidebar show for a panel: its rows counted by state, never the rows. */
 export const RuntimePanelCounts = Schema.Struct({
   running: Schema.Number,
   queued: Schema.Number,
   error: Schema.optionalKey(Schema.NullOr(Schema.String)),
+  /**
+   * By the thread id a row names, for threads with a running or queued row. Present, even empty,
+   * whenever any row names a thread; absent means the panel's rows don't belong to threads.
+   */
+  threads: Schema.optionalKey(Schema.Record(Schema.String, RuntimePanelThreadCounts)),
 });
 export type RuntimePanelCounts = typeof RuntimePanelCounts.Type;
 

@@ -132,12 +132,20 @@ const pollInputOf = (input: PollInput, panel: ProjectRuntimePanel): PollInput =>
 });
 
 const countPanelRows = (update: RuntimePanelUpdate): RuntimePanelCounts => {
-  const rows = update.result?.sections.flatMap((section) => section.rows) ?? [];
-  return {
-    running: rows.filter((row) => row.state === "running").length,
-    queued: rows.filter((row) => row.state === "queued").length,
-    error: update.error,
-  };
+  const total = { running: 0, queued: 0 };
+  const threads: Record<string, { running: number; queued: number }> = {};
+  let namesThreads = false;
+  for (const section of update.result?.sections ?? []) {
+    for (const row of section.rows) {
+      if (row.threadId !== undefined) namesThreads = true;
+      if (row.state !== "running" && row.state !== "queued") continue;
+      total[row.state] += 1;
+      if (row.threadId === undefined) continue;
+      threads[row.threadId] ??= { running: 0, queued: 0 };
+      threads[row.threadId]![row.state] += 1;
+    }
+  }
+  return { ...total, error: update.error, ...(namesThreads ? { threads } : {}) };
 };
 
 const keyOf = (input: PollInput, panel: ProjectRuntimePanel) =>
@@ -606,10 +614,7 @@ const make = Effect.gen(function* () {
     stream(input).pipe(
       Stream.map(countPanelRows),
       Stream.changesWith(
-        (previous, next) =>
-          previous.running === next.running &&
-          previous.queued === next.queued &&
-          previous.error === next.error,
+        (previous, next) => encodeFingerprint(previous) === encodeFingerprint(next),
       ),
     );
 

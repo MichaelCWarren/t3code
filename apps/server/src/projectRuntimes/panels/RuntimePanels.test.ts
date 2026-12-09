@@ -549,6 +549,86 @@ it.effect("counts report a later failure with the last good counts, then clear o
   ),
 );
 
+it.effect("counts split running and queued rows by the thread each names", () =>
+  scenario(
+    {
+      script: () =>
+        output({
+          stdout: JSON.stringify({
+            version: 1,
+            summary: [],
+            sections: [
+              {
+                id: "jobs",
+                title: "Jobs",
+                rows: [
+                  { id: "1", label: "build", state: "running", threadId: "thread-a" },
+                  { id: "2", label: "test", state: "queued", threadId: "thread-a" },
+                  { id: "3", label: "lint", state: "queued", threadId: "thread-b" },
+                  { id: "4", label: "done", state: "ok", threadId: "thread-b" },
+                  { id: "5", label: "manual", state: "running" },
+                ],
+              },
+            ],
+          }),
+        }),
+    },
+    ({ panels }) =>
+      Effect.gen(function* () {
+        const counts: Array<RuntimePanelCounts> = [];
+        const fiber = yield* panels.streamCounts(subscription).pipe(
+          Stream.runForEach((update) => Effect.sync(() => void counts.push(update))),
+          Effect.forkChild,
+        );
+        yield* settle;
+        assert.deepEqual(counts, [
+          {
+            running: 2,
+            queued: 2,
+            error: null,
+            threads: {
+              "thread-a": { running: 1, queued: 1 },
+              "thread-b": { running: 0, queued: 1 },
+            },
+          },
+        ]);
+        yield* Fiber.interrupt(fiber);
+      }),
+  ),
+);
+
+it.effect("counts send an empty thread map when rows name threads but none is active", () =>
+  scenario(
+    {
+      script: () =>
+        output({
+          stdout: JSON.stringify({
+            version: 1,
+            summary: [],
+            sections: [
+              {
+                id: "jobs",
+                title: "Jobs",
+                rows: [{ id: "1", label: "done", state: "ok", threadId: "thread-a" }],
+              },
+            ],
+          }),
+        }),
+    },
+    ({ panels }) =>
+      Effect.gen(function* () {
+        const counts: Array<RuntimePanelCounts> = [];
+        const fiber = yield* panels.streamCounts(subscription).pipe(
+          Stream.runForEach((update) => Effect.sync(() => void counts.push(update))),
+          Effect.forkChild,
+        );
+        yield* settle;
+        assert.deepEqual(counts, [{ running: 0, queued: 0, error: null, threads: {} }]);
+        yield* Fiber.interrupt(fiber);
+      }),
+  ),
+);
+
 const threadId = ThreadId.make("thread-a");
 const threadRuntime: ProjectRuntimeConfig = {
   ...devRuntime,

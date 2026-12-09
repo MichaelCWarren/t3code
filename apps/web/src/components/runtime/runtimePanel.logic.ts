@@ -5,6 +5,7 @@ import {
   type ProjectRuntimePanelAction,
   type ProjectRuntimePathMapEntry,
   type RuntimePanelActionInput,
+  type RuntimePanelCounts,
   RuntimePanelResult,
   RuntimePanelRow,
   RuntimePanelState,
@@ -74,6 +75,28 @@ export function rowTimeSource(row: RuntimePanelRow): RowTimeSource {
   }
   if (row.endedAt !== undefined) return { kind: "ago", at: row.endedAt };
   return null;
+}
+
+export function threadQueueCount(
+  counts: RuntimePanelCounts,
+  threadIds: ReadonlyArray<string>,
+  state: "running" | "queued",
+): number {
+  let total = 0;
+  for (const threadId of threadIds) total += counts.threads?.[threadId]?.[state] ?? 0;
+  return total;
+}
+
+/** One thread's share when the panel's rows name threads, else the whole panel. */
+export function threadDetailsQueueCounts(
+  counts: RuntimePanelCounts,
+  threadId: string,
+): { readonly running: number; readonly queued: number } {
+  if (counts.threads === undefined) return counts;
+  return {
+    running: threadQueueCount(counts, [threadId], "running"),
+    queued: threadQueueCount(counts, [threadId], "queued"),
+  };
 }
 
 export const hasThreadRows = (result: RuntimePanelResult) =>

@@ -21,6 +21,8 @@ import {
   runtimeServerLink,
   summaryFill,
   uniqueKeys,
+  threadDetailsQueueCounts,
+  threadQueueCount,
 } from "./runtimePanel.logic";
 
 const row = (overrides: Partial<RuntimePanelRow> = {}): RuntimePanelRow => ({
@@ -322,5 +324,34 @@ describe("runtimePanelErrorText", () => {
   it("leaves other reasons and other errors to the caller", () => {
     expect(runtimePanelErrorText(error("unknown-panel"))).toBeNull();
     expect(runtimePanelErrorText(new Error("boom"))).toBeNull();
+  });
+});
+
+describe("threadQueueCount", () => {
+  it("sums the given threads and ignores the rest", () => {
+    const counts = {
+      running: 3,
+      queued: 2,
+      threads: { a: { running: 1, queued: 1 }, b: { running: 1, queued: 0 } },
+    };
+    expect(threadQueueCount(counts, ["a", "b"], "running")).toBe(2);
+    expect(threadQueueCount(counts, ["a"], "queued")).toBe(1);
+    expect(threadQueueCount(counts, ["c"], "running")).toBe(0);
+    expect(threadQueueCount({ running: 1, queued: 0 }, ["a"], "running")).toBe(0);
+  });
+});
+
+describe("threadDetailsQueueCounts", () => {
+  it("shows the thread's share when rows name threads, else the whole panel", () => {
+    const named = { running: 3, queued: 2, threads: { a: { running: 1, queued: 0 } } };
+    expect(threadDetailsQueueCounts(named, "a")).toEqual({ running: 1, queued: 0 });
+    expect(threadDetailsQueueCounts({ ...named, threads: {} }, "a")).toEqual({
+      running: 0,
+      queued: 0,
+    });
+    expect(threadDetailsQueueCounts({ running: 3, queued: 2 }, "a")).toMatchObject({
+      running: 3,
+      queued: 2,
+    });
   });
 });
