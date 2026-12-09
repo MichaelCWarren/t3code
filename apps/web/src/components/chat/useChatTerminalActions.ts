@@ -238,6 +238,7 @@ export function useChatTerminalActions(input: ChatTerminalActionsInput) {
             drawerTerminalIds: [
               ...new Set([...terminalUiState.terminalIds, ...activeServerOrderedTerminalIds]),
             ],
+            host: script.runOnHost === true,
             activeTerminalId: terminalUiState.activeTerminalId,
             panelTerminalIds,
             runningTerminalIds,
@@ -266,6 +267,7 @@ export function useChatTerminalActions(input: ChatTerminalActionsInput) {
         : { terminalId: reusableTerminalId }),
       location: { cwd: targetCwd, worktreePath: targetWorktreePath },
       stopOnSettle: script.stopOnSettle ?? false,
+      ...(script.runOnHost ? { host: true } : {}),
       ...(options?.env ? { extraEnv: options.env } : {}),
     });
     if (!launched) return;

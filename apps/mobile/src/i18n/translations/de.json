@@ -10125,6 +10125,7 @@
   "b6696b946a92478c": [["name"], " (Setup, beim Erledigen)"],
   "28876a1af0f91aaf": [["name"], " (Setup)"],
   "88cabe9d3d76aa3c": [["name"], " (beim Erledigen)"],
+  "b0bd287961feaded": [["name"], " (auf dem Host)"],
   "1d532ae8b2574e59": [
     "Dieser Prompt ist länger als ",
     ["maxLength"],
@@ -12783,6 +12784,7 @@
   "7635dd64bbbe10ec": "Automatisierung öffnen",
   "36e611becc48c0fc": "Keine Projektskripte",
   "e4cc0c9d2dab4b7a": "Dieses Projekt hat noch keine gespeicherten Skripte",
+  "17630a85cda3089e": "Läuft auf dem Host. Starte es in der Web- oder Desktop-App.",
   "ff14af278ec777a8": ["Nachricht von ", ["guestName"], " verwerfen"],
   "8f08cbfce09b2162": ["Nachricht von ", ["guestName"], " senden"],
   "fc276e57fc0e5c99": "Link konnte nicht geteilt werden",

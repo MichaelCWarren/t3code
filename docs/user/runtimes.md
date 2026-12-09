@@ -63,6 +63,10 @@ A host command runs on the machine T3 Code runs on, in the thread's worktree, or
 
 A host command only runs for threads whose project runs in that runtime. If T3 Code picked the runtime up from the project's files, it also waits until you approve the runtime by starting it or sending a message in the project, or set it as the project's **Run in**.
 
+## Run a project action on your machine
+
+To run a step on your machine yourself, such as `./scripts/release.sh`, turn on **Run on the host** when you add or edit a project action. The action opens in a host terminal instead of the runtime, and its menu entry ends in "(on host)". A host action never runs on worktree creation or when a thread settles, and agents can't add, change, or remove one. The mobile app lists host actions but can't start them.
+
 ## If a runtime is removed
 
 A project whose **Run in**, or `runIn` in its `t3.json`, names a runtime this server doesn't have shows it as missing. Its turns, terminals, scripts and git changes fail with an error until you set **Run in** to Host or add the runtime. They do not fall back to the host. Git status still shows.

@@ -52,12 +52,13 @@ export function projectScriptRuntimeEnv(
   return env;
 }
 
+// Host scripts run only when a person starts one, never from a worktree or settle hook.
 export function setupProjectScript(scripts: readonly ProjectScript[]): ProjectScript | null {
-  return scripts.find((script) => script.runOnWorktreeCreate) ?? null;
+  return scripts.find((script) => script.runOnWorktreeCreate && !script.runOnHost) ?? null;
 }
 
 export function settleProjectScript(scripts: readonly ProjectScript[]): ProjectScript | null {
-  return scripts.find((script) => script.runOnSettle === true) ?? null;
+  return scripts.find((script) => script.runOnSettle === true && !script.runOnHost) ?? null;
 }
 
 /**
@@ -67,4 +68,22 @@ export function settleProjectScript(scripts: readonly ProjectScript[]): ProjectS
  */
 export function projectScriptTerminalInput(command: string): string {
   return ` ${command}\r`;
+}
+
+function sameProjectScript(left: ProjectScript, right: ProjectScript): boolean {
+  const keys = new Set([...Object.keys(left), ...Object.keys(right)]) as Set<keyof ProjectScript>;
+  return [...keys].every((key) => left[key] === right[key]);
+}
+
+/** True when `next` adds, edits or drops a script that runs on the host. */
+export function changesHostScripts(
+  current: readonly ProjectScript[],
+  next: readonly ProjectScript[],
+): boolean {
+  const before = current.filter((script) => script.runOnHost === true);
+  const after = next.filter((script) => script.runOnHost === true);
+  return (
+    before.length !== after.length ||
+    before.some((script) => !after.some((candidate) => sameProjectScript(script, candidate)))
+  );
 }

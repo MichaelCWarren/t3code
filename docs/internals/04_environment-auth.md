@@ -89,6 +89,11 @@ model.
   with no per-run approval. A per-run approval would guard nothing, because the command usually
   points at repository scripts the agent can edit.
   [`HostCommands`](../../apps/server/src/projectRuntimes/HostCommands.ts) runs it.
+- **A project script runs on the host only if a person turned on `runOnHost` in Settings, and only
+  when a person starts it.** `T3ProjectFileScript` has no such field, `t3_project_create` and
+  `t3_project_update` refuse to add, edit or drop a host script, and setup and settle hooks skip
+  host scripts. Without that, an agent in a runtime could rewrite the command behind a button the
+  user presses on the host.
 - **A repository's push hooks run for an agent below Full access only as a person approved
   them.** `pull_request_create` pushes as the server's OS user, and Git would run the checkout's
   `pre-push` and `reference-transaction` hooks, which the agent may have written. By the rule

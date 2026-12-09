@@ -9,6 +9,7 @@ import {
   ProjectId,
   type TaskFolderError,
   type Project as ProjectRecord,
+  type ProjectScript,
   type ServerProvider,
   T3_PROJECT_FILE_NAME,
 } from "@t3tools/contracts";
@@ -40,7 +41,7 @@ import {
   resolveProjectFileBackedSetting,
   resolveProjectSettings,
 } from "@t3tools/shared/projectSettings";
-import { resolveProjectScripts } from "@t3tools/shared/projectScripts";
+import { changesHostScripts, resolveProjectScripts } from "@t3tools/shared/projectScripts";
 import { parseT3ProjectFile } from "@t3tools/shared/t3ProjectFile";
 import {
   providerOptionDescriptors,
@@ -232,6 +233,33 @@ const withSavedProjectSettings = Effect.gen(function* () {
       scripts: resolveProjectScripts(settings, project),
     };
   };
+});
+
+const hostScriptsRefused = () =>
+  new OrchestratorMcpFailure({
+    code: "invalid_request",
+    message:
+      "Only the user can add, change or remove scripts that run on the host, in Settings. Send any host scripts back exactly as t3_project_read returns them.",
+  });
+
+/** A host script runs outside the runtime, so an agent inside one must not be able to write it. */
+const refuseHostScriptChanges = Effect.fn("mcp.refuseHostScriptChanges")(function* (
+  projectId: ProjectId,
+  scripts: ReadonlyArray<ProjectScript>,
+) {
+  const project = yield* (yield* Project.ProjectService)
+    .getById(projectId)
+    .pipe(Effect.mapError(unavailable));
+  const current = Option.isNone(project)
+    ? []
+    : resolveProjectScripts(
+        yield* ServerSettings.ServerSettingsService.pipe(
+          Effect.flatMap((service) => service.getSettings),
+          Effect.mapError(unavailable),
+        ),
+        project.value,
+      );
+  if (changesHostScripts(current, scripts)) return yield* hostScriptsRefused();
 });
 
 // The project is already committed, so a failed Settings read must not report the create as failed.
@@ -740,6 +768,7 @@ export const layer = McpToolAccess.toLayer(ProjectToolkit, {
       Effect.gen(function* () {
         const projects = yield* Project.ProjectService;
         const scope = yield* McpInvocationContext.McpInvocationContext;
+        if (changesHostScripts([], input.scripts ?? [])) return yield* hostScriptsRefused();
         if (workspaceRoot === undefined) {
           // Only updates record model defaults; reject defaults that creation would silently drop.
           if (
@@ -805,6 +834,8 @@ export const layer = McpToolAccess.toLayer(ProjectToolkit, {
   t3_project_update: McpToolAccess.writesEnvironment((input) =>
     Effect.gen(function* () {
       const projects = yield* Project.ProjectService;
+      if (input.scripts !== undefined)
+        yield* refuseHostScriptChanges(input.projectId, input.scripts);
       const updated = yield* projects
         .update({ ...input, commandId: yield* newCommandId() })
         .pipe(Effect.mapError(projectFailure));

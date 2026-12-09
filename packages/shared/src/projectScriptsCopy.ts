@@ -5,6 +5,7 @@ import type { M } from "gt-i18n";
 /** @public */
 export function projectScriptMenuLabel(script: ProjectScript, resolve: M = mFallback): string {
   const name = script.name;
+  if (script.runOnHost) return resolve(msg`${{ name }} (on host)`);
   if (script.runOnWorktreeCreate && script.runOnSettle) {
     return resolve(msg`${{ name }} (setup, on settle)`);
   }

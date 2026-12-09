@@ -9927,6 +9927,7 @@
   "b6696b946a92478c": [["name"], " (setup, on settle)"],
   "28876a1af0f91aaf": [["name"], " (setup)"],
   "88cabe9d3d76aa3c": [["name"], " (on settle)"],
+  "b0bd287961feaded": [["name"], " (on host)"],
   "1d532ae8b2574e59": [
     "This prompt is longer than ",
     ["maxLength"],
@@ -12540,6 +12541,7 @@
   "7635dd64bbbe10ec": "Open automation",
   "36e611becc48c0fc": "No project scripts",
   "e4cc0c9d2dab4b7a": "This project has no saved scripts yet",
+  "17630a85cda3089e": "Runs on the host. Start it from the web or desktop app.",
   "ff14af278ec777a8": ["Dismiss message from ", ["guestName"]],
   "8f08cbfce09b2162": ["Send message from ", ["guestName"]],
   "fc276e57fc0e5c99": "Could not share the link",
