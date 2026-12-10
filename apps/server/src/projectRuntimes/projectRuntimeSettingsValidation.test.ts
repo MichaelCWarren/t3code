@@ -133,7 +133,7 @@ it.effect("saves host commands that use host placeholders", () =>
     };
 
     yield* service.updateSettings({
-      runtimes: decodeRuntimes({ dev: { ...dev, hostCommands } }),
+      runtimes: decodeRuntimes({ dev: { ...dev, pathMap: [], hostCommands } }),
     });
 
     assert.deepEqual(

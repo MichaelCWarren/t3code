@@ -1159,3 +1159,93 @@ effectIt.effect("a source with no ports causes no listener scan and no request",
     expect(requests).toBe(0);
   }).pipe(Effect.scoped, Effect.provide(layer));
 });
+
+const forwardedPageRequests = () => {
+  const requests: string[] = [];
+  const fetchFn = ((input: Parameters<typeof globalThis.fetch>[0]) => {
+    requests.push(String(input));
+    return Promise.resolve(htmlResponse());
+  }) as typeof globalThis.fetch;
+  return { requests, fetchFn };
+};
+
+effectIt.effect(
+  "lists a forwarded runtime port that answers as a page and does not ask again while it keeps listening",
+  () => {
+    const { requests, fetchFn } = forwardedPageRequests();
+    const layer = layerLsofScanner({ pid: () => 1234, fetch: fetchFn, stdout: () => "" });
+
+    return Effect.gen(function* () {
+      const scanner = yield* PortScanner.PortDiscovery;
+      yield* scanner.addRuntimeListenerSource(
+        runtimeSource([{ projectId: runtimeProjectId, runtimeId, port: RUNTIME_PORT }]),
+      );
+      const first = yield* scanner.scan();
+      expect(first).toHaveLength(1);
+      expect(first[0]).toMatchObject({
+        port: RUNTIME_PORT,
+        runtime: { projectId: runtimeProjectId, runtimeId },
+      });
+      expect(requests).toHaveLength(1);
+      yield* TestClock.adjust("16 seconds");
+      expect(yield* scanner.scan()).toHaveLength(1);
+      expect(requests).toHaveLength(1);
+    }).pipe(Effect.scoped, Effect.provide(layer));
+  },
+);
+
+effectIt.effect("probes a forwarded port again after it stopped listening", () => {
+  const { requests, fetchFn } = forwardedPageRequests();
+  const layer = layerLsofScanner({ pid: () => 1234, fetch: fetchFn, stdout: () => "" });
+  let ports: ReadonlyArray<PortScanner.RuntimePort> = [
+    { projectId: runtimeProjectId, runtimeId, port: RUNTIME_PORT },
+  ];
+
+  return Effect.gen(function* () {
+    const scanner = yield* PortScanner.PortDiscovery;
+    yield* scanner.addRuntimeListenerSource(Effect.sync(() => ports));
+    expect(yield* scanner.scan()).toHaveLength(1);
+    expect(requests).toHaveLength(1);
+    const listening = ports;
+    ports = [];
+    expect(yield* scanner.scan()).toHaveLength(0);
+    yield* TestClock.adjust("16 seconds");
+    ports = listening;
+    expect(yield* scanner.scan()).toHaveLength(1);
+    expect(requests).toHaveLength(2);
+  }).pipe(Effect.scoped, Effect.provide(layer));
+});
+
+effectIt.effect("a forwarded port that does not answer as a page is not listed", () => {
+  const layer = layerLsofScanner({
+    pid: () => 1234,
+    fetch: (() =>
+      Promise.resolve(new Response("not found", { status: 404 }))) as typeof globalThis.fetch,
+    stdout: () => "",
+  });
+
+  return Effect.gen(function* () {
+    const scanner = yield* PortScanner.PortDiscovery;
+    yield* scanner.addRuntimeListenerSource(
+      runtimeSource([{ projectId: runtimeProjectId, runtimeId, port: RUNTIME_PORT }]),
+    );
+    expect(yield* scanner.scan()).toHaveLength(0);
+  }).pipe(Effect.scoped, Effect.provide(layer));
+});
+
+effectIt.effect("runtimeServerProjects never reads a listener source", () => {
+  const layer = layerLsofScanner({ pid: () => 1234, stdout: () => "" });
+  let reads = 0;
+
+  return Effect.gen(function* () {
+    const scanner = yield* PortScanner.PortDiscovery;
+    yield* scanner.addRuntimeListenerSource(
+      Effect.sync(() => {
+        reads += 1;
+        return [{ projectId: runtimeProjectId, runtimeId, port: RUNTIME_PORT }];
+      }),
+    );
+    expect((yield* scanner.runtimeServerProjects).size).toBe(0);
+    expect(reads).toBe(0);
+  }).pipe(Effect.scoped, Effect.provide(layer));
+});

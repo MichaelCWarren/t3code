@@ -1,0 +1,98 @@
+import { assert, it } from "@effect/vitest";
+import { ProjectId, ThreadId } from "@t3tools/contracts";
+import * as Effect from "effect/Effect";
+import * as Layer from "effect/Layer";
+import { ProjectionStoreV2 } from "../orchestration-v2/ProjectionStore.ts";
+import { RuntimePortForwardError } from "../projectRuntimes/RuntimePortRelay.ts";
+import { RuntimeService } from "../projectRuntimes/RuntimeService.ts";
+import * as PreviewPortForward from "./PreviewPortForward.ts";
+
+const threadId = ThreadId.make("thread-forward");
+const projectP = ProjectId.make("project-p");
+
+const scenario = (options: {
+  readonly forwardFails?: boolean;
+  readonly threadLookupFails?: boolean;
+}) => {
+  const forwarded: Array<{ projectId: ProjectId; port: number }> = [];
+  const layer = PreviewPortForward.layer.pipe(
+    Layer.provide(
+      Layer.mergeAll(
+        Layer.mock(RuntimeService)({
+          forwardPort: (input) =>
+            options.forwardFails
+              ? Effect.fail(
+                  new RuntimePortForwardError({
+                    port: input.port,
+                    runtimeDisplayName: "x",
+                    reason: "port-in-use",
+                  }),
+                )
+              : Effect.sync(() => void forwarded.push(input)),
+        }),
+        Layer.mock(ProjectionStoreV2)({
+          getThreadShell: () =>
+            options.threadLookupFails
+              ? Effect.fail("lookup failed" as never)
+              : Effect.succeed({ projectId: projectP } as never),
+        }),
+      ),
+    ),
+  );
+  return {
+    forwarded,
+    ensure: (url: string) =>
+      Effect.gen(function* () {
+        const service = yield* PreviewPortForward.PreviewPortForward;
+        return yield* service.ensure({ threadId, url });
+      }).pipe(Effect.provide(layer)),
+  };
+};
+
+it.effect.each(["https://example.com:5173/", "http://localhost/"])(
+  "skips %s without any lookup",
+  (url) => {
+    const layer = PreviewPortForward.layer.pipe(
+      Layer.provide(
+        Layer.mergeAll(
+          Layer.mock(RuntimeService)({ forwardPort: () => Effect.die("must not be read") }),
+          Layer.mock(ProjectionStoreV2)({ getThreadShell: () => Effect.die("must not be read") }),
+        ),
+      ),
+    );
+    return Effect.gen(function* () {
+      const service = yield* PreviewPortForward.PreviewPortForward;
+      yield* service.ensure({ threadId, url });
+    }).pipe(Effect.provide(layer));
+  },
+);
+
+it.effect("forwards nothing when the thread lookup fails", () => {
+  const { ensure, forwarded } = scenario({ threadLookupFails: true });
+  return Effect.gen(function* () {
+    yield* ensure("http://localhost:5173/");
+    assert.deepEqual(forwarded, []);
+  });
+});
+
+it.effect.each(["localhost", "127.0.0.1", "[::1]"])(
+  "forwards the thread's runtime port for %s",
+  (host) => {
+    const { ensure, forwarded } = scenario({});
+    return Effect.gen(function* () {
+      yield* ensure(`http://${host}:5173/`);
+      assert.deepEqual(forwarded, [{ projectId: projectP, port: 5173 }]);
+    });
+  },
+);
+
+it.effect("maps a taken port to an in-use error naming the port", () => {
+  const { ensure } = scenario({ forwardFails: true });
+  return Effect.gen(function* () {
+    const error = yield* ensure("http://localhost:5173/").pipe(Effect.flip);
+    assert.equal(error._tag, "PreviewPortForwardError");
+    assert.equal(error.port, 5173);
+    assert.equal(error.reason, "in-use");
+    assert.include(error.message, "5173");
+  });
+});

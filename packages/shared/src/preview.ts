@@ -1,4 +1,4 @@
-import type { BrowserSearchEngine } from "@t3tools/contracts";
+import type { BrowserSearchEngine, PreviewNavStatus } from "@t3tools/contracts";
 import * as Schema from "effect/Schema";
 
 import { isLocalLoopbackHost, isWildcardHost, normalizeHostname } from "./hostClassification.ts";
@@ -50,6 +50,14 @@ export const LSOF_LOCAL_HOST_TOKENS: ReadonlySet<string> = new Set([
 ]);
 
 const LOOPBACK_PREFIX_PATTERN = /^(?:localhost|127\.0\.0\.1|0\.0\.0\.0|\[::1?\])(?::|\/|$)/i;
+
+// Marks a tab whose port T3 could not forward, so clients don't load its URL.
+export const PREVIEW_PORT_FORWARD_FAILED_CODE = -147;
+
+export const isPortForwardFailure = (
+  navStatus: PreviewNavStatus,
+): navStatus is Extract<PreviewNavStatus, { readonly _tag: "LoadFailed" }> =>
+  navStatus._tag === "LoadFailed" && navStatus.code === PREVIEW_PORT_FORWARD_FAILED_CODE;
 
 export function isLoopbackHost(host: string): boolean {
   if (LOOPBACK_HOSTS.has(host)) return true;

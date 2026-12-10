@@ -1,3 +1,4 @@
+import { isPortForwardFailure } from "@t3tools/shared/preview";
 import { parseScopedThreadKey } from "@t3tools/client-runtime/environment";
 import {
   AuthPreviewOperateScope,
@@ -141,7 +142,9 @@ export function ElectronBrowserHost() {
   return (
     <div className="contents" data-electron-browser-host>
       {sessions.map(({ threadRef, snapshot, runtimeTabId, pictureInPicture, zoomFactor }) => {
-        const url = snapshot.navStatus._tag === "Idle" ? null : snapshot.navStatus.url;
+        const { navStatus } = snapshot;
+        const url =
+          navStatus._tag === "Idle" || isPortForwardFailure(navStatus) ? null : navStatus.url;
         return (
           <AuthorizedBrowserWebview
             key={runtimeTabId}

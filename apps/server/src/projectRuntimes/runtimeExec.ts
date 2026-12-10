@@ -669,6 +669,17 @@ export const reapInsideRuntime = Effect.fn("runtimeExec.reapInside")(function* (
   });
 });
 
+/** Prints `/proc/net/tcp` then `/proc/net/tcp6`, skipping a table the runtime lacks. */
+export const buildRuntimeListenersCommand = (
+  runtime: ProjectRuntimeConfig,
+  projectRoot: string,
+): RuntimeShellCommand =>
+  buildInRuntimeShell(
+    runtime,
+    projectRoot,
+    "cat /proc/net/tcp 2>/dev/null; cat /proc/net/tcp6 2>/dev/null; exit 0",
+  );
+
 /** Prints `pid ppid comm` for every live, non-zombie process in the runtime. */
 export const buildRuntimeProcessListCommand = (
   runtime: ProjectRuntimeConfig,

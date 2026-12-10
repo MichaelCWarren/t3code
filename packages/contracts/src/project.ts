@@ -483,6 +483,8 @@ export const ProjectReadFileInput = Schema.Struct({
   relativePath: Schema.NonEmptyString.check(Schema.isMaxLength(PROJECT_FILE_PATH_MAX_LENGTH)),
   // Optional files can be absent without failing the read.
   allowMissing: Schema.optional(Schema.Boolean),
+  // Maps runtime paths the thread's agent wrote to host paths.
+  threadId: Schema.optional(ThreadId),
 });
 export type ProjectReadFileInput = typeof ProjectReadFileInput.Type;
 

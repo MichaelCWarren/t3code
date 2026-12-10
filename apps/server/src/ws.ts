@@ -301,6 +301,7 @@ import * as ResourceTelemetry from "./resourceTelemetry/ResourceTelemetry.ts";
 import * as HostResources from "./resourceTelemetry/HostResources.ts";
 import * as RuntimePanels from "./projectRuntimes/panels/RuntimePanels.ts";
 import * as RuntimeService from "./projectRuntimes/RuntimeService.ts";
+import { threadHostPathMapper } from "./projectRuntimes/threadHostPathMapper.ts";
 import * as RuntimeStartApprovalWrites from "./projectRuntimes/RuntimeStartApprovalWrites.ts";
 import * as AnalyticsService from "./telemetry/AnalyticsService.ts";
 import { commandFeatureUsage, featureUsage } from "./telemetry/FeatureUsage.ts";
@@ -332,7 +333,7 @@ import * as SessionStore from "./auth/SessionStore.ts";
 import { failEnvironmentAuthInvalid, failEnvironmentInternal } from "./auth/http.ts";
 import { isDirectRouteRequest, isTailscalePeerRequest } from "./auth/utils.ts";
 import * as SourceControlRateLimit from "@t3tools/source-control-core/server/SourceControlRateLimit";
-import { isNetworkPath } from "@t3tools/shared/path";
+import { isNetworkPath, isPosixAbsolutePath } from "@t3tools/shared/path";
 import * as RelayClient from "@t3tools/shared/relayClient";
 import {
   parseSocketAckWindow,
@@ -4023,17 +4024,24 @@ export const layerWsRpc = (
                 }),
             ),
           ),
-        [WS_METHODS.projectsReadFile]: (input) =>
-          workspaceFileSystem.readFile(input).pipe(
-            Effect.mapError(
-              (cause) =>
-                new ProjectReadFileError({
-                  ...input,
-                  ...projectFileFailureContext(cause),
-                  cause,
-                }),
-            ),
-          ),
+        [WS_METHODS.projectsReadFile]: Effect.fnUntraced(function* ({ threadId, ...input }) {
+          const mapPath =
+            threadId && isPosixAbsolutePath(input.relativePath)
+              ? yield* threadHostPathMapper(threadId)
+              : undefined;
+          return yield* workspaceFileSystem
+            .readFile(mapPath ? { ...input, relativePath: mapPath(input.relativePath) } : input)
+            .pipe(
+              Effect.mapError(
+                (cause) =>
+                  new ProjectReadFileError({
+                    ...input,
+                    ...projectFileFailureContext(cause),
+                    cause,
+                  }),
+              ),
+            );
+        }),
         [WS_METHODS.projectsWriteFile]: (input) =>
           workspaceFileSystem.writeFile(input).pipe(
             Effect.mapError(
@@ -4061,7 +4069,15 @@ export const layerWsRpc = (
             ),
           ),
         [WS_METHODS.shellOpenInEditor]: (input) => externalLauncher.launchEditor(input),
-        [WS_METHODS.filesystemGetMetadata]: (input) => workspaceFileSystem.getMetadata(input),
+        [WS_METHODS.filesystemGetMetadata]: Effect.fnUntraced(function* ({ threadId, paths }) {
+          const mapPath =
+            threadId && paths.some(isPosixAbsolutePath)
+              ? yield* threadHostPathMapper(threadId)
+              : undefined;
+          return yield* workspaceFileSystem.getMetadata({
+            paths: mapPath ? paths.map(mapPath) : paths,
+          });
+        }),
         [WS_METHODS.filesystemBrowse]: (input) =>
           workspaceEntries.browse(input).pipe(
             Effect.mapError(
@@ -4095,8 +4111,20 @@ export const layerWsRpc = (
           agentSessionImporter.importRecentAgentThreads(input),
         [WS_METHODS.assetsCreateUrl]:
           /* Request instrumentation already owns the span; keep this helper in that context. */
-          Effect.fnUntraced(function* (input) {
+          Effect.fnUntraced(function* (request) {
             const path = yield* Path.Path;
+            const input = {
+              ...request,
+              resource:
+                request.resource._tag === "media-file" && isPosixAbsolutePath(request.resource.path)
+                  ? {
+                      ...request.resource,
+                      path: (yield* threadHostPathMapper(request.resource.threadId))(
+                        request.resource.path,
+                      ),
+                    }
+                  : request.resource,
+            };
             if (
               input.resource._tag === "attachment" ||
               input.resource._tag === "native-app-icon" ||

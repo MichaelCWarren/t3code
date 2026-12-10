@@ -14,6 +14,7 @@ import {
   type PreviewSessionSnapshot,
 } from "@t3tools/contracts";
 import {
+  PREVIEW_PORT_FORWARD_FAILED_CODE,
   isPreviewUrlNormalizationError,
   newPreviewTabId,
   normalizePreviewUrl,
@@ -28,6 +29,7 @@ import * as Scope from "effect/Scope";
 import * as Stream from "effect/Stream";
 import * as SynchronizedRef from "effect/SynchronizedRef";
 import { PreviewControlRequiredError } from "@t3tools/contracts";
+import { PreviewPortForward } from "./PreviewPortForward.ts";
 
 export class PreviewManager extends Context.Service<
   PreviewManager,
@@ -129,6 +131,7 @@ const currentIsoTimestamp = DateTime.now.pipe(Effect.map(DateTime.formatIso));
 /** @public */
 export const make = Effect.gen(function* PreviewManagerMake() {
   const random = yield* SecureRandom.SecureRandom;
+  const portForward = yield* PreviewPortForward;
   const serverEpoch = yield* random.uuidV4();
   const stateRef = yield* SynchronizedRef.make<ManagerState>(initialState);
   const eventsPubSub = yield* PubSub.unbounded<PreviewEvent>();
@@ -195,12 +198,31 @@ export const make = Effect.gen(function* PreviewManagerMake() {
       // Persisted client surfaces must not bind to a different tab after a server restart.
       const tabId = `${newPreviewTabId()}${runtime === "server" ? `_${serverEpoch}` : ""}`;
       const updatedAt = yield* currentIsoTimestamp;
+      const url = input.url ? yield* normalizeUrl(input.url) : undefined;
+      const forwardFailure =
+        url === undefined
+          ? undefined
+          : yield* portForward
+              .ensure({ threadId: input.threadId, url })
+              .pipe(
+                Effect.as(undefined),
+                Effect.catchTags({ PreviewPortForwardError: (error) => Effect.succeed(error) }),
+              );
       const snapshot: PreviewSessionSnapshot = {
         threadId: input.threadId,
         tabId,
-        navStatus: input.url
-          ? { _tag: "Loading", url: yield* normalizeUrl(input.url), title: "" }
-          : { _tag: "Idle" },
+        navStatus:
+          url === undefined
+            ? { _tag: "Idle" }
+            : forwardFailure === undefined
+              ? { _tag: "Loading", url, title: "" }
+              : {
+                  _tag: "LoadFailed",
+                  url,
+                  title: "",
+                  code: PREVIEW_PORT_FORWARD_FAILED_CODE,
+                  description: forwardFailure.message,
+                },
         canGoBack: false,
         canGoForward: false,
         viewport: input.viewport ?? FILL_PREVIEW_VIEWPORT,

@@ -42,6 +42,7 @@ import {
   layer as resolverLayer,
   type ProjectRuntimeResolution,
 } from "./ProjectRuntimeResolver.ts";
+import { RuntimePortForwardError, RuntimePortRelay } from "./RuntimePortRelay.ts";
 import { RuntimeService, layer as runtimeServiceLayer } from "./RuntimeService.ts";
 import * as RuntimeStartApprovals from "./RuntimeStartApprovals.ts";
 import * as RuntimeStartApprovalWrites from "./RuntimeStartApprovalWrites.ts";
@@ -59,6 +60,8 @@ const countingExecArgs = (dir: string, runtimeHome?: string) =>
   sh(
     `echo x >> ${dir}/checks; ${runtimeHome === undefined ? "" : `HOME=${runtimeHome} `}exec "$@"`,
   ) as ReadonlyArray<string> as [string, ...string[]];
+
+const idlePortRelay = Layer.mock(RuntimePortRelay)({ closeRuntime: () => Effect.void });
 
 const { CLAUDE_CONFIG_DIR: _claudeConfigDir, ...hostEnvironment } = process.env;
 
@@ -82,6 +85,7 @@ const scenario = <A, E>(
     readonly settings?: (
       runtime: ProjectRuntimeConfig,
     ) => Layer.Layer<ServerSettingsService, ServerSettingsError>;
+    readonly portRelay?: Layer.Layer<RuntimePortRelay>;
   },
   body: (context: {
     readonly dir: string;
@@ -213,6 +217,7 @@ const scenario = <A, E>(
             ServerSettingsService.layerTest({ runtimes: { [runtimeId]: runtime } }),
           ServerConfig.layerTest(dir, { prefix: "t3-runtime-service-config-" }),
           processRunnerLayer,
+          options.portRelay ?? idlePortRelay,
           Layer.mock(ServerEnvironment)({
             getDescriptor: Effect.succeed({ label: "Build box" } as never),
           }),
@@ -1312,6 +1317,7 @@ const checkScenario = <A, E, R>(
           }),
           ServerConfig.layerTest(dir, { prefix: "t3-runtime-check-config-" }),
           processRunnerLayer,
+          idlePortRelay,
         ),
       ),
     );
@@ -1475,5 +1481,180 @@ it.live("a failing ports command gives no ports and leaves the runtime running",
         const held = yield* service.getProjectRuntime(projectId);
         assert.equal(held?.state?.state, "running");
       }),
+  ),
+);
+
+const recordingPortRelay = () => {
+  const closed: Array<string> = [];
+  const forwarded: Array<{
+    readonly key: string;
+    readonly port: number;
+    readonly running: boolean;
+  }> = [];
+  const layer = Layer.mock(RuntimePortRelay)({
+    closeRuntime: (key) => Effect.sync(() => void closed.push(key)),
+    forward: (input) =>
+      input.isRunning.pipe(
+        Effect.map((running) => void forwarded.push({ key: input.key, port: input.port, running })),
+      ),
+  });
+  return { closed, forwarded, layer };
+};
+
+it.live("a runtime leaving running closes its port forwards", () => {
+  const relay = recordingPortRelay();
+  return scenario({ running: true, portRelay: relay.layer }, ({ dir, service }) =>
+    Effect.gen(function* () {
+      const path = yield* Path.Path;
+      yield* service.refresh;
+      yield* service.stop(projectId, "person");
+      assert.include(relay.closed, `${runtimeId}\0${path.join(dir, "app")}`);
+    }),
+  );
+});
+
+it.live("a runtime key dropped on refresh closes its port forwards", () => {
+  const relay = recordingPortRelay();
+  return scenario({ running: true, portRelay: relay.layer }, ({ dir, service, setResolution }) =>
+    Effect.gen(function* () {
+      const path = yield* Path.Path;
+      yield* service.refresh;
+      setResolution({ kind: "host", source: "auto" });
+      yield* service.refresh;
+      assert.include(relay.closed, `${runtimeId}\0${path.join(dir, "app")}`);
+    }),
+  );
+});
+
+it.live("forwardPort forwards only a listened, unpublished port of a running runtime", () => {
+  const relay = recordingPortRelay();
+  return scenario(
+    {
+      running: true,
+      portRelay: relay.layer,
+      commands: (dir) => ({ ports: portsScript(dir, "echo 8080") }),
+      exec: { args: sh(`cat <<'EOF'\n${procNetTcpFixture}\nEOF`) },
+    },
+    ({ dir, service, setResolution }) =>
+      Effect.gen(function* () {
+        const path = yield* Path.Path;
+        const projectRoot = path.join(dir, "app");
+        yield* service.refresh;
+        yield* service.forwardPort({ projectId, port: 5173 });
+        yield* service.forwardPort({ projectId, port: 4000 });
+        yield* service.forwardPort({ projectId, port: 8080 });
+        yield* service.stop(projectId, "person");
+        yield* service.forwardPort({ projectId, port: 3001 });
+        assert.deepEqual(relay.forwarded, [
+          { key: `${runtimeId}\0${projectRoot}`, port: 5173, running: true },
+        ]);
+
+        setResolution({
+          kind: "missing",
+          runtimeId: "gone",
+          from: "settings",
+          reason: "not-configured",
+        });
+        yield* service.forwardPort({ projectId, port: 3001 });
+        assert.isUndefined(yield* service.runState("gone", projectRoot));
+        assert.lengthOf(relay.forwarded, 1);
+      }),
+  );
+});
+
+const procNetTcpFixture = [
+  "  sl  local_address rem_address   st tx_queue rx_queue tr tm->when retrnsmt   uid  timeout inode",
+  "   0: 0100007F:0BB9 00000000:0000 0A 00000000:00000000 00:00000000 00000000  1000        0 10001 1",
+  "   1: 00000000:1435 00000000:0000 0A 00000000:00000000 00:00000000 00000000  1000        0 10002 1",
+  "   2: 0100007F:1F90 00000000:0000 0A 00000000:00000000 00:00000000 00000000  1000        0 10003 1",
+  "   3: 0100007F:0FA0 0100007F:C350 01 00000000:00000000 00:00000000 00000000  1000        0 10004 1",
+  "   4: 0A0A0A0A:0050 00000000:0000 0A 00000000:00000000 00:00000000 00000000  1000        0 10005 1",
+].join("\n");
+
+const listenersScenario = <A, E>(
+  options: {
+    readonly running?: boolean;
+    readonly failPorts?: ReadonlyArray<number>;
+  },
+  body: (context: {
+    readonly service: RuntimeService["Service"];
+    readonly count: (file: string) => Effect.Effect<number>;
+    readonly forwardedPorts: ReadonlyArray<number>;
+  }) => Effect.Effect<A, E, Scope.Scope | FileSystem.FileSystem | Path.Path>,
+) =>
+  Effect.gen(function* () {
+    const fs = yield* FileSystem.FileSystem;
+    const dir = yield* fs.makeTempDirectoryScoped({ prefix: "t3-runtime-listeners-" });
+    const forwardedPorts: Array<number> = [];
+    const portRelay = Layer.mock(RuntimePortRelay)({
+      closeRuntime: () => Effect.void,
+      forward: ({ port }) => {
+        if (options.failPorts?.includes(port)) {
+          return Effect.fail(
+            new RuntimePortForwardError({
+              port,
+              runtimeDisplayName: "Test runtime",
+              reason: "port-in-use",
+            }),
+          );
+        }
+        return Effect.sync(() => void forwardedPorts.push(port));
+      },
+    });
+    return yield* scenario(
+      {
+        ...options,
+        dir,
+        portRelay,
+        commands: () => ({ ports: portsScript(dir, "echo 3001") }),
+        exec: {
+          args: sh(`echo x >> ${dir}/listens; cat <<'EOF'\n${procNetTcpFixture}\nEOF`),
+        },
+      },
+      ({ service, count }) => body({ service, count, forwardedPorts }),
+    );
+  }).pipe(Effect.scoped, Effect.provide(NodeServices.layer));
+
+it.live("forwardedPorts forwards each container listener except published ones", () =>
+  listenersScenario({ running: true }, ({ service, forwardedPorts }) =>
+    Effect.gen(function* () {
+      yield* service.refresh;
+      assert.deepEqual(yield* service.forwardedPorts, [
+        { projectId, runtimeId, port: 5173 },
+        { projectId, runtimeId, port: 8080 },
+      ]);
+      assert.deepEqual(forwardedPorts, [5173, 8080]);
+    }),
+  ),
+);
+
+it.live("forwardedPorts leaves out a port the relay can't take", () =>
+  listenersScenario({ running: true, failPorts: [8080] }, ({ service }) =>
+    Effect.gen(function* () {
+      yield* service.refresh;
+      assert.deepEqual(yield* service.forwardedPorts, [{ projectId, runtimeId, port: 5173 }]);
+    }),
+  ),
+);
+
+it.live("a second forwardedPorts call within the cache window runs no second exec", () =>
+  listenersScenario({ running: true }, ({ service, count }) =>
+    Effect.gen(function* () {
+      yield* service.refresh;
+      yield* service.forwardedPorts;
+      yield* service.forwardedPorts;
+      assert.equal(yield* count("listens"), 1);
+    }),
+  ),
+);
+
+it.live("a stopped runtime reads no listeners", () =>
+  listenersScenario({ running: false }, ({ service, count, forwardedPorts }) =>
+    Effect.gen(function* () {
+      yield* service.refresh;
+      assert.deepEqual(yield* service.forwardedPorts, []);
+      assert.equal(yield* count("listens"), 0);
+      assert.deepEqual(forwardedPorts, []);
+    }),
   ),
 );
