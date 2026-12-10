@@ -3,7 +3,7 @@ import {
   ProjectRuntimeId,
   type RuntimePanelCounts,
   type ScopedProjectRef,
-  type ThreadId,
+  type ScopedThreadRef,
 } from "@t3tools/contracts";
 import { AsyncResult, Atom } from "effect/reactivity";
 import { useGT } from "gt-react";
@@ -11,10 +11,12 @@ import { HourglassIcon, PlayIcon } from "lucide-react";
 
 import { cn } from "../../lib/utils";
 import { runtimePanelEnvironment } from "../../state/runtimePanels";
+import { environmentRuntimeStatesAtom } from "../../state/runtimeStates";
+import { serverEnvironment } from "../../state/server";
 import { environmentThreadShells } from "../../state/threads";
 import { SharedTooltipTrigger } from "../ui/shared-tooltip";
-import { panelUsesThreadId, threadQueueCount } from "./runtimePanel.logic";
-import { useProjectRuntime } from "./useProjectRuntime";
+import { useSidebarVisibility } from "../ui/sidebar";
+import { panelUsesThreadId, queueCountsPanel, threadQueueCount } from "./runtimePanel.logic";
 import {
   runtimePanelSubscriptionInput,
   useRuntimePanelOnScreen,
@@ -65,60 +67,98 @@ export function QueueCounts(props: {
   );
 }
 
-const NO_THREAD_IDS: ReadonlyArray<string> = [];
+interface SidebarQueueCountsQuery {
+  readonly projectRefs: ReadonlyArray<ScopedProjectRef>;
+  readonly threadRef?: ScopedThreadRef;
+}
 
-/**
- * The thread-details counts panel's running and queued rows for one thread, or without `threadId`
- * for every thread in the project. A panel can list other projects' jobs, so only rows that name
- * one of these threads count.
- */
-export function RuntimeQueueCounts(props: {
-  readonly projectRef: ScopedProjectRef;
-  readonly threadId?: ThreadId;
-  readonly className?: string;
-}) {
-  const { environmentId, projectId } = props.projectRef;
-  const runtime = useProjectRuntime(props.projectRef);
-  const onScreen = useRuntimePanelOnScreen(true);
-  const projectThreadRefs = useAtomValue(
-    environmentThreadShells.environmentThreadRefsByProjectAtom(environmentId),
-    (refsByProject) => (props.threadId === undefined ? refsByProject.get(projectId) : undefined),
-  );
-  // A panel that runs per thread would need a poll for every row, so the sidebar skips it.
-  const panel = runtime?.config?.panels?.find(
-    (candidate) => candidate.showInThreadDetails === true && !panelUsesThreadId(candidate),
-  );
-  const active = onScreen && runtime?.state === "running" && panel !== undefined;
-  const threadIds =
-    props.threadId === undefined
-      ? (projectThreadRefs?.map((ref) => ref.threadId) ?? NO_THREAD_IDS)
-      : [props.threadId];
-  const atom =
-    active && runtime !== null
-      ? runtimePanelEnvironment.panelCounts({
+const NO_COUNTS_ATOM = Atom.make(null).pipe(Atom.withLabel("sidebar-queue-counts:off"));
+
+/** The sidebar never shows a thread's side chats or subagents, so their builds count on it. */
+function threadAndHiddenChildren(get: Atom.AtomContext, ref: ScopedThreadRef) {
+  return [
+    ref.threadId,
+    ...get(environmentThreadShells.sideChatsAtom(ref)).map((thread) => thread.id),
+    ...get(environmentThreadShells.descendantSubagentsAtom(ref)).map((thread) => thread.id),
+  ];
+}
+
+const sidebarQueueCountsAtom = Atom.family((key: string) => {
+  const query: SidebarQueueCountsQuery = JSON.parse(key);
+  return Atom.make((get) => {
+    let running = 0;
+    let queued = 0;
+    let panelTitle: string | undefined;
+    for (const { environmentId, projectId } of query.projectRefs) {
+      const state = get(environmentRuntimeStatesAtom)
+        .get(environmentId)
+        ?.find((entry) => entry.projectId === projectId);
+      if (state?.state !== "running") continue;
+      const runtimeId = ProjectRuntimeId.make(state.runtimeId);
+      const runtimes = get(serverEnvironment.settingsValueAtom(environmentId))?.runtimes;
+      const panel = queueCountsPanel(runtimes?.[runtimeId]);
+      // A panel that runs per thread would need a poll for every row, so the sidebar skips it.
+      if (panel === undefined || panelUsesThreadId(panel)) continue;
+      panelTitle ??= panel.title;
+      const result = get(
+        runtimePanelEnvironment.panelCounts({
           environmentId,
           input: runtimePanelSubscriptionInput({
             projectId,
-            runtimeId: ProjectRuntimeId.make(runtime.runtimeId),
+            runtimeId,
             panel,
           }),
-        })
-      : IDLE_COUNTS_ATOM;
-  // A failed refresh keeps the last good counts; thread details flags it, the sidebar just hides them.
-  const countOf =
-    (state: "running" | "queued") =>
-    (result: AsyncResult.AsyncResult<RuntimePanelCounts, unknown>) =>
-      AsyncResult.isSuccess(result) && !result.value.error
-        ? threadQueueCount(result.value, threadIds, state)
-        : 0;
-  const running = useAtomValue(atom, countOf("running"));
-  const queued = useAtomValue(atom, countOf("queued"));
-  if (panel === undefined) return null;
+        }),
+      );
+      // A failed refresh keeps the last good counts; thread details flags it, the sidebar hides them.
+      if (!AsyncResult.isSuccess(result) || result.value.error) continue;
+      const threadIds =
+        query.threadRef === undefined
+          ? (get(environmentThreadShells.environmentThreadRefsByProjectAtom(environmentId))
+              .get(projectId)
+              ?.map((ref) => ref.threadId) ?? [])
+          : threadAndHiddenChildren(get, query.threadRef);
+      running += threadQueueCount(result.value, threadIds, "running");
+      queued += threadQueueCount(result.value, threadIds, "queued");
+    }
+    return panelTitle === undefined ? null : { running, queued, panelTitle };
+  }).pipe(Atom.withLabel(`sidebar-queue-counts:${key}`));
+});
+
+/**
+ * Running and queued rows of each project's thread-details counts panel, for one thread or for
+ * every thread in the projects. A panel can list other projects' jobs, so only rows that name one
+ * of these threads count.
+ */
+export function RuntimeQueueCounts(props: {
+  readonly projectRefs: ReadonlyArray<ScopedProjectRef>;
+  readonly threadRef?: ScopedThreadRef;
+  readonly className?: string;
+}) {
+  const onScreen = useRuntimePanelOnScreen(useSidebarVisibility());
+  const query: SidebarQueueCountsQuery = {
+    projectRefs: props.projectRefs.map(({ environmentId, projectId }) => ({
+      environmentId,
+      projectId,
+    })),
+    ...(props.threadRef === undefined
+      ? {}
+      : {
+          threadRef: {
+            environmentId: props.threadRef.environmentId,
+            threadId: props.threadRef.threadId,
+          },
+        }),
+  };
+  const counts = useAtomValue(
+    onScreen ? sidebarQueueCountsAtom(JSON.stringify(query)) : NO_COUNTS_ATOM,
+  );
+  if (counts === null) return null;
   return (
     <QueueCounts
-      running={running}
-      queued={queued}
-      panelTitle={panel.title}
+      running={counts.running}
+      queued={counts.queued}
+      panelTitle={counts.panelTitle}
       {...(props.className === undefined ? {} : { className: props.className })}
     />
   );

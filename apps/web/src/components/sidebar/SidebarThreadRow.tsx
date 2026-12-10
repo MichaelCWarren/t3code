@@ -1414,8 +1414,8 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
   );
   const runtimeQueueCounts = (
     <RuntimeQueueCounts
-      projectRef={scopeProjectRef(thread.environmentId, thread.projectId)}
-      threadId={thread.id}
+      projectRefs={[scopeProjectRef(thread.environmentId, thread.projectId)]}
+      threadRef={scopeThreadRef(thread.environmentId, thread.id)}
       className="text-xs"
     />
   );

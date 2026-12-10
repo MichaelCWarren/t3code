@@ -549,10 +549,19 @@ it.effect("counts report a later failure with the last good counts, then clear o
   ),
 );
 
-it.effect("counts split running and queued rows by the thread each names", () =>
+const threadRows = [
+  { id: "1", label: "build", state: "running", threadId: "thread-a" },
+  { id: "2", label: "test", state: "queued", threadId: "thread-a" },
+  { id: "3", label: "lint", state: "queued", threadId: "thread-b" },
+  { id: "4", label: "done", state: "ok", threadId: "thread-b" },
+  { id: "5", label: "manual", state: "running" },
+  { id: "6", label: "odd", state: "queued", threadId: "__proto__" },
+];
+
+it.effect("counts split rows by the thread each names, whatever the ids or row order", () =>
   scenario(
     {
-      script: () =>
+      script: (call) =>
         output({
           stdout: JSON.stringify({
             version: 1,
@@ -561,13 +570,7 @@ it.effect("counts split running and queued rows by the thread each names", () =>
               {
                 id: "jobs",
                 title: "Jobs",
-                rows: [
-                  { id: "1", label: "build", state: "running", threadId: "thread-a" },
-                  { id: "2", label: "test", state: "queued", threadId: "thread-a" },
-                  { id: "3", label: "lint", state: "queued", threadId: "thread-b" },
-                  { id: "4", label: "done", state: "ok", threadId: "thread-b" },
-                  { id: "5", label: "manual", state: "running" },
-                ],
+                rows: call === 0 ? threadRows : threadRows.toReversed(),
               },
             ],
           }),
@@ -581,17 +584,20 @@ it.effect("counts split running and queued rows by the thread each names", () =>
           Effect.forkChild,
         );
         yield* settle;
+        yield* TestClock.adjust(`${REFRESH_SECONDS} seconds`);
         assert.deepEqual(counts, [
           {
             running: 2,
-            queued: 2,
+            queued: 3,
             error: null,
             threads: {
+              ["__proto__"]: { running: 0, queued: 1 },
               "thread-a": { running: 1, queued: 1 },
               "thread-b": { running: 0, queued: 1 },
             },
           },
         ]);
+        assert.isUndefined(Reflect.get({}, "queued"));
         yield* Fiber.interrupt(fiber);
       }),
   ),
