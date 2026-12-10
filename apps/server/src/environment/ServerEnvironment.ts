@@ -250,6 +250,7 @@ export const make = Effect.gen(function* () {
       storageCleanupRun: true,
       databaseStorage: true,
       otlpEndpointCheck: true,
+      textGeneratorUpdates: true,
       secretSourceCheck: true,
       ...(hostPlatform === "win32" ? {} : { projectRuntimeSettings: true }),
       projectWorktreeCleanup: true,

@@ -101,6 +101,8 @@ import {
   pendingRestartCancelledBackgroundWork,
   stoppedRunIdsOnProviderThread,
   pendingStoppedDelegatedTasks,
+  previousTurnInterruptedOnFailure,
+  SERVER_FAILURE_INTERRUPT_NOTE,
   restartCancelledBackgroundWorkNote,
   stoppedDelegatedTasksNote,
 } from "./RestartBackgroundNote.ts";
@@ -478,6 +480,26 @@ export const layer: Layer.Layer<
               currentRunOrdinal: input.runOrdinal,
             })
             .pipe(Effect.catchCause(() => Effect.succeed(input.inheritedBackgroundTurnItems))),
+        readLatestProviderTurnOrdinal: (turn: {
+          readonly threadId: ThreadId;
+          readonly providerThreadId: OrchestrationV2ProviderThread["id"];
+        }) =>
+          projectionStore.getThreadRecords(turn.threadId, ["providerTurns"]).pipe(
+            Effect.map((records) =>
+              Math.max(
+                0,
+                ...records.providerTurns
+                  .filter((stored) => stored.providerThreadId === turn.providerThreadId)
+                  .map((stored) => stored.ordinal),
+              ),
+            ),
+            Effect.catchCause((cause) =>
+              Effect.logWarning("Failed to read stored provider turn ordinals.", {
+                threadId: turn.threadId,
+                cause,
+              }).pipe(Effect.as(0)),
+            ),
+          ),
         shouldStartProviderTurn: () => isCurrentAttemptInStatus("running"),
         shouldFinalizeRun: () => isCurrentAttemptIn(["starting", "running"]),
         hasUnpairedRunInterruptRequest: () =>
@@ -1569,6 +1591,10 @@ export const layer: Layer.Layer<
               )).subagents,
             });
       const restartNote = [
+        !compactionMessageIds().has(run.userMessageId) &&
+        previousTurnInterruptedOnFailure({ run, runs: projection.runs, providerTurns })
+          ? SERVER_FAILURE_INTERRUPT_NOTE
+          : "",
         restartCancelledWork.length === 0
           ? ""
           : restartCancelledBackgroundWorkNote(restartCancelledWork),
@@ -3019,6 +3045,7 @@ export const layer: Layer.Layer<
           (legacyInputRunIds.size > 0 &&
             sameNativeThread &&
             !acceptedAttempts.some((source) => source.nativeThreadId !== undefined)),
+        readLatestProviderTurnOrdinal: runControls.readLatestProviderTurnOrdinal,
         shouldStartProviderTurn: runControls.shouldStartProviderTurn,
         shouldFinalizeRun: runControls.shouldFinalizeRun,
         hasUnpairedRunInterruptRequest: runControls.hasUnpairedRunInterruptRequest,
