@@ -117,6 +117,7 @@ export const CLIENT_GUARDED_RPC_SCOPES = {
   // Runs the runtime's configured commands, which starts or ends work there, as a thread action does.
   [WS_METHODS.runtimesStart]: AuthOrchestrationOperateScope,
   [WS_METHODS.runtimesStop]: AuthOrchestrationOperateScope,
+  [WS_METHODS.runtimesCancelStart]: AuthOrchestrationOperateScope,
   [WS_METHODS.runtimesCheck]: AuthOrchestrationOperateScope,
   // Runs a command from the runtime's settings, as Force stop does.
   [WS_METHODS.runtimePanelRunAction]: AuthOrchestrationOperateScope,

@@ -21,6 +21,7 @@ import { useState } from "react";
 
 import { sharesEnvironmentMachine } from "../../browser/browserTargetResolver";
 import { useOpenInSystemBrowser } from "../../browser/useOpenInSystemBrowser";
+import { useRelativeTimeState } from "../../hooks/useRelativeTimeState";
 import { m } from "../../i18n/messages";
 import { useProjectRuntimeServers } from "../../portDiscoveryState";
 import { useRightPanelStore } from "../../rightPanelStore";
@@ -116,6 +117,21 @@ export function RuntimeStoppedByNote(props: { readonly stoppedBy: RuntimeStopped
         </T>
       )}
     </p>
+  );
+}
+
+/** What a start is doing: how long ago it began and the start command's newest output line. */
+export function RuntimeStartProgress(props: {
+  readonly since: string;
+  readonly progress: string | undefined;
+}) {
+  const gt = useGT();
+  const started = useRelativeTimeState(props.since);
+  return (
+    <div className="flex min-w-0 flex-col gap-0.5 text-2xs text-muted-foreground">
+      {started.status === "relative" ? <p>{gt`Started ${{ ago: started.label }}`}</p> : null}
+      <p className="line-clamp-2 font-mono break-all">{props.progress ?? gt`No output yet`}</p>
+    </div>
   );
 }
 
@@ -267,7 +283,7 @@ export function RuntimeControl(props: {
         </PopoverTrigger>
       )}
       <PopoverPopup align="start" padding="compact">
-        <div className="flex min-w-52 flex-col gap-2 px-1">
+        <div className="flex max-w-80 min-w-52 flex-col gap-2 px-1">
           {props.runtime.stoppedBy === undefined ? null : (
             <RuntimeStoppedByNote stoppedBy={props.runtime.stoppedBy} />
           )}
@@ -276,18 +292,25 @@ export function RuntimeControl(props: {
           ) : null}
           {lifecycle === "start" || lifecycle === "retry" ? (
             <div>
-              <Button
-                size="xs"
-                disabled={!controls.canStart}
-                onClick={() => {
-                  // The trigger turns amber and reads "Starting…", so the popup has nothing left to show.
-                  setOpen(false);
-                  void controls.start();
-                }}
-              >
+              <Button size="xs" disabled={!controls.canStart} onClick={() => void controls.start()}>
                 {lifecycle === "retry" ? <T>Retry</T> : <T>Start runtime</T>}
               </Button>
             </div>
+          ) : null}
+          {lifecycle === "starting" ? (
+            <>
+              <RuntimeStartProgress since={props.runtime.since} progress={props.runtime.progress} />
+              <div>
+                <Button
+                  size="xs"
+                  variant="outline"
+                  disabled={!controls.canCancel}
+                  onClick={() => void controls.cancel()}
+                >
+                  <T>Cancel start</T>
+                </Button>
+              </div>
+            </>
           ) : null}
           {lifecycle === "stop" ? (
             <div>

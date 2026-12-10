@@ -523,6 +523,7 @@ import { VcsError } from "./vcs.ts";
 import { Project, ProjectMutation, ProjectMutationError } from "./project.ts";
 import {
   RUNTIME_WS_METHODS,
+  WsRuntimesCancelStartRpc,
   WsRuntimesCheckRpc,
   WsRuntimesStartRpc,
   WsRuntimesStopRpc,
@@ -2990,6 +2991,7 @@ export const WsRpcGroup = RpcGroup.make(
   WsSubscribeResourceTelemetryRpc,
   WsRuntimesStartRpc,
   WsRuntimesStopRpc,
+  WsRuntimesCancelStartRpc,
   WsRuntimesCheckRpc,
   WsSubscribeRuntimePanelRpc,
   WsSubscribeRuntimePanelCountsRpc,

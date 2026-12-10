@@ -34,5 +34,9 @@ export function createRuntimePanelEnvironmentAtoms<R, E>(
       label: "environment-data:runtimes:stop",
       tag: WS_METHODS.runtimesStop,
     }),
+    cancelRuntimeStart: createEnvironmentRpcCommand(runtime, {
+      label: "environment-data:runtimes:cancel-start",
+      tag: WS_METHODS.runtimesCancelStart,
+    }),
   };
 }

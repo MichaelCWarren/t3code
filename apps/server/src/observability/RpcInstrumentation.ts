@@ -108,6 +108,7 @@ const RPC_AGGREGATES = {
   [WS_METHODS.serverDetectProjectRuntime]: "server",
   [WS_METHODS.runtimesStart]: "runtimes",
   [WS_METHODS.runtimesStop]: "runtimes",
+  [WS_METHODS.runtimesCancelStart]: "runtimes",
   [WS_METHODS.runtimesCheck]: "runtimes",
   [WS_METHODS.subscribeRuntimePanel]: "runtimes",
   [WS_METHODS.subscribeRuntimePanelCounts]: "runtimes",

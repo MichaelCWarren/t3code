@@ -16,6 +16,12 @@ import { useAtomCommand } from "../../state/use-atom-command";
 import { toastManager } from "../ui/toast";
 import { NO_ENVIRONMENT } from "./useProjectRuntime";
 
+const FAILURE_TITLES = {
+  start: msg("Could not start the runtime"),
+  stop: msg("Could not stop the runtime"),
+  cancel: msg("Could not cancel the start"),
+};
+
 /** Asks first, as a destructive action, and resolves false when the user declines. */
 export async function confirmRuntimeAction(text: string, destructive: boolean): Promise<boolean> {
   const confirmed = await settlePromise(() =>
@@ -24,18 +30,23 @@ export async function confirmRuntimeAction(text: string, destructive: boolean): 
   return confirmed._tag === "Success" && confirmed.value;
 }
 
-/** Start and Stop for a project's runtime, gated by the caller's permission on the environment. */
+/** Start, Stop and Cancel for a project's runtime, gated by the caller's permission on the environment. */
 export function useRuntimeControls(projectRef: ScopedProjectRef | null) {
   const environmentId = projectRef?.environmentId ?? NO_ENVIRONMENT;
   const startRuntime = useAtomCommand(runtimePanelEnvironment.startRuntime);
   const stopRuntime = useAtomCommand(runtimePanelEnvironment.stopRuntime);
+  const cancelRuntimeStart = useAtomCommand(runtimePanelEnvironment.cancelRuntimeStart);
   const canStart = useAtomValue(runtimePanelEnvironment.startRuntime.permissionAtom(environmentId));
   const canStop = useAtomValue(runtimePanelEnvironment.stopRuntime.permissionAtom(environmentId));
-  const [pending, setPending] = useState<"start" | "stop" | null>(null);
+  const canCancel = useAtomValue(
+    runtimePanelEnvironment.cancelRuntimeStart.permissionAtom(environmentId),
+  );
+  const [pending, setPending] = useState<"start" | "stop" | "cancel" | null>(null);
 
-  const run = async (kind: "start" | "stop", projectId: ProjectId) => {
+  const run = async (kind: "start" | "stop" | "cancel", projectId: ProjectId) => {
     setPending(kind);
-    const result = await (kind === "start" ? startRuntime : stopRuntime)({
+    const command = { start: startRuntime, stop: stopRuntime, cancel: cancelRuntimeStart }[kind];
+    const result = await command({
       environmentId,
       input: { projectId },
     });
@@ -43,9 +54,7 @@ export function useRuntimeControls(projectRef: ScopedProjectRef | null) {
     if (result._tag !== "Failure" || isAtomCommandInterrupted(result)) return;
     toastManager.add({
       type: "error",
-      title: m(
-        kind === "start" ? msg("Could not start the runtime") : msg("Could not stop the runtime"),
-      ),
+      title: m(FAILURE_TITLES[kind]),
       description: thrownErrorMessage(squashAtomCommandFailure(result), m) ?? undefined,
     });
   };
@@ -54,8 +63,14 @@ export function useRuntimeControls(projectRef: ScopedProjectRef | null) {
     pending,
     canStart: canStart && projectRef !== null && pending === null,
     canStop: canStop && projectRef !== null && pending === null,
+    // Start stays pending until the runtime is up, so it must not block Cancel.
+    canCancel: canCancel && projectRef !== null && pending !== "stop" && pending !== "cancel",
     start: () => {
       if (projectRef !== null) return run("start", projectRef.projectId);
+    },
+    /** Ends a start in progress. It never stops a runtime that has finished starting, so it does not ask. */
+    cancel: () => {
+      if (projectRef !== null) return run("cancel", projectRef.projectId);
     },
     /** Confirms first; the caller passes the runtime's display name for the prompt. */
     stop: async (displayName: string) => {

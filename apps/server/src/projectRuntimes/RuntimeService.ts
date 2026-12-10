@@ -49,6 +49,7 @@ import * as ServerConfig from "../config.ts";
 import { ServerEnvironment } from "../environment/ServerEnvironment.ts";
 import { mcpHttpEndpoint } from "../mcp/McpSessionRegistry.ts";
 import { ProjectStoreV2 } from "../orchestration-v2/ProjectStore.ts";
+import { makeProgressLineReader } from "../process/progressLines.ts";
 import { ProcessRunner, type ProcessRunError } from "../processRunner.ts";
 import { resolveClaudeHomePath } from "../provider/Drivers/ClaudeHome.ts";
 import { ServerSettingsService } from "../serverSettings.ts";
@@ -84,6 +85,8 @@ const RUNNING_PATTERN_INPUT_MAX_CHARS = 16_384;
 const PORTS_TIMEOUT_SECONDS = 10;
 const PORTS_CACHE_MS = 3_000;
 const START_CANCELLED_MESSAGE = "The start was cancelled before it finished.";
+// Sample start output because every state change resends all runtime states to all clients.
+const START_PROGRESS_INTERVAL = "1 second";
 
 type ProviderHomeLabel = "claudeHome" | "codexHome";
 
@@ -118,6 +121,10 @@ export class RuntimeService extends Context.Service<
     readonly stop: (
       projectId: ProjectId,
       by: RuntimeStoppedBy,
+    ) => Effect.Effect<RuntimeProjectState, RuntimeError>;
+    /** A person's cancel of a start in progress; once the start has finished it changes nothing. */
+    readonly cancelStart: (
+      projectId: ProjectId,
     ) => Effect.Effect<RuntimeProjectState, RuntimeError>;
     readonly check: (projectId: ProjectId) => Effect.Effect<RuntimeProjectState, RuntimeError>;
     /** The last state seen for this runtime and project root; resolves nothing, runs no command. */
@@ -195,6 +202,7 @@ interface KeyState {
   readonly state: RuntimeRunState;
   readonly since: string;
   readonly message?: string;
+  readonly progress?: string;
   readonly stoppedBy?: RuntimeStoppedBy;
   readonly pathCheck?: RuntimePathCheckSummary;
 }
@@ -213,6 +221,7 @@ interface ReadySession {
 
 interface InFlightStart {
   fiber: Fiber.Fiber<void, RuntimeCommandError> | undefined;
+  cancelled: boolean;
   readonly done: Deferred.Deferred<void, RuntimeCommandError>;
 }
 
@@ -223,6 +232,14 @@ interface Snapshot {
 
 const truncate = (text: string) => text.slice(0, MAX_MESSAGE_CHARS);
 const tail = (text: string) => text.slice(-MAX_MESSAGE_CHARS);
+
+const progressLineListener = (onLine: (line: string) => void) => {
+  const read = makeProgressLineReader();
+  return (chunk: Uint8Array) => {
+    const line = read(chunk);
+    if (line !== null) onLine(line);
+  };
+};
 
 const describeRunError = (error: ProcessRunError) =>
   error._tag === "ProcessSpawnError"
@@ -242,6 +259,7 @@ const wireStateOf = (
   source: entry.source,
   since: key.since,
   ...(key.message === undefined ? {} : { message: key.message }),
+  ...(key.state === "starting" && key.progress !== undefined ? { progress: key.progress } : {}),
   ...(key.pathCheck === undefined ? {} : { pathCheck: key.pathCheck }),
   ...(key.state === "stopped" && key.stoppedBy !== undefined ? { stoppedBy: key.stoppedBy } : {}),
 });
@@ -361,6 +379,13 @@ const make = Effect.gen(function* () {
     });
   });
 
+  const setProgress = (key: string, progress: string) =>
+    SubscriptionRef.update(snapshotRef, (snapshot) => {
+      const previous = snapshot.keys.get(key);
+      if (previous?.state !== "starting" || previous.progress === progress) return snapshot;
+      return { ...snapshot, keys: new Map(snapshot.keys).set(key, { ...previous, progress }) };
+    });
+
   const stateOf = (target: Target) =>
     SubscriptionRef.get(snapshotRef).pipe(
       Effect.map((snapshot) => {
@@ -460,6 +485,7 @@ const make = Effect.gen(function* () {
     step: "status" | "start" | "stop",
     command: ProjectRuntimeCommand,
     defaultTimeoutSeconds: number,
+    onProgressLine?: (line: string) => void,
   ) {
     const expanded = expandProjectRuntimeArgs(
       command.args,
@@ -481,6 +507,12 @@ const make = Effect.gen(function* () {
       timeoutSeconds: command.timeoutSeconds ?? defaultTimeoutSeconds,
       maxOutputBytes: 65_536,
       outputMode: "truncate",
+      ...(onProgressLine === undefined
+        ? {}
+        : {
+            onStdoutChunk: progressLineListener(onProgressLine),
+            onStderrChunk: progressLineListener(onProgressLine),
+          }),
     }).pipe(
       Effect.mapError((error) =>
         commandError(target, step, { exitCode: null, diagnostics: describeRunError(error) }),
@@ -522,9 +554,17 @@ const make = Effect.gen(function* () {
   });
 
   const runStart = Effect.fn("RuntimeService.runStart")(function* (target: Target) {
+    let pendingProgress: string | undefined;
+    yield* Effect.suspend(() => {
+      const line = pendingProgress;
+      pendingProgress = undefined;
+      return line === undefined ? Effect.void : setProgress(target.key, line);
+    }).pipe(Effect.repeat(Schedule.spaced(START_PROGRESS_INTERVAL)), Effect.forkScoped);
     yield* recordFailure(
       target,
-      runCommand(target, "start", target.runtime.start, START_TIMEOUT_SECONDS),
+      runCommand(target, "start", target.runtime.start, START_TIMEOUT_SECONDS, (line) => {
+        pendingProgress = line;
+      }),
     );
     const after = yield* refreshStatus(target);
     if (after !== "running") {
@@ -546,14 +586,17 @@ const make = Effect.gen(function* () {
         yield* setState(target.key, { state: "starting" });
         const entry: InFlightStart = {
           fiber: undefined,
+          cancelled: false,
           done: yield* Deferred.make<void, RuntimeCommandError>(),
         };
         startsInFlight.set(target.key, entry);
         const run = runStart(target).pipe(
+          Effect.scoped,
           Effect.onExit((exit) =>
             Effect.gen(function* () {
               const cancelled = Exit.isFailure(exit) && Cause.hasInterruptsOnly(exit.cause);
               if (cancelled) {
+                entry.cancelled = true;
                 yield* setState(target.key, { state: "error", message: START_CANCELLED_MESSAGE });
               }
               if (startsInFlight.get(target.key) === entry) startsInFlight.delete(target.key);
@@ -862,7 +905,15 @@ const make = Effect.gen(function* () {
           return undefined;
         }),
       );
-      if (inFlight !== undefined) yield* Deferred.await(inFlight.done);
+      if (inFlight !== undefined) {
+        // Whoever cancelled the start meant it; the caller gets the state it left behind.
+        yield* Deferred.await(inFlight.done).pipe(
+          Effect.catchIf(
+            () => inFlight.cancelled,
+            () => Effect.void,
+          ),
+        );
+      }
       return yield* currentState(target);
     },
   );
@@ -898,6 +949,48 @@ const make = Effect.gen(function* () {
       );
     },
   );
+
+  const cancelStart: RuntimeService["Service"]["cancelStart"] = Effect.fn(
+    "RuntimeService.cancelStart",
+  )(function* (projectId) {
+    const target = yield* requireTarget(projectId);
+    return yield* withLock(
+      target.key,
+      Effect.gen(function* () {
+        const inFlight = startsInFlight.get(target.key);
+        if (inFlight?.fiber === undefined) return yield* currentState(target);
+        yield* Fiber.interrupt(inFlight.fiber);
+        // The start may have finished before the interrupt reached it: then there is nothing to undo.
+        if (!inFlight.cancelled) return yield* currentState(target);
+        readySessions.delete(target.key);
+        const stopCommand = target.runtime.stop;
+        const recordPersonStop = startApprovals.recordStop({
+          projectId: target.projectId,
+          runtimeId: target.runtimeId,
+          by: "person",
+        });
+        if (stopCommand !== undefined) {
+          yield* recordPersonStop;
+          yield* recordFailure(
+            target,
+            runCommand(target, "stop", stopCommand, STOP_TIMEOUT_SECONDS),
+          );
+          yield* refreshStatus(target);
+          return yield* currentState(target);
+        }
+        if ((yield* refreshStatus(target)) === "running") {
+          return yield* commandError(target, "stop", {
+            exitCode: null,
+            diagnostics:
+              "The start command was ended, but the runtime reports running and has no stop command, so it is still up.",
+          });
+        }
+        yield* recordPersonStop;
+        yield* setState(target.key, { state: "stopped", stoppedBy: "person" });
+        return yield* currentState(target);
+      }),
+    );
+  });
 
   const check: RuntimeService["Service"]["check"] = Effect.fn("RuntimeService.check")(
     function* (projectId) {
@@ -1197,6 +1290,7 @@ const make = Effect.gen(function* () {
     ensureReady,
     start,
     stop,
+    cancelStart,
     check,
     runState,
     getProjectRuntime,
