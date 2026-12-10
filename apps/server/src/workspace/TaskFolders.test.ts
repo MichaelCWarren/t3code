@@ -524,7 +524,6 @@ it.live("keeps a checkout that gained work while its folder's remove command wai
   ),
 );
 
-<<<<<<< HEAD
 describe("the layout command's launcher", () => {
   const layoutRouter = (target: ProjectRuntimeTarget | undefined) =>
     ({
@@ -599,7 +598,7 @@ describe("the layout command's launcher", () => {
     ),
   );
 });
-=======
+
 it.live("keeps a worktree while another project's folder lies inside it", () =>
   withState((state) =>
     Effect.gen(function* () {
@@ -643,7 +642,6 @@ it.live("keeps a worktree while another project's folder lies inside it", () =>
     }),
   ),
 );
->>>>>>> refs/upstream-tags/v0.1.16-nightly.20261210.6017^{commit}
 
 it.live("leaves a project's layout commands out for a request that may not run them", () =>
   withState((state) =>

@@ -22009,7 +22009,28 @@
   "1108860eb12b1a2c": "서브에이전트, 풀 리퀘스트 및 변경 사항 패널 미리 열기",
   "5343a6d5a58c9fee": "활성 서브에이전트와 연결된 풀 리퀘스트를 먼저 엽니다. 없으면 3개 이상의 파일 또는 50줄 이상이 편집되었을 때 변경 사항을 엽니다.",
   "03f05e395eb0ecad": "자동 열기 서브에이전트 에이전트 변경 사항 풀 리퀘스트 PR 오른쪽 패널 완료",
-<<<<<<< HEAD
+  "c3a48b9bbe9004ae": "사용한 비율 표시",
+  "3c6389b97a0c96f7": "남은 할당량을 줄이는 대신 사용량에 따라 제한 막대를 0%에서 100%까지 채웁니다.",
+  "c63e9a5eafa16acb": "사용량 한도 막대 방향 사용 남음 할당량 백분율",
+  "8df7cab528d61531": "사용",
+  "e0baa87d79ec7ed5": [["label"], ": ", ["used"], "% 사용, ", ["resetsIn"]],
+  "ce5c14971ba74aae": [["label"], ": ", ["used"], "% 사용"],
+  "cdf3d054142d3cdc": [
+    ["label"],
+    ": ",
+    ["used"],
+    "% 사용, 기간 ",
+    ["timeLeft"],
+    "% 남음, ",
+    ["resetsIn"]
+  ],
+  "10751469b037b920": [["label"], ": ", ["used"], "% 사용, 기간 ", ["timeLeft"], "% 남음"],
+  "1ce8ed8a85af072d": [["used"], "% 사용 · 기간 ", ["timeLeft"], "% 남음"],
+  "aaece382549a115a": [["name"], ": ", ["used"], "% 사용"],
+  "ca834f7ebabb9f37": [["label"], ": 계정 ", ["accounts"], "개에서 ", ["used"], "% 사용"],
+  "39b83a62239554fc": "사용량 한도 막대 방향을 기본값으로 재설정",
+  "1d28859f957f9a4b": "사용",
+  "4817dcff4ca87b3a": ["지금까지 ", ["elapsed"], "% 사용"],
   "27497315b7634b2b": [
     [
       "count",
@@ -22304,28 +22325,4 @@
   "36d85d11f5bec0b9": "runtime container devcontainer docker compose exec run in path map mounts panels git hooks 런타임 실행 위치 경로 매핑 패널 호스트 명령",
   "82282535384a68b7": "preset new devcontainer docker compose container 프리셋 새로 만들기",
   "a1076c9e3ccf8290": "이 환경은 런타임을 지원하지 않습니다. 해당 환경의 T3 Code를 업데이트하세요."
-=======
-  "c3a48b9bbe9004ae": "사용한 비율 표시",
-  "3c6389b97a0c96f7": "남은 할당량을 줄이는 대신 사용량에 따라 제한 막대를 0%에서 100%까지 채웁니다.",
-  "c63e9a5eafa16acb": "사용량 한도 막대 방향 사용 남음 할당량 백분율",
-  "8df7cab528d61531": "사용",
-  "e0baa87d79ec7ed5": [["label"], ": ", ["used"], "% 사용, ", ["resetsIn"]],
-  "ce5c14971ba74aae": [["label"], ": ", ["used"], "% 사용"],
-  "cdf3d054142d3cdc": [
-    ["label"],
-    ": ",
-    ["used"],
-    "% 사용, 기간 ",
-    ["timeLeft"],
-    "% 남음, ",
-    ["resetsIn"]
-  ],
-  "10751469b037b920": [["label"], ": ", ["used"], "% 사용, 기간 ", ["timeLeft"], "% 남음"],
-  "1ce8ed8a85af072d": [["used"], "% 사용 · 기간 ", ["timeLeft"], "% 남음"],
-  "aaece382549a115a": [["name"], ": ", ["used"], "% 사용"],
-  "ca834f7ebabb9f37": [["label"], ": 계정 ", ["accounts"], "개에서 ", ["used"], "% 사용"],
-  "39b83a62239554fc": "사용량 한도 막대 방향을 기본값으로 재설정",
-  "1d28859f957f9a4b": "사용",
-  "4817dcff4ca87b3a": ["지금까지 ", ["elapsed"], "% 사용"]
->>>>>>> refs/upstream-tags/v0.1.16-nightly.20261210.6017^{commit}
 }

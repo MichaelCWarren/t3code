@@ -1703,17 +1703,6 @@ export const makeGitVcsDriverCore = Effect.fn("makeGitVcsDriverCore")(function* 
               ),
             ),
             child.exitCode.pipe(
-<<<<<<< HEAD
-              Effect.mapError(
-                (cause) =>
-                  new GitCommandError({
-                    ...gitCommandContext(commandInput),
-                    detail:
-                      runtimeGitFailureDetail(cause) ?? "Failed to read Git process exit code.",
-                    cause,
-                  }),
-              ),
-=======
               // Stopping fails with a signal on POSIX and exits 1 through taskkill on Windows.
               Effect.matchEffect({
                 onSuccess: (code) =>
@@ -1724,12 +1713,13 @@ export const makeGitVcsDriverCore = Effect.fn("makeGitVcsDriverCore")(function* 
                     : Effect.fail(
                         new GitCommandError({
                           ...gitCommandContext(commandInput),
-                          detail: "Failed to read Git process exit code.",
+                          detail:
+                            runtimeGitFailureDetail(cause) ??
+                            "Failed to read Git process exit code.",
                           cause,
                         }),
                       ),
               }),
->>>>>>> refs/upstream-tags/v0.1.16-nightly.20261210.6017^{commit}
             ),
             input.stdin === undefined
               ? Effect.void
