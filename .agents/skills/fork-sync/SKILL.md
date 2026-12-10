@@ -32,8 +32,9 @@ the fork's own changes since the upstream tag `main` already holds.
 
 - Take upstream's side of each hunk, except where one of the fork's own changes must survive. Keep
   those, adapted to upstream's new code.
-- Translation catalogs (`apps/web/src/i18n/translations/*.json`) usually conflict because both
-  sides added or changed keys. Keep both sides' keys, then run `vp run i18n:check` in the worktree.
+- The sync merges translation catalogs (`apps/*/src/i18n/translations/*.json`) key by key, so a
+  catalog conflict marks only a key both sides changed. Take upstream's string unless the fork
+  reworded it on purpose, then run `vp run i18n:check` in the worktree.
 - `docs/operations/fork-releases.md` takes the fork's version.
 - Stop and ask the user before resolving anything under `.github/` or `scripts/fork/`, and any
   conflict git couldn't mark (a binary file, or a file one side deleted or renamed).

@@ -28,7 +28,7 @@ merge_or_stop() {
   local commit="$1" message base
   message="Merge upstream $(newest_upstream_tag "$commit")"
   step "$message"
-  git -C "$wt" merge --no-ff --no-edit -m "$message" "$commit" && return 0
+  "$repo_root/scripts/fork/git-with-merge-drivers.sh" -C "$wt" merge --no-ff --no-edit -m "$message" "$commit" && return 0
 
   base="$(git -C "$repo_root" rev-parse "refs/upstream-tags/$(newest_upstream_tag origin/main)^{commit}")"
   cat >&2 <<EOF

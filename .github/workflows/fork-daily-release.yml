@@ -126,7 +126,7 @@ jobs:
           merge_tag() {
             conflicts=""
             human=""
-            if git merge --no-ff --no-edit -m "Merge upstream $TAG" "$tag_ref"; then
+            if "$RUNNER_TEMP/fork-scripts/git-with-merge-drivers.sh" merge --no-ff --no-edit -m "Merge upstream $TAG" "$tag_ref"; then
               return 0
             fi
             conflicts="$(git diff --name-only --diff-filter=U)"
