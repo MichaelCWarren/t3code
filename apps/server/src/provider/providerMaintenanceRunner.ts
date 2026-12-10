@@ -21,7 +21,6 @@ import * as Schema from "effect/Schema";
 import * as Stream from "effect/Stream";
 import { HttpClient } from "effect/http";
 import { ChildProcess, ChildProcessSpawner } from "effect/process";
-import * as NodeUtil from "node:util";
 
 import * as ModelManifest from "./ModelManifest.ts";
 import * as ProviderInstallationGate from "./ProviderInstallationGate.ts";
@@ -38,14 +37,12 @@ import {
 import * as ProviderLatestVersions from "@t3tools/provider-core/server/ProviderLatestVersions";
 import type { ProviderMaintenanceCapabilities } from "@t3tools/provider-core/server/maintenanceResolver";
 import { collectUint8StreamText } from "@t3tools/provider-core/server/collectStreamText";
+import { makeProgressLineReader, toProgressLine } from "../process/progressLines.ts";
 const isServerProviderUpdateError = Schema.is(ServerProviderUpdateError);
 
 const UPDATE_OUTPUT_MAX_BYTES = 10_000;
 // Sample installer output because every progress update resends the provider list to all clients.
 const UPDATE_PROGRESS_INTERVAL = Duration.seconds(1);
-const UPDATE_PROGRESS_MAX_LENGTH = 200;
-// An installer may write for minutes without a line ending; only its tail matters.
-const UPDATE_PARTIAL_LINE_MAX_LENGTH = 4_096;
 
 export interface ProviderMaintenanceCommandResult {
   readonly stdout: string;
@@ -146,16 +143,11 @@ const runProviderMaintenanceCommandWithSpawner = Effect.fn("ProviderMaintenanceR
           if (!onProgress) {
             return stream;
           }
-          const decoder = new TextDecoder();
-          let partialLine = "";
+          const readProgressLine = makeProgressLineReader();
           return stream.pipe(
             Stream.tap((chunk) => {
-              const split = splitOutputLines(partialLine, decoder.decode(chunk, { stream: true }));
-              partialLine = split.partialLine;
-              const line =
-                toProgressLine(split.partialLine) ??
-                split.lines.map(toProgressLine).findLast((value) => value !== null);
-              return line ? Ref.set(pendingProgress, line) : Effect.void;
+              const line = readProgressLine(chunk);
+              return line === null ? Effect.void : Ref.set(pendingProgress, line);
             }),
           );
         };
@@ -199,27 +191,6 @@ const runProviderMaintenanceCommandWithSpawner = Effect.fn("ProviderMaintenanceR
     return yield* collectCommandResult().pipe(Effect.scoped);
   },
 );
-
-function splitOutputLines(
-  partialLine: string,
-  text: string,
-): { readonly lines: ReadonlyArray<string>; readonly partialLine: string } {
-  const parts = (partialLine + text).replace(/\x1b\[(?:0*1?G|999D)/g, "\r").split(/\r\n|\r|\n/);
-  return { partialLine: (parts.pop() ?? "").slice(-UPDATE_PARTIAL_LINE_MAX_LENGTH), lines: parts };
-}
-
-function toProgressLine(line: string): string | null {
-  if (/\x1b(?:\[[0-9]*)?$/.test(line)) {
-    return null;
-  }
-  const text = NodeUtil.stripVTControlCharacters(line).replace(/\s+/g, " ").trim();
-  if (text.length === 0) {
-    return null;
-  }
-  return text.length <= UPDATE_PROGRESS_MAX_LENGTH
-    ? text
-    : `${text.slice(0, UPDATE_PROGRESS_MAX_LENGTH - 1)}…`;
-}
 
 function updateLockKey(capabilities: ProviderMaintenanceCapabilities): string | null {
   return capabilities.update?.lockKey ?? capabilities.managedUpdate?.lockKey ?? null;
