@@ -133,7 +133,8 @@ const pollInputOf = (input: PollInput, panel: ProjectRuntimePanel): PollInput =>
 
 const countPanelRows = (update: RuntimePanelUpdate): RuntimePanelCounts => {
   const total = { running: 0, queued: 0 };
-  const threads: Record<string, { running: number; queued: number }> = {};
+  // A Map, because row thread ids come from command output and may be "__proto__".
+  const threads = new Map<string, { running: number; queued: number }>();
   let namesThreads = false;
   for (const section of update.result?.sections ?? []) {
     for (const row of section.rows) {
@@ -141,11 +142,15 @@ const countPanelRows = (update: RuntimePanelUpdate): RuntimePanelCounts => {
       if (row.state !== "running" && row.state !== "queued") continue;
       total[row.state] += 1;
       if (row.threadId === undefined) continue;
-      threads[row.threadId] ??= { running: 0, queued: 0 };
-      threads[row.threadId]![row.state] += 1;
+      const counts = threads.get(row.threadId) ?? { running: 0, queued: 0 };
+      counts[row.state] += 1;
+      threads.set(row.threadId, counts);
     }
   }
-  return { ...total, error: update.error, ...(namesThreads ? { threads } : {}) };
+  if (!namesThreads) return { ...total, error: update.error };
+  // Sorted so rows that only change order fingerprint the same and push no update.
+  const sorted = [...threads].toSorted(([a], [b]) => a.localeCompare(b));
+  return { ...total, error: update.error, threads: Object.fromEntries(sorted) };
 };
 
 const keyOf = (input: PollInput, panel: ProjectRuntimePanel) =>

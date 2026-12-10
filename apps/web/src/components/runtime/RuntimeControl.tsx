@@ -40,6 +40,7 @@ import { ThreadDetailsControl } from "../chat/ThreadDetailsControl";
 import { RuntimeIcon, runtimeStateLabel } from "./RuntimeIcon";
 import { IDLE_COUNTS_ATOM, QueueCounts } from "./RuntimeQueueCounts";
 import {
+  queueCountsPanel,
   runtimeLifecycleAction,
   runtimeServerLink,
   threadDetailsQueueCounts,
@@ -215,7 +216,7 @@ export function RuntimeControl(props: {
     { count },
     { one: part`${{ count }} server listening`, other: part`${{ count }} servers listening` },
   )}`;
-  const countsPanel = props.runtime.config?.panels?.find((panel) => panel.showInThreadDetails);
+  const countsPanel = queueCountsPanel(props.runtime.config);
   const ariaLabel = gt`Runtime: ${{ name: props.runtime.displayName }}, ${{ state: stateLabel }}`;
   return (
     <Popover open={open} onOpenChange={setOpen}>

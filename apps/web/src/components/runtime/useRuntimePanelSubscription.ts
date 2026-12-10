@@ -28,7 +28,6 @@ export function useRuntimePanelOnScreen(visible: boolean): boolean {
 export function runtimePanelSubscriptionInput(input: {
   readonly projectId: ProjectId;
   readonly runtimeId: ProjectRuntimeId;
-  /** Left out where no thread applies, such as a project's sidebar row. */
   readonly threadId?: ThreadId;
   readonly panel: ProjectRuntimePanel;
 }): RuntimePanelSubscriptionInput {

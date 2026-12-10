@@ -1,6 +1,7 @@
 import {
   RuntimePanelError,
   type DiscoveredLocalServer,
+  type ProjectRuntimeConfig,
   type ProjectRuntimeId,
   type ProjectRuntimePanelAction,
   type ProjectRuntimePathMapEntry,
@@ -76,6 +77,10 @@ export function rowTimeSource(row: RuntimePanelRow): RowTimeSource {
   if (row.endedAt !== undefined) return { kind: "ago", at: row.endedAt };
   return null;
 }
+
+/** The panel whose counts thread details and the sidebar show. */
+export const queueCountsPanel = (config: ProjectRuntimeConfig | undefined) =>
+  config?.panels?.find((panel) => panel.showInThreadDetails === true);
 
 export function threadQueueCount(
   counts: RuntimePanelCounts,
