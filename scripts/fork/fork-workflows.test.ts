@@ -274,3 +274,67 @@ describe("fork-sync-resolve.yml", () => {
     expect(text).not.toMatch(/rm -rf \.trusted\s*$/m);
   });
 });
+
+describe("fork-sync-resolve.yml verdicts", () => {
+  const resolveJobs = jobs(read(".github/workflows/fork-sync-resolve.yml"));
+  const stepNamed = (job: string, name: string) =>
+    steps(resolveJobs[job] ?? "").find((step) => step.includes(`name: ${name}\n`)) ?? "";
+  const runScript = (step: string) =>
+    (step.split(/^ {8}run: \|\n/m)[1] ?? "").replace(/^ {10}/gm, "");
+
+  const verdictFor = (input: {
+    readonly file?: string;
+    readonly changed: boolean;
+    readonly mode?: string;
+  }) => {
+    const dir = NodeFS.mkdtempSync(NodePath.join(NodeOS.tmpdir(), "fork-verdict-"));
+    if (input.file !== undefined) {
+      NodeFS.mkdirSync(NodePath.join(dir, "resolution"));
+      NodeFS.writeFileSync(NodePath.join(dir, "resolution/verdict.txt"), input.file);
+    }
+    const output = NodePath.join(dir, "output");
+    NodeChildProcess.execFileSync("bash", ["-c", runScript(stepNamed("publish", "Read verdict"))], {
+      cwd: dir,
+      env: {
+        ...process.env,
+        CHANGED: String(input.changed),
+        RESOLVE_MODE: input.mode ?? "resolve-checks",
+        GITHUB_OUTPUT: output,
+      },
+    });
+    return /^verdict=(.*)$/m.exec(NodeFS.readFileSync(output, "utf8"))?.[1];
+  };
+
+  it("lets only a stated low-risk verdict through, and treats anything unclear as needs-review", () => {
+    expect(verdictFor({ file: "low-risk\nbecause\n", changed: true })).toBe("low-risk");
+    expect(verdictFor({ file: "`low-risk`", changed: true })).toBe("low-risk");
+    expect(verdictFor({ file: "needs-review", changed: true })).toBe("needs-review");
+    expect(verdictFor({ file: "low-risk-ish", changed: true })).toBe("needs-review");
+    expect(verdictFor({ file: "$(touch pwned)", changed: true })).toBe("needs-review");
+    expect(verdictFor({ changed: true })).toBe("needs-review");
+    expect(verdictFor({ changed: false })).toBe("none");
+  });
+
+  it("re-runs only a checks failure the agent left uncommitted", () => {
+    expect(verdictFor({ file: "rerun", changed: false })).toBe("rerun");
+    expect(verdictFor({ file: "rerun", changed: true })).toBe("needs-review");
+    expect(verdictFor({ file: "rerun", changed: false, mode: "resolve-conflict" })).toBe(
+      "needs-review",
+    );
+  });
+
+  it("removes the fork-sync label before the push whose checks could merge the PR", () => {
+    const names = steps(resolveJobs.publish ?? "").map((step) => /name: (.*)\n/.exec(step)?.[1]);
+    const handOver = names.indexOf("Hand over to a human");
+    expect(handOver).toBeGreaterThan(names.indexOf("Read verdict"));
+    expect(handOver).toBeLessThan(names.indexOf("Verify and push"));
+    expect(stepNamed("publish", "Hand over to a human")).toContain("--remove-label fork-sync");
+  });
+
+  it("starts the daily release only after a merge, and never while paused", () => {
+    const start = stepNamed("merge", "Start the release");
+    expect(start).toContain("steps.merge.outputs.merged == 'true'");
+    expect(start).toContain("vars.FORK_PAUSE != 'true'");
+    expect(start).toContain("gh workflow run fork-daily-release.yml");
+  });
+});

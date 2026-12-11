@@ -184,7 +184,7 @@ describe("decide", () => {
     expect(f.sleeps).toHaveLength(2);
     expect(f.created).toHaveLength(1);
     expect(f.created[0]?.body).toContain(`<!-- fork-sync-resolve:attempt tag=${TAG} -->`);
-    expect(f.created[0]?.body).toContain("attempt 1 of 2");
+    expect(f.created[0]?.body).toContain(`attempt 1 of ${ATTEMPT_CAP}`);
   });
 
   it("gives up with none when mergeable stays null", async () => {
@@ -197,7 +197,7 @@ describe("decide", () => {
     expect(f.created).toHaveLength(0);
   });
 
-  it("caps at two attempts and posts the cap comment once", async () => {
+  it("caps the attempts and posts the cap comment once", async () => {
     const attempts = Array.from({ length: ATTEMPT_CAP }, () => attemptComment(TAG));
     const first = fake({ pulls: [basePull({ mergeable: false })], comments: attempts });
     await decide(input(first));
@@ -214,13 +214,13 @@ describe("decide", () => {
     expect(second.created).toHaveLength(0);
   });
 
-  it("lets a manual dispatch past the cap as attempt 3", async () => {
+  it("lets a manual dispatch past the cap as one more attempt", async () => {
     const attempts = Array.from({ length: ATTEMPT_CAP }, () => attemptComment(TAG));
     const f = fake({ pulls: [basePull({ mergeable: false })], comments: attempts });
     await decide(input(f, true));
     expect(f.outputs.action).toBe("resolve-conflict");
     expect(f.created).toHaveLength(1);
-    expect(f.created[0]?.body).toContain("attempt 3");
+    expect(f.created[0]?.body).toContain(`attempt ${ATTEMPT_CAP + 1}`);
   });
 
   it("merges a green run without commenting", async () => {
