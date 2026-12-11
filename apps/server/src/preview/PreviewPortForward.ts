@@ -33,7 +33,7 @@ export class PreviewPortForward extends Context.Service<
   }
 >()("t3/preview/PreviewPortForward") {}
 
-export const make = Effect.gen(function* PreviewPortForwardMake() {
+const make = Effect.gen(function* PreviewPortForwardMake() {
   const runtimes = yield* RuntimeService;
   const store = yield* ProjectionStoreV2;
 
