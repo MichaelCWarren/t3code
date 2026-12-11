@@ -838,7 +838,12 @@ it.layer(Layer.merge(NodeServices.layer, NodeCrypto.layerDigest))(
           { label: "equal", sourceUpTo: LATEST, macUpTo: LATEST },
           { label: "newer", sourceUpTo: LATEST, macUpTo: LATEST - 2 },
           { label: "mac-unknown", sourceUpTo: LATEST, macUpTo: LATEST, macExtraRow: true },
-          { label: "fork-ledger-row", sourceUpTo: LATEST, macUpTo: LATEST, volumeForkRow: true },
+          {
+            label: "fork-ledger-row",
+            sourceUpTo: LATEST - 1,
+            macUpTo: LATEST,
+            volumeForkRow: true,
+          },
         ] as const;
         for (const testCase of cases) {
           const volume = yield* createVolume({
@@ -848,8 +853,16 @@ it.layer(Layer.merge(NodeServices.layer, NodeCrypto.layerDigest))(
             extra:
               "volumeForkRow" in testCase
                 ? (sql) =>
-                    sql`INSERT INTO effect_sql_migrations (migration_id, name)
-                      VALUES (134, 'RuntimeStartApprovals')`.pipe(Effect.asVoid)
+                    Effect.gen(function* () {
+                      yield* sql`CREATE TABLE runtime_start_approvals (
+                        project_id TEXT NOT NULL,
+                        runtime_id TEXT NOT NULL,
+                        approved_at TEXT NOT NULL,
+                        PRIMARY KEY (project_id, runtime_id)
+                      )`;
+                      yield* sql`INSERT INTO effect_sql_migrations (migration_id, name)
+                        VALUES (134, 'RuntimeStartApprovals')`;
+                    })
                 : undefined,
           });
           const mac = yield* createMac({
@@ -886,7 +899,14 @@ it.layer(Layer.merge(NodeServices.layer, NodeCrypto.layerDigest))(
               assert.include(formatContainerImportPlan(plan), "migrated forward");
               break;
             }
-            case "fork-ledger-row":
+            case "fork-ledger-row": {
+              assert.equal(outcome._tag, "Success", testCase.label);
+              if (outcome._tag !== "Success") break;
+              assert.equal(outcome.success.plan.schema.sourceMigratedForward, true);
+              assert.equal(outcome.success.plan.schema.sourceMigrationsApplied.length, 1);
+              assert.equal(outcome.success.plan.schema.sourceRecordedLatest, LATEST - 1);
+              break;
+            }
             case "equal": {
               assert.equal(outcome._tag, "Success", testCase.label);
               if (outcome._tag !== "Success") break;

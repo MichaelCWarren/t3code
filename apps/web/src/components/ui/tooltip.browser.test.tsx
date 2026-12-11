@@ -117,14 +117,15 @@ it("keeps a held side popup in place when its trigger moves as the pointer enter
   await using screen = await render(
     <SharedTooltipProvider>
       <div className="group flex w-80 justify-end p-2">
-        {/* Like a sidebar row whose hover actions push its badge aside, then hide when the row loses hover. */}
+        {/* Like a sidebar row whose hover actions push its badge aside, then hide when the row loses hover.
+            The push clears the open popup off the pointer, or the popup would end the row's hover early. */}
         <SharedTooltipTrigger
           label="Linked pull request"
           side="right"
           align="start"
           sideOffset={0}
           holdPositionOnExit
-          render={<button type="button" className="group-hover:mr-24" />}
+          render={<button type="button" className="group-hover:mr-52" />}
         >
           Badge
         </SharedTooltipTrigger>

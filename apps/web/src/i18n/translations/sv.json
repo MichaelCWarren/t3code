@@ -1,5 +1,6 @@
 {
   "58340a699c9ec941": "Sidochatt",
+  "80b5e637e4e2b99b": "Kommentarer måste förankras på en rad i diffen.",
   "ee478f4526b4ca8f": "Tråd",
   "e059497cb4d3306a": ["Tråd på ", ["machine"]],
   "921d084f1108785b": "Dator",
@@ -3862,7 +3863,6 @@
   "8596c2ed86e11334": "Ogiltigt svar från talströmmen.",
   "f821e2d5a7b9f13b": "Röstanslutningen stängdes. Spela in igen.",
   "08a665e9d68c0120": "Kunde inte ansluta till livetranskribering.",
-  "83d4b58f3b272668": "Röstinspelningar är begränsade till fem minuter.",
   "e5dd1bc7e06d05c5": "Kunde inte skicka ljud från mikrofonen.",
   "2aa7bc5b038bc9b2": "Kunde inte slutföra livetranskriberingen.",
   "35bce3e0c031e2f9": "Kontextkomprimeringen misslyckades",
@@ -5687,7 +5687,6 @@
   "b6696b946a92478c": [["name"], " (installation, när klar)"],
   "28876a1af0f91aaf": [["name"], " (installation)"],
   "88cabe9d3d76aa3c": [["name"], " (när klar)"],
-  "b0bd287961feaded": [["name"], " (på värden)"],
   "1d532ae8b2574e59": [
     "Den här prompten är längre än ",
     ["maxLength"],
@@ -6343,6 +6342,9 @@
   "7d4bb884e519b298": "Filerna kopieras när kloningen är klar. Mappar som git ignorerar helt, som node_modules, utelämnas.",
   "10da7d087cc8511f": "Stäng",
   "68c3fc91482c027e": "Stäng (Esc)",
+  "cfbdf75fdb0c8102": "Anpassat gränssnitt",
+  "3fe91fa543770231": "Konfigurera…",
+  "a348c948219c6dbf": "Återställ det medföljande gränssnittet",
   "9cf217639b7829ef": "Växla huvudsidofält",
   "5a5871ff4f304d82": ["Växla huvudsidofält (", ["shortcut"], ")"],
   "3d57efc5e941cd4b": "Trådar",
@@ -8525,8 +8527,6 @@
   "ac049cf1be6726fc": "Kommando",
   "7de9d2f24736adbc": "Förhandsvisnings-URL (valfritt)",
   "70b6c86afbdf0aad": "Öppna den här URL:en i appens förhandsvisning när åtgärden körs.",
-  "e3576a9791a95192": "Kör på värden",
-  "ac252675fcd95d0c": "När projektet körs i en dev container eller annan körmiljö öppnas den här åtgärden i en värdterminal i stället. Värdåtgärder körs bara när du startar dem.",
   "77653142b03d1f67": "Kör automatiskt när en worktree skapas",
   "14b0d0551eb4b4dc": "Vänta tills den är klar innan agenten startar",
   "7f8696ec0b38b0db": "Kör i trådens worktree när tråden blir klar",
@@ -17383,16 +17383,6 @@
     },
     ". Om du stänger av det stoppas alla gästlänkar."
   ],
-  "bff0033ea41eb38e": [
-    "Låt agenter här arbeta på dina andra datorer, och deras här. Aktivera det på varje dator och länka dem sedan under",
-    " ",
-    {
-      "t": "Link",
-      "i": 1,
-      "c": "Anslutningar"
-    },
-    ". När det är av startar inget nytt via en länk; pågående uppgifter slutförs."
-  ],
   "ce6a3933a976ac7e": [
     "Låt enhetspanelen hyra simulatorer och emulatorer från din egen",
     " ",
@@ -17687,7 +17677,6 @@
   ],
   "1a63f2163cf122a4": "konfiguration",
   "cb07d6a2663a0d1d": "Inga åtgärder konfigurerade.",
-  "edd4966cf8c260ce": "på värden",
   "b6153d9339da71e2": "vid klar",
   "bb6cd3da051f9de8": "förhandsvisning · endast skrivbord",
   "1b183aaa62d2de13": "Kommandon som körs i projektets utcheckning eller dess worktree, med valfria kortkommandon.",
@@ -20970,7 +20959,6 @@
   "c5fe746ec731243f": "tillgänglighet a11y skärmläsare nvda jaws voiceover orca skärmläsaren tal meddela läs upp meddelanden aktivitet steg",
   "6a6e92b79568d715": "tillgänglighet a11y skärmläsare nvda jaws voiceover orca skärmläsaren fönstertitel fliktitel alt tab aktivitetsfält trådstatus ordning arbetar godkännande",
   "88a0f175a2ee5030": "beta dela gäst bjud in länk kollega titta t3 connect tunnel",
-  "5100b41c18d510a4": "beta länka en annan dator vps peer agenter arbetar där delegera",
   "250a9fc4b7e8bbda": "beta arbetsflöde workflow beständiga körningar automatisering steg schema webhook mapp",
   "ad9c3407cab83d7a": "arbetsflöde historik lagring ta bort gamla överhoppade körningar webhook workflow history retention skipped runs",
   "7e4e0b984dd8e00d": "beta tabb autokomplettering förutsäg nästa meddelande claude codex spöktext",
@@ -23067,6 +23055,10 @@
   "39b83a62239554fc": "Återställ riktning för användningsgränsstaplar till standard",
   "1d28859f957f9a4b": "Använt",
   "4817dcff4ca87b3a": [["elapsed"], " % använt vid det här laget"],
+  "b0bd287961feaded": [["name"], " (på värden)"],
+  "e3576a9791a95192": "Kör på värden",
+  "ac252675fcd95d0c": "När projektet körs i en dev container eller annan körmiljö öppnas den här åtgärden i en värdterminal i stället. Värdåtgärder körs bara när du startar dem.",
+  "edd4966cf8c260ce": "på värden",
   "27497315b7634b2b": [
     [
       "count",

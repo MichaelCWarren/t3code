@@ -2412,8 +2412,6 @@
   "7649181bd2173f19": "Automático",
   "1c3550ca6f3e631a": "Os agentes também relatam por conta própria os problemas que encontram no T3 Code.",
   "7f4410b72f4ab572": ["Beta: ", ["feature"]],
-  "1c1929d5704758d3": "Ambientes vinculados",
-  "c7bf5f50c9f01bd4": "Permite que os agentes de uma máquina trabalhem nas suas outras máquinas, e os delas nela. Ative em cada máquina. Enquanto desativado, nada novo começa por um vínculo; as tarefas em execução terminam.",
   "eaa192350a5a77de": "Checkout rápido de worktree",
   "852caba091be79ab": "No Mac, clona novos worktrees a partir de um checkout em cache na pasta T3 home em vez de gravar cada arquivo. Usa o checkout normal do Git quando não consegue. Desativar exclui o cache.",
   "6bcab932555ed08c": "Os relatórios vão para a equipe do T3. Um relatório que você pede é mostrado primeiro para você em um cartão, com um resumo dos turnos recentes. Ative \"Incluir a conversa\" nele para adicionar as mensagens dos turnos de que o relatório trata.",
@@ -5267,26 +5265,6 @@
       {
         "one": ["Tentou pedir ", ["count"], " segredo"],
         "other": ["Tentou pedir ", ["count"], " segredos"]
-      }
-    ]
-  ],
-  "27497315b7634b2b": [
-    [
-      "count",
-      "plural",
-      {
-        "one": ["Executou ", ["count"], " comando do host"],
-        "other": ["Executou ", ["count"], " comandos do host"]
-      }
-    ]
-  ],
-  "89998382e3e2e264": [
-    [
-      "count",
-      "plural",
-      {
-        "one": ["Tentou executar ", ["count"], " comando do host"],
-        "other": ["Tentou executar ", ["count"], " comandos do host"]
       }
     ]
   ],
@@ -8282,7 +8260,6 @@
   "8596c2ed86e11334": "Resposta inválida do stream de fala.",
   "f821e2d5a7b9f13b": "A conexão de voz foi encerrada. Grave novamente.",
   "08a665e9d68c0120": "Não foi possível conectar à transcrição ao vivo.",
-  "83d4b58f3b272668": "As gravações de voz são limitadas a cinco minutos.",
   "e5dd1bc7e06d05c5": "Não foi possível enviar o áudio do microfone.",
   "2aa7bc5b038bc9b2": "Não foi possível concluir a transcrição ao vivo.",
   "35bce3e0c031e2f9": "Falha ao compactar o contexto",
@@ -10087,7 +10064,6 @@
   "b6696b946a92478c": [["name"], " (setup, ao concluir)"],
   "28876a1af0f91aaf": [["name"], " (setup)"],
   "88cabe9d3d76aa3c": [["name"], " (ao concluir)"],
-  "b0bd287961feaded": [["name"], " (no host)"],
   "1d532ae8b2574e59": [
     "Este prompt tem mais de ",
     ["maxLength"],
@@ -12735,7 +12711,6 @@
   "7635dd64bbbe10ec": "Abrir automação",
   "36e611becc48c0fc": "Nenhum script do projeto",
   "e4cc0c9d2dab4b7a": "Este projeto ainda não tem scripts salvos",
-  "17630a85cda3089e": "Roda no host. Inicie pelo app web ou desktop.",
   "ff14af278ec777a8": ["Dispensar a mensagem de ", ["guestName"]],
   "8f08cbfce09b2162": ["Enviar a mensagem de ", ["guestName"]],
   "fc276e57fc0e5c99": "Não foi possível compartilhar o link",
@@ -14113,5 +14088,27 @@
       "plural",
       { "one": [["count"], " em execução"], "other": [["count"], " em execução"] }
     ]
-  ]
+  ],
+  "27497315b7634b2b": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Executou ", ["count"], " comando do host"],
+        "other": ["Executou ", ["count"], " comandos do host"]
+      }
+    ]
+  ],
+  "89998382e3e2e264": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Tentou executar ", ["count"], " comando do host"],
+        "other": ["Tentou executar ", ["count"], " comandos do host"]
+      }
+    ]
+  ],
+  "b0bd287961feaded": [["name"], " (no host)"],
+  "17630a85cda3089e": "Roda no host. Inicie pelo app web ou desktop."
 }

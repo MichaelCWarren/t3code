@@ -1,5 +1,6 @@
 {
   "58340a699c9ec941": "Side chat",
+  "80b5e637e4e2b99b": "Comments must be anchored to a line within the diff.",
   "ee478f4526b4ca8f": "Thread",
   "e059497cb4d3306a": ["Thread on ", ["machine"]],
   "921d084f1108785b": "Machine",
@@ -3792,7 +3793,6 @@
   "8596c2ed86e11334": "Invalid speech stream response.",
   "f821e2d5a7b9f13b": "The voice connection closed. Please record again.",
   "08a665e9d68c0120": "Could not connect to live transcription.",
-  "83d4b58f3b272668": "Voice recordings are limited to five minutes.",
   "e5dd1bc7e06d05c5": "Could not send microphone audio.",
   "2aa7bc5b038bc9b2": "Could not finish live transcription.",
   "35bce3e0c031e2f9": "Context compaction failed",
@@ -5617,7 +5617,6 @@
   "b6696b946a92478c": [["name"], " (setup, on settle)"],
   "28876a1af0f91aaf": [["name"], " (setup)"],
   "88cabe9d3d76aa3c": [["name"], " (on settle)"],
-  "b0bd287961feaded": [["name"], " (on host)"],
   "1d532ae8b2574e59": [
     "This prompt is longer than ",
     ["maxLength"],
@@ -6270,6 +6269,9 @@
   "7d4bb884e519b298": "Files are copied after the clone finishes. Folders git ignores whole, like node_modules, are left out.",
   "10da7d087cc8511f": "Close",
   "68c3fc91482c027e": "Close (Esc)",
+  "cfbdf75fdb0c8102": "Custom frontend",
+  "3fe91fa543770231": "Configure…",
+  "a348c948219c6dbf": "Restore bundled frontend",
   "9cf217639b7829ef": "Toggle main sidebar",
   "5a5871ff4f304d82": ["Toggle main sidebar (", ["shortcut"], ")"],
   "3d57efc5e941cd4b": "Threads",
@@ -8429,8 +8431,6 @@
   "ac049cf1be6726fc": "Command",
   "7de9d2f24736adbc": "Preview URL (optional)",
   "70b6c86afbdf0aad": "Open this URL in the in-app preview when this action runs.",
-  "e3576a9791a95192": "Run on the host",
-  "ac252675fcd95d0c": "When the project runs in a dev container or other runtime, this action opens in a host terminal instead. Host actions only run when you start them.",
   "77653142b03d1f67": "Run automatically on worktree creation",
   "14b0d0551eb4b4dc": "Wait for it to finish before the agent starts",
   "7f8696ec0b38b0db": "Run in the thread's worktree when the thread settles",
@@ -17272,16 +17272,6 @@
     },
     ". Turning it off stops every guest link."
   ],
-  "bff0033ea41eb38e": [
-    "Let agents here work on your other machines, and theirs here. Turn it on for each machine, then link them in",
-    " ",
-    {
-      "t": "Link",
-      "i": 1,
-      "c": "Connections"
-    },
-    ". While off, nothing new starts over a link; running tasks finish."
-  ],
   "ce6a3933a976ac7e": [
     "Let the Device panel lease simulators and emulators from your own",
     " ",
@@ -17576,7 +17566,6 @@
   ],
   "1a63f2163cf122a4": "setup",
   "cb07d6a2663a0d1d": "No actions configured.",
-  "edd4966cf8c260ce": "on host",
   "b6153d9339da71e2": "on settle",
   "bb6cd3da051f9de8": "preview · desktop only",
   "1b183aaa62d2de13": "Commands that run in this project's checkout or its worktree, with optional shortcuts.",
@@ -20820,7 +20809,6 @@
   "c5fe746ec731243f": "accessibility a11y screen reader nvda jaws voiceover orca narrator speech announce read aloud messages activity steps",
   "6a6e92b79568d715": "accessibility a11y screen reader nvda jaws voiceover orca narrator window title tab title alt tab taskbar thread status order working approval",
   "88a0f175a2ee5030": "beta share guest invite link teammate watch t3 connect tunnel",
-  "5100b41c18d510a4": "beta link another machine vps peer agents work there delegate",
   "250a9fc4b7e8bbda": "beta workflow durable runs automation steps schedule webhook folder",
   "ad9c3407cab83d7a": "workflow history retention delete old skipped runs webhook",
   "7e4e0b984dd8e00d": "beta tab autocomplete predict next message claude codex ghost text",
@@ -22926,6 +22914,10 @@
   "39b83a62239554fc": "Reset usage limit bar direction to default",
   "1d28859f957f9a4b": "Used",
   "4817dcff4ca87b3a": [["elapsed"], "% used by now"],
+  "b0bd287961feaded": [["name"], " (on host)"],
+  "e3576a9791a95192": "Run on the host",
+  "ac252675fcd95d0c": "When the project runs in a dev container or other runtime, this action opens in a host terminal instead. Host actions only run when you start them.",
+  "edd4966cf8c260ce": "on host",
   "27497315b7634b2b": [
     [
       "count",

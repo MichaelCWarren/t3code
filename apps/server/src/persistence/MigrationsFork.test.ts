@@ -12,7 +12,7 @@ import { runServicePreflight } from "../cloud/servicePreflight.ts";
 import { SERVICE_LAUNCHER_PROTOCOL } from "../cloud/serviceProtocol.ts";
 import { BUILD_MIGRATION_HEAD, databaseMigrationHead } from "./databaseMigrationHead.ts";
 import { hasPendingMigrations, migrationManifest, runMigrations } from "./Migrations.ts";
-import { forkMigrationManifest } from "./MigrationsFork.ts";
+import { forkMigrationManifest, reconcileForkMigrationLedger } from "./MigrationsFork.ts";
 
 const history = (table: string) =>
   Effect.gen(function* () {
@@ -68,6 +68,7 @@ it.effect("moves a fork database's recorded 134 into the fork ledger", () =>
     const sql = yield* SqlClient.SqlClient;
     yield* runMigrations();
     yield* sql`DROP TABLE fork_sql_migrations`;
+    yield* sql`DELETE FROM effect_sql_migrations WHERE migration_id = 134`;
     yield* sql`
       INSERT INTO effect_sql_migrations (migration_id, created_at, name)
       VALUES (134, '2026-01-02 03:04:05', 'RuntimeStartApprovals')
@@ -96,6 +97,7 @@ it.effect("tolerates both ledgers holding the moved migration", () =>
   Effect.gen(function* () {
     const sql = yield* SqlClient.SqlClient;
     yield* runMigrations();
+    yield* sql`DELETE FROM effect_sql_migrations WHERE migration_id = 134`;
     yield* sql`
       INSERT INTO effect_sql_migrations (migration_id, name) VALUES (134, 'RuntimeStartApprovals')
     `;
@@ -112,15 +114,13 @@ it.effect("leaves another migration recorded at 134 alone", () =>
     const sql = yield* SqlClient.SqlClient;
     yield* runMigrations();
     yield* sql`
-      INSERT INTO effect_sql_migrations (migration_id, name) VALUES (134, 'SomeUpstreamMigration')
+      UPDATE effect_sql_migrations SET name = 'SomeUpstreamMigration' WHERE migration_id = 134
     `;
 
-    yield* runMigrations();
+    assert.deepStrictEqual(yield* reconcileForkMigrationLedger(), []);
 
-    assert.deepStrictEqual(yield* history("effect_sql_migrations"), [
-      ...migrationManifest,
-      [134, "SomeUpstreamMigration"],
-    ]);
+    const rows = yield* history("effect_sql_migrations");
+    assert.deepStrictEqual(rows.at(-1), [134, "SomeUpstreamMigration"]);
   }).pipe(Effect.provide(memoryDatabase)),
 );
 
@@ -136,7 +136,7 @@ it.layer(NodeServices.layer)("fork ledger mirror", (it) => {
       const db = new NodeSqlite.DatabaseSync(databasePath);
       db.exec("CREATE TABLE effect_sql_migrations (migration_id INTEGER PRIMARY KEY, name TEXT)");
       const insert = db.prepare("INSERT INTO effect_sql_migrations VALUES (?, ?)");
-      for (const [id, name] of migrationManifest) insert.run(id, name);
+      for (const [id, name] of migrationManifest) if (id !== 134) insert.run(id, name);
       insert.run(134, "RuntimeStartApprovals");
       const preflight = () =>
         runServicePreflight({ databasePath, launcherProtocol: SERVICE_LAUNCHER_PROTOCOL });
@@ -149,7 +149,10 @@ it.layer(NodeServices.layer)("fork ledger mirror", (it) => {
       );
       const blocked = preflight();
       assert.strictEqual(blocked.status, "blocked");
-      assert.include(blocked.status === "blocked" ? blocked.reason : "", "134_FromNightly");
+      assert.include(
+        blocked.status === "blocked" ? blocked.reason : "",
+        "134_RefreshLinkLabelSearchText",
+      );
       db.close();
     }),
   );

@@ -2382,8 +2382,6 @@
   "7649181bd2173f19": "Automatic",
   "1c3550ca6f3e631a": "Agents also report T3 Code problems they hit on their own.",
   "7f4410b72f4ab572": ["Beta: ", ["feature"]],
-  "1c1929d5704758d3": "Linked environments",
-  "c7bf5f50c9f01bd4": "Let agents on a machine work on your other machines, and theirs on it. Turn it on for each machine. While off, nothing new starts over a link; running tasks finish.",
   "eaa192350a5a77de": "Fast worktree checkout",
   "852caba091be79ab": "On a Mac, clone new worktrees from a checkout cached in the T3 home folder instead of writing every file. Uses Git’s normal checkout when it can’t. Turning it off deletes the cache.",
   "6bcab932555ed08c": "Reports go to the T3 team. A report you ask for is shown to you first in a card, with an outline of recent turns. Turn on Include the conversation there to add the messages of the turns the report is about.",
@@ -5183,26 +5181,6 @@
       {
         "one": ["Tried to ask for ", ["count"], " secret"],
         "other": ["Tried to ask for ", ["count"], " secrets"]
-      }
-    ]
-  ],
-  "27497315b7634b2b": [
-    [
-      "count",
-      "plural",
-      {
-        "one": ["Ran ", ["count"], " host command"],
-        "other": ["Ran ", ["count"], " host commands"]
-      }
-    ]
-  ],
-  "89998382e3e2e264": [
-    [
-      "count",
-      "plural",
-      {
-        "one": ["Tried to run ", ["count"], " host command"],
-        "other": ["Tried to run ", ["count"], " host commands"]
       }
     ]
   ],
@@ -8123,7 +8101,6 @@
   "8596c2ed86e11334": "Invalid speech stream response.",
   "f821e2d5a7b9f13b": "The voice connection closed. Please record again.",
   "08a665e9d68c0120": "Could not connect to live transcription.",
-  "83d4b58f3b272668": "Voice recordings are limited to five minutes.",
   "e5dd1bc7e06d05c5": "Could not send microphone audio.",
   "2aa7bc5b038bc9b2": "Could not finish live transcription.",
   "35bce3e0c031e2f9": "Context compaction failed",
@@ -9928,7 +9905,6 @@
   "b6696b946a92478c": [["name"], " (setup, on settle)"],
   "28876a1af0f91aaf": [["name"], " (setup)"],
   "88cabe9d3d76aa3c": [["name"], " (on settle)"],
-  "b0bd287961feaded": [["name"], " (on host)"],
   "1d532ae8b2574e59": [
     "This prompt is longer than ",
     ["maxLength"],
@@ -12542,7 +12518,6 @@
   "7635dd64bbbe10ec": "Open automation",
   "36e611becc48c0fc": "No project scripts",
   "e4cc0c9d2dab4b7a": "This project has no saved scripts yet",
-  "17630a85cda3089e": "Runs on the host. Start it from the web or desktop app.",
   "ff14af278ec777a8": ["Dismiss message from ", ["guestName"]],
   "8f08cbfce09b2162": ["Send message from ", ["guestName"]],
   "fc276e57fc0e5c99": "Could not share the link",
@@ -13906,5 +13881,27 @@
   ],
   "7a101aceb8045610": [
     ["count", "plural", { "one": [["count"], " running"], "other": [["count"], " running"] }]
-  ]
+  ],
+  "27497315b7634b2b": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Ran ", ["count"], " host command"],
+        "other": ["Ran ", ["count"], " host commands"]
+      }
+    ]
+  ],
+  "89998382e3e2e264": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Tried to run ", ["count"], " host command"],
+        "other": ["Tried to run ", ["count"], " host commands"]
+      }
+    ]
+  ],
+  "b0bd287961feaded": [["name"], " (on host)"],
+  "17630a85cda3089e": "Runs on the host. Start it from the web or desktop app."
 }
