@@ -82,6 +82,11 @@ model.
   start when the approval is missing or stale, or after an explicit Stop, and Stops persist across
   restarts. `t3_runtime_control start` needs an existing approval and never undoes a person's
   Stop. The same lint rule keeps the write side out of MCP tools.
+- **A container port forward listens only on the server host's `127.0.0.1`, and only while its
+  runtime is running** (started under the approval rule above). Any local OS user on that host can
+  connect to it, as with `dev forward`.
+  [`RuntimePortRelay`](../../apps/server/src/projectRuntimes/RuntimePortRelay.ts) holds the
+  listeners.
 - **A host command runs only if a person saved it in a runtime's `hostCommands` in server
   settings.** `t3_host_command` takes only a name; repository files (`t3.json` included) cannot
   define host commands, and no MCP tool writes them. Saving one trusts every agent of a project

@@ -4,7 +4,7 @@ const PROGRESS_LINE_MAX_LENGTH = 200;
 // A command may write for minutes without a line ending; only its tail matters.
 const PARTIAL_LINE_MAX_LENGTH = 4_096;
 
-export function splitOutputLines(
+function splitOutputLines(
   partialLine: string,
   text: string,
 ): { readonly lines: ReadonlyArray<string>; readonly partialLine: string } {

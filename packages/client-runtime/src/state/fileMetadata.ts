@@ -45,6 +45,7 @@ interface FileMetadataInput {
 class FileMetadataRequest extends Request.Class<
   {
     path: string;
+    threadId?: ThreadId;
     session: RpcSession;
     supervisor: EnvironmentSupervisor.EnvironmentSupervisor["Service"];
     retained?: RetainedMetadata;
@@ -56,6 +57,8 @@ class FileMetadataRequest extends Request.Class<
 export function createFileMetadataAtoms<R, E>(
   runtime: Atom.AtomRuntime<EnvironmentRegistry | R, E>,
 ) {
+  // shortcut: keyed by path, not thread, so one runtime thread's mapped entry can answer another's for up to the stale time;
+  // key by thread if runtime and host threads show the same absolute paths side by side.
   const cache = new WeakMap<RpcSession, Map<string, CachedMetadata>>();
   const invalidationVersions = new WeakMap<RpcSession, number>();
   const inFlight = new WeakMap<RpcSession, Map<string, Set<{ valid: boolean }>>>();
@@ -127,8 +130,9 @@ export function createFileMetadataAtoms<R, E>(
     runAll: Effect.fnUntraced(function* (entries) {
       const session = entries[0].request.session;
       let pending = [...entries];
-      while (pending.length > 0) {
-        const paths = [...new Set(pending.map((entry) => entry.request.path))];
+      const runBatch = Effect.fnUntraced(function* (batch: typeof pending) {
+        const threadId = batch[0]?.request.threadId;
+        const paths = [...new Set(batch.map((entry) => entry.request.path))];
         let requests = inFlight.get(session);
         if (!requests) {
           requests = new Map();
@@ -141,8 +145,11 @@ export function createFileMetadataAtoms<R, E>(
           active.add(token);
         }
         const activeRequests = requests;
-        pending = yield* Effect.gen(function* () {
-          const result = yield* request(WS_METHODS.filesystemGetMetadata, { paths }).pipe(
+        return yield* Effect.gen(function* () {
+          const result = yield* request(WS_METHODS.filesystemGetMetadata, {
+            paths,
+            ...(threadId ? { threadId } : {}),
+          }).pipe(
             Effect.provideService(
               EnvironmentSupervisor.EnvironmentSupervisor,
               entries[0].request.supervisor,
@@ -151,7 +158,7 @@ export function createFileMetadataAtoms<R, E>(
           const now = yield* Clock.currentTimeMillis;
           const byPath = new Map(paths.map((path, index) => [path, result.entries[index] ?? null]));
           const retry: typeof pending = [];
-          for (const entry of pending) {
+          for (const entry of batch) {
             // Retry only paths invalidated during this request. Never retain the
             // old response or complete a waiting chip with pre-write metadata.
             if (!tokens.get(entry.request.path)!.valid) {
@@ -178,6 +185,18 @@ export function createFileMetadataAtoms<R, E>(
             }),
           ),
         );
+      });
+      while (pending.length > 0) {
+        // One RPC per thread: the server maps paths through that thread's runtime.
+        const byThread = new Map<string | undefined, typeof pending>();
+        for (const entry of pending) {
+          const group = byThread.get(entry.request.threadId);
+          if (group) group.push(entry);
+          else byThread.set(entry.request.threadId, [entry]);
+        }
+        pending = (yield* Effect.forEach([...byThread.values()], runBatch, {
+          concurrency: "unbounded",
+        })).flat();
       }
     }),
   });
@@ -213,6 +232,7 @@ export function createFileMetadataAtoms<R, E>(
       return yield* Effect.request(
         new FileMetadataRequest({
           path: input.path,
+          ...(input.threadId ? { threadId: input.threadId } : {}),
           session: session.value,
           supervisor,
           ...(retained ? { retained } : {}),

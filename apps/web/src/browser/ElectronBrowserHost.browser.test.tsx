@@ -7,6 +7,7 @@ import {
   type DesktopPreviewBridge,
   type PreviewSessionSnapshot,
 } from "@t3tools/contracts";
+import { PREVIEW_PORT_FORWARD_FAILED_CODE } from "@t3tools/shared/preview";
 import { describe, expect, it, vi } from "vite-plus/test";
 
 import { act, fakeTimers, render } from "../../test/render";
@@ -160,5 +161,35 @@ describe("ElectronBrowserHost", () => {
     const after = webviews();
     expect(after).toHaveLength(2);
     expect(after.every((node, index) => node.isSameNode(before[index]!))).toBe(true);
+  });
+
+  it("mounts a forward-failed tab blank and keeps the URL of any other load failure", async () => {
+    using _state = setup();
+    const failed = (tabId: string, code: number): PreviewSessionSnapshot => ({
+      ...snapshot(tabId, "2026-01-01T00:00:01.000Z"),
+      navStatus: {
+        _tag: "LoadFailed",
+        url: "http://localhost:5173/",
+        title: "",
+        code,
+        description: "failed",
+      },
+    });
+    reconcilePreviewServerSessions(threadRef, {
+      sessions: [
+        failed("tab_forward", PREVIEW_PORT_FORWARD_FAILED_CODE),
+        failed("tab_other", -102),
+      ],
+      serverEpoch: "server-a",
+      revision: 1,
+    });
+    await using screen = await renderHost();
+
+    const src = (tabId: string) =>
+      screen.container
+        .querySelector(`webview[data-preview-server-tab="${tabId}"]`)
+        ?.getAttribute("src");
+    expect(src("tab_forward")).toBe("about:blank");
+    expect(src("tab_other")).toBe("http://localhost:5173/");
   });
 });

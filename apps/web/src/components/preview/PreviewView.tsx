@@ -25,6 +25,7 @@ import {
   type PreviewAdjustInput,
 } from "@t3tools/contracts";
 import {
+  isPortForwardFailure,
   normalizePreviewUrl,
   isPreviewUrlNormalizationError,
   resolveAddressBarInput,
@@ -365,7 +366,11 @@ export function PreviewView({
 
   const handleRefresh = () => {
     if (isServerTab) serverSurfaceRef.current?.reload();
-    else if (previewBridge && runtimeTabId) void previewBridge.refresh(runtimeTabId);
+    else if (previewBridge && runtimeTabId) {
+      // The webview is blank for a failed forward, so reloading it would retry nothing.
+      if (isPortForwardFailure(navStatus)) void previewBridge.navigate(runtimeTabId, navStatus.url);
+      else void previewBridge.refresh(runtimeTabId);
+    }
   };
 
   const handleStopLoading = () => {

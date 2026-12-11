@@ -51,7 +51,10 @@ const decodePreHttpUsageLimitSources = Schema.decodeUnknownSync(
   ),
 );
 
-const devRuntime = PROJECT_RUNTIME_PRESETS.find((preset) => preset.id === "dev")!.runtime;
+const devRuntime = {
+  ...PROJECT_RUNTIME_PRESETS.find((preset) => preset.id === "dev")!.runtime,
+  pathMap: [],
+};
 const devRuntimeId = ProjectRuntimeId.make("dev");
 
 const decodeServerSettings = Schema.decodeUnknownEffect(ServerSettings);

@@ -2,6 +2,7 @@ import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { it } from "@effect/vitest";
 import { type PreviewEvent, ThreadId } from "@t3tools/contracts";
+import { PREVIEW_PORT_FORWARD_FAILED_CODE } from "@t3tools/shared/preview";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as PubSub from "effect/PubSub";
@@ -9,6 +10,7 @@ import { expect } from "vite-plus/test";
 
 import * as ServerConfig from "../config.ts";
 import * as PreviewManager from "./Manager.ts";
+import { PreviewPortForward, PreviewPortForwardError } from "./PreviewPortForward.ts";
 
 const DRAIN_LIMIT = 100;
 
@@ -30,13 +32,43 @@ const collectEvents = Effect.gen(function* () {
   return collector;
 }).pipe(Effect.withSpan("preview.test.collectEvents"));
 
+let forwardFailure: PreviewPortForwardError | undefined;
+
 const layer = PreviewManager.layer.pipe(
+  Layer.provide(
+    Layer.succeed(PreviewPortForward, {
+      ensure: () => (forwardFailure ? Effect.fail(forwardFailure) : Effect.void),
+    }),
+  ),
   Layer.provide(ServerConfig.layerTest(process.cwd(), { prefix: "t3-preview-manager-" })),
   Layer.provide(NodeCrypto.layer),
   Layer.provide(NodeServices.layer),
 );
 
 it.layer(layer)("PreviewManager", (it) => {
+  it.effect("opens as LoadFailed when the port forward fails", () =>
+    Effect.gen(function* () {
+      const manager = yield* PreviewManager.PreviewManager;
+      const collector = yield* collectEvents;
+      const failure = new PreviewPortForwardError({ port: 5173, reason: "in-use", cause: "x" });
+      forwardFailure = failure;
+      const snapshot = yield* manager
+        .open({ threadId: freshThreadId(), url: "localhost:5173" })
+        .pipe(Effect.ensuring(Effect.sync(() => void (forwardFailure = undefined))));
+      expect(snapshot.navStatus).toMatchObject({
+        _tag: "LoadFailed",
+        url: "http://localhost:5173/",
+        code: PREVIEW_PORT_FORWARD_FAILED_CODE,
+        description: failure.message,
+      });
+      const events = yield* collector.drain;
+      expect(events).toHaveLength(1);
+      expect(events[0]?.type === "opened" && events[0].snapshot.navStatus).toEqual(
+        snapshot.navStatus,
+      );
+    }),
+  );
+
   it.effect("opens a session and emits opened with normalized URL", () =>
     Effect.gen(function* () {
       const threadId = freshThreadId();
