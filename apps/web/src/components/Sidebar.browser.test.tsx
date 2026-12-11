@@ -803,6 +803,7 @@ describe("sidebar thread card layout", () => {
           "environment",
           "terminals",
           "subagents",
+          "runtimeQueue",
           "pullRequest",
           "issues",
         ],
