@@ -244,6 +244,7 @@ jobs:
               printf -- '- Failed log: .t3/fork-sync/failed-checks.log\n'
             fi
             printf -- '- Summary path: .t3/fork-sync/summary.md\n'
+            printf -- '- Verdict path: .t3/fork-sync/verdict.txt\n'
             printf -- '- Attempt: %s\n' "$ATTEMPT"
           } > "$RUNNER_TEMP/prompt.md"
           delimiter="PROMPT_$(openssl rand -hex 16)"
@@ -299,6 +300,7 @@ jobs:
           path: |
             .t3/fork-sync/resolution.bundle
             .t3/fork-sync/summary.md
+            .t3/fork-sync/verdict.txt
           include-hidden-files: true
           if-no-files-found: ignore
           retention-days: 7
@@ -333,8 +335,57 @@ jobs:
           name: fork-sync-resolution
           path: resolution
 
+      # Only the verdict's first word is read: the agent writes the file, so nothing else from it
+      # reaches a shell or the merge decision.
+      - id: verdict
+        name: Read verdict
+        shell: bash
+        env:
+          CHANGED: ${{ needs.resolve.outputs.changed }}
+          RESOLVE_MODE: ${{ needs.decide.outputs.action }}
+        run: |
+          set -uo pipefail
+          verdict=none
+          if [ -f resolution/verdict.txt ]; then
+            verdict="$(head -n 1 resolution/verdict.txt | tr -d '[:space:]`')"
+          elif [ "$CHANGED" = "true" ]; then
+            verdict=needs-review
+          fi
+          case "$verdict" in
+            none | low-risk | needs-review) ;;
+            rerun)
+              if [ "$CHANGED" = "true" ] || [ "$RESOLVE_MODE" != "resolve-checks" ]; then
+                verdict=needs-review
+              fi
+              ;;
+            *) verdict=needs-review ;;
+          esac
+          echo "verdict=$verdict" >> "$GITHUB_OUTPUT"
+
+      # Before the push, so the checks it starts can never merge a PR handed to a human.
+      - name: Hand over to a human
+        if: steps.verdict.outputs.verdict == 'needs-review'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR: ${{ needs.decide.outputs.pr }}
+        run: gh pr edit "$PR" --repo "$GITHUB_REPOSITORY" --remove-label fork-sync
+
+      - id: rerun
+        name: Re-run failed checks
+        if: steps.verdict.outputs.verdict == 'rerun'
+        env:
+          GH_TOKEN: ${{ secrets.FORK_SYNC_TOKEN }}
+          FAILED_RUN_ID: ${{ needs.decide.outputs.failed_run_id }}
+        run: |
+          if gh run rerun "$FAILED_RUN_ID" --repo "$GITHUB_REPOSITORY" --failed; then
+            echo "rerun=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "rerun=false" >> "$GITHUB_OUTPUT"
+          fi
+
       - id: push
         name: Verify and push
+        if: steps.verdict.outputs.verdict != 'rerun'
         shell: bash
         env:
           FORK_SYNC_TOKEN: ${{ secrets.FORK_SYNC_TOKEN }}
@@ -405,18 +456,34 @@ jobs:
           NEW_SHA: ${{ needs.resolve.outputs.new_sha }}
           PUSHED: ${{ steps.push.outputs.pushed }}
           REASON: ${{ steps.push.outputs.reason }}
+          VERDICT: ${{ steps.verdict.outputs.verdict }}
+          RERUN: ${{ steps.rerun.outputs.rerun }}
         with:
           script: |
             const fs = require('fs');
             const { owner, repo } = context.repo;
-            const { PR, SHA, NEW_SHA, PUSHED, REASON } = process.env;
+            const { PR, SHA, NEW_SHA, PUSHED, REASON, VERDICT, RERUN } = process.env;
             const lines = [];
-            if (PUSHED === 'true') {
+            if (VERDICT === 'rerun') {
+              lines.push(
+                RERUN === 'true'
+                  ? 'The resolver found that the failure did not come from this sync and re-ran the failed jobs.'
+                  : 'The resolver found that the failure did not come from this sync, but re-running the failed jobs failed.',
+              );
+            } else if (PUSHED === 'true') {
               lines.push(
                 `The resolver pushed \`${SHA.slice(0, 7)}..${NEW_SHA.slice(0, 7)}\` to this branch ([compare](${context.serverUrl}/${owner}/${repo}/compare/${SHA}...${NEW_SHA})). Fork checks will run again.`,
               );
             } else {
               lines.push(`The resolver pushed nothing: ${REASON || 'the publish job did not finish'}.`);
+            }
+            if (VERDICT === 'low-risk') {
+              lines.push('', 'Verdict: low risk. It merges and ships once Fork checks pass.');
+            } else if (VERDICT === 'needs-review') {
+              lines.push(
+                '',
+                `@${owner} this needs your review: the resolver judged that a fork feature could break. The \`fork-sync\` label is removed, so nothing merges or ships until you merge this PR. Add the label back to hand it to the resolver again.`,
+              );
             }
             const summaryPath = 'resolution/summary.md';
             if (fs.existsSync(summaryPath)) {
@@ -475,6 +542,13 @@ jobs:
         env:
           GH_TOKEN: ${{ secrets.FORK_SYNC_TOKEN }}
         run: scripts/fork/disable-inherited-workflows.sh
+
+      # The daily run checks main again before it releases. A pause stops it like it stops the cron.
+      - name: Start the release
+        if: steps.merge.outputs.merged == 'true' && vars.FORK_PAUSE != 'true'
+        env:
+          GH_TOKEN: ${{ secrets.FORK_SYNC_TOKEN }}
+        run: gh workflow run fork-daily-release.yml --repo "$GITHUB_REPOSITORY" --ref main
 
       - name: Cancel inherited runs
         if: steps.merge.outputs.merged == 'true'

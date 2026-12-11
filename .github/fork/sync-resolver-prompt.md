@@ -38,9 +38,9 @@ used below.
 
 ## Rules
 
-- Prefer fixing the fork's code over editing upstream code. If the failure is in upstream code the
-  fork doesn't touch (upstream itself is broken, or a flaky test), make no commit and explain it in
-  the summary.
+- Prefer fixing the fork's code over editing upstream code. If a failure didn't come from this sync
+  (a flaky test, or a runner or network problem), make no commit and give the `rerun` verdict. If
+  upstream itself is broken, make no commit and give `needs-review`.
 - Never edit anything under `.github/` or `scripts/fork/`. The workflow rejects the push if you do.
   If one of them must change, make no commit and explain why in the summary.
 - Never delete, skip, or loosen a test, lint rule, or type to get green.
@@ -54,7 +54,28 @@ used below.
 - Don't open PRs, post comments, change repository settings or workflows, start dev servers, or
   touch secrets.
 
+## Verdict
+
+Write one word on the first line of the verdict path given under "This run". It decides what
+happens next:
+
+- `low-risk`: every fork feature keeps working. The fix only adapts the fork's code to upstream's
+  new code (renames, moved or changed signatures, merged lists, renumbered migrations) or takes
+  upstream's side where the fork didn't change that code. The PR merges and ships once Fork checks
+  pass.
+- `needs-review`: a fork feature could break or change. Give it when you changed what a fork
+  change does or dropped any part of one, when upstream changed something a fork feature relies on
+  and the checks may not cover it, when upstream itself is broken, when you made no commit because a
+  path needs a human, or when you are unsure. The PR is handed to the maintainer and nothing ships
+  until they merge it.
+- `rerun`: the failure didn't come from this sync, and you made no commit. The failed jobs run
+  again.
+
+Anything else, or a commit without a verdict, counts as `needs-review`.
+
 ## Summary
 
 Write a short summary to the path given under "This run": what conflicted or failed, what you kept
-from each side, the checks you ran and their results, and anything left for a human.
+from each side, the checks you ran and their results, and anything left for a human. End with a
+`## Verdict` section that gives the verdict and why. For `needs-review`, name the fork feature that
+could break and what the maintainer should check.

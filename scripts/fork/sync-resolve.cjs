@@ -1,6 +1,6 @@
 const SYNC_LABEL = "fork-sync";
 const SYNC_BRANCH_PREFIX = "fork-sync/";
-const ATTEMPT_CAP = 2;
+const ATTEMPT_CAP = 3;
 const MERGEABLE_READS = 5;
 const MERGEABLE_WAIT_MS = 5_000;
 const FAILED_CONCLUSIONS = new Set(["failure", "timed_out", "startup_failure"]);
