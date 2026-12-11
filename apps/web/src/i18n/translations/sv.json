@@ -23091,20 +23091,9 @@
   ],
   "8e7a65e6c7b04411": [["panel"], ": panelkommandot misslyckades"],
   "b6c1f67f31a8c111": [["running"], " körs, ", ["queued"], " köade"],
-  "f4b3551756f27483": [
-    [
-      "count",
-      "plural",
-      {
-        "one": [["count"], " server lyssnar"],
-        "other": [["count"], " servrar lyssnar"]
-      }
-    ]
-  ],
   "7bf07c3937225bbe": ["Runtime: ", ["name"], ", ", ["state"]],
   "5a209a7b25fa4ad0": "Stoppad av en person. T3 Code startar den inte på egen hand förrän någon startar den eller skickar ett meddelande i det här projektet.",
   "66ec6f07c11c23b7": "Stoppad av en agent. T3 Code startar den inte på egen hand förrän någon startar den eller skickar ett meddelande i det här projektet.",
-  "bd2529dcc47b49a5": "Servrar",
   "d8f870dc7abb9d6f": "Starta runtime",
   "57ebf73ab6c55a26": "Öppna fliken Runtime",
   "ffd760f65a190496": [["name"], " · ", ["state"]],

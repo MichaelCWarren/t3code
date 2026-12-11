@@ -29,6 +29,7 @@ import { FetchHttpClient, HttpClient } from "effect/http";
 
 import * as BackgroundPolicy from "../background/BackgroundPolicy.ts";
 import * as ProcessLauncher from "../process/ProcessLauncher.ts";
+import { parseProcNetTcp } from "../process/procNetTcp.ts";
 import * as WindowsProcessEnvironment from "../process/windowsProcessEnvironment.ts";
 import * as WindowsTcpListeners from "../process/windowsTcpListeners.ts";
 import * as ProcessRunner from "../processRunner.ts";
@@ -83,6 +84,14 @@ export class PortDiscovery extends Context.Service<
      * listed, and keep the project's agent sessions loaded.
      */
     readonly addRuntimePortSource: (
+      source: Effect.Effect<ReadonlyArray<RuntimePort>>,
+    ) => Effect.Effect<void, never, Scope.Scope>;
+    /**
+     * Adds a source of ports that project runtimes forward from their containers. Those that
+     * answer as a web page are listed; they never keep agent sessions loaded and are read only
+     * while a scan runs.
+     */
+    readonly addRuntimeListenerSource: (
       source: Effect.Effect<ReadonlyArray<RuntimePort>>,
     ) => Effect.Effect<void, never, Scope.Scope>;
     /** The projects with a published runtime port that answers as a web page. */
@@ -346,35 +355,6 @@ const discoveredWindowsListeners = (
     });
   }
   return [...seen.values()].toSorted((left, right) => left.port - right.port);
-};
-
-const PROC_TCP_LISTEN = "0A";
-
-/** Each 32-bit word of the hex address is little-endian. */
-const procLocalAddress = (hex: string): boolean => {
-  if (hex.length === 8) {
-    return hex === "00000000" || hex === "0100007F";
-  }
-  if (hex.length !== 32) return false;
-  if (hex === "0".repeat(32) || hex === `${"0".repeat(24)}01000000`) return true;
-  return hex.startsWith(`${"0".repeat(16)}FFFF0000`) && procLocalAddress(hex.slice(24));
-};
-
-const parseProcNetTcp = (
-  raw: string,
-): ReadonlyArray<{ readonly port: number; readonly inode: string }> => {
-  const listeners: Array<{ port: number; inode: string }> = [];
-  for (const line of raw.split("\n").slice(1)) {
-    const fields = line.trim().split(/\s+/);
-    const [address, portHex] = fields[1]?.split(":") ?? [];
-    if (fields[3] !== PROC_TCP_LISTEN || !address || !portHex) continue;
-    if (!procLocalAddress(address.toUpperCase())) continue;
-    const port = Number.parseInt(portHex, 16);
-    const inode = fields[9];
-    if (!Number.isInteger(port) || port <= 0 || port >= 65536 || !inode) continue;
-    listeners.push({ port, inode });
-  }
-  return listeners;
 };
 
 /** Processes holding a loopback or wildcard listener in `lsof -F pcn` output. */
@@ -652,6 +632,10 @@ export const make = Effect.gen(function* PortDiscoveryMake() {
   const agentThreadsRef = yield* Ref.make<ReadonlyMap<number, AgentListener | null>>(new Map());
   const agentCommandStopWatchers = new Set<AgentCommandStopWatcher>();
   const runtimePortSources = new Set<Effect.Effect<ReadonlyArray<RuntimePort>>>();
+  const runtimeListenerSources = new Set<Effect.Effect<ReadonlyArray<RuntimePort>>>();
+  // Forwarded ports are asked again on every request through the relay, so a port that answered
+  // once is trusted until a listener read stops returning it.
+  const knownForwardedPagesRef = yield* Ref.make<ReadonlySet<number>>(new Set());
   let runningAgents = 0;
   // An agent that exited, or a cache cleared with a marked listener, owes one listener read: the
   // servers it left may still run. So does startup, for agents that ran before a restart.
@@ -1109,17 +1093,21 @@ export const make = Effect.gen(function* PortDiscoveryMake() {
 
   // A published port is the user's own, so it is requested like a configured URL, unlike an
   // unconfigured host listener.
-  const answeringRuntimeServers = Effect.fnUntraced(function* () {
-    const ports = (yield* Effect.forEach([...runtimePortSources], (source) =>
+  const answeringRuntimeServers = Effect.fnUntraced(function* (
+    sources: ReadonlySet<Effect.Effect<ReadonlyArray<RuntimePort>>>,
+    knownPages: ReadonlySet<number> = new Set(),
+  ) {
+    const ports = (yield* Effect.forEach([...sources], (source) =>
       source.pipe(Effect.catchCause(() => Effect.succeed([] as ReadonlyArray<RuntimePort>))),
     )).flat();
     if (ports.length === 0) return [];
-    const urls = [...new Set(ports.map(({ port }) => `http://localhost:${port}/`))];
     const nowMillis = yield* Clock.currentTimeMillis;
     const cached = yield* Ref.get(webProbeCacheRef);
     const probed = yield* Effect.forEach(
-      urls,
-      (url) => {
+      [...new Set(ports.map(({ port }) => port))],
+      (port) => {
+        const url = `http://localhost:${port}/`;
+        if (knownPages.has(port)) return Effect.succeed({ url, isWeb: true, fresh: false });
         const hit = cached.get(webProbeCacheKey(url));
         return hit?.pid === null && hit.expiresAtMillis > nowMillis
           ? Effect.succeed({ url, isWeb: hit.isWeb, fresh: false })
@@ -1159,8 +1147,14 @@ export const make = Effect.gen(function* PortDiscoveryMake() {
 
   // Routine polling helpers share operation/probe spans instead of tracing every tick.
   const scanUnlocked = Effect.fnUntraced(function* (configuredUrls: ReadonlyArray<string>) {
-    const runtimeServers = yield* answeringRuntimeServers();
-    if (!listenerDiscovery) return yield* probeWebServers(runtimeServers, configuredUrls);
+    const publishedServers = yield* answeringRuntimeServers(runtimePortSources);
+    if (!listenerDiscovery) return yield* probeWebServers(publishedServers, configuredUrls);
+    const forwardedServers = yield* answeringRuntimeServers(
+      runtimeListenerSources,
+      yield* Ref.get(knownForwardedPagesRef),
+    );
+    yield* Ref.set(knownForwardedPagesRef, new Set(forwardedServers.map(({ port }) => port)));
+    const runtimeServers = [...publishedServers, ...forwardedServers];
     const state = yield* Ref.get(stateRef);
     const terminalOwners = terminalOwnersOf(state);
     // A server an agent started can outlive the agent, so listeners are read while the last scan
@@ -1403,8 +1397,18 @@ export const make = Effect.gen(function* PortDiscoveryMake() {
       () => Effect.sync(() => runtimePortSources.delete(source)),
     );
 
+  const addRuntimeListenerSource: PortDiscovery["Service"]["addRuntimeListenerSource"] = (source) =>
+    Effect.acquireRelease(
+      Effect.sync(() => {
+        runtimeListenerSources.add(source);
+      }),
+      () => Effect.sync(() => runtimeListenerSources.delete(source)),
+    );
+
   const readRuntimeServerProjects = Effect.fn("PortDiscovery.runtimeServerProjects")(function* () {
-    const servers = yield* scanSemaphore.withPermits(1)(answeringRuntimeServers());
+    const servers = yield* scanSemaphore.withPermits(1)(
+      answeringRuntimeServers(runtimePortSources),
+    );
     return new Set(servers.flatMap((server) => (server.runtime ? [server.runtime.projectId] : [])));
   });
 
@@ -1589,6 +1593,7 @@ export const make = Effect.gen(function* PortDiscoveryMake() {
     stopServer,
     hasAgentServerForThreads,
     addRuntimePortSource,
+    addRuntimeListenerSource,
     runtimeServerProjects: readRuntimeServerProjects(),
   });
 }).pipe(Effect.withSpan("PortDiscovery.make"));
@@ -1601,5 +1606,6 @@ export const layerTest = Layer.mock(PortDiscovery)({
   watchAgentCommandStops: () => Effect.void,
   hasAgentServerForThreads: () => Effect.succeed(false),
   addRuntimePortSource: () => Effect.void,
+  addRuntimeListenerSource: () => Effect.void,
   runtimeServerProjects: Effect.succeed(new Set()),
 });

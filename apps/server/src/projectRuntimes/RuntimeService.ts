@@ -61,9 +61,16 @@ import {
   type ProjectRuntimeResolution,
 } from "./ProjectRuntimeResolver.ts";
 import { runHostExec } from "./hostExec.ts";
-import { isRuntimeFailureExit, runtimeDiagnostics, runtimeKey } from "./runtimeExec.ts";
+import { RuntimePortRelay, type RuntimePortForwardError } from "./RuntimePortRelay.ts";
+import { parseProcNetTcp } from "../process/procNetTcp.ts";
+import {
+  buildRuntimeListenersCommand,
+  isRuntimeFailureExit,
+  runtimeDiagnostics,
+  runtimeKey,
+} from "./runtimeExec.ts";
 import { RuntimeStartApprovals } from "./RuntimeStartApprovals.ts";
-import { parseRuntimePorts, type RuntimePublishedPort } from "./runtimePorts.ts";
+import { MAX_PORTS, parseRuntimePorts, type RuntimePublishedPort } from "./runtimePorts.ts";
 import {
   formatMcpUnreachableWarning,
   formatWorkdirWarning,
@@ -173,6 +180,14 @@ export class RuntimeService extends Context.Service<
       readonly resolution: Extract<ProjectRuntimeResolution, { kind: "missing" }>;
     }) => Effect.Effect<never, RuntimeMissingError>;
     readonly refresh: Effect.Effect<void>;
+    /**
+     * Succeeds without a forward when the project has no running runtime, or the port is published
+     * on the host or not listened on in the runtime.
+     */
+    readonly forwardPort: (input: {
+      readonly projectId: ProjectId;
+      readonly port: number;
+    }) => Effect.Effect<void, RuntimePortForwardError>;
     /** Runs each running runtime's ports command; runs nothing when none is running. */
     readonly publishedPorts: Effect.Effect<
       ReadonlyArray<{
@@ -180,6 +195,17 @@ export class RuntimeService extends Context.Service<
         readonly runtimeId: ProjectRuntimeId;
         readonly port: number;
         readonly url?: string;
+      }>
+    >;
+    /**
+     * Reads the ports each running runtime's container listens on and forwards each to the same
+     * port on this machine's loopback; returns those forwarded. Runs nothing when none is running.
+     */
+    readonly forwardedPorts: Effect.Effect<
+      ReadonlyArray<{
+        readonly projectId: ProjectId;
+        readonly runtimeId: ProjectRuntimeId;
+        readonly port: number;
       }>
     >;
     /** Changes only; refreshes while someone listens. */
@@ -289,6 +315,7 @@ const make = Effect.gen(function* () {
   const resolver = yield* ProjectRuntimeResolver;
   const settingsService = yield* ServerSettingsService;
   const startApprovals = yield* RuntimeStartApprovals;
+  const relay = yield* RuntimePortRelay;
   const serverEnvironment = yield* ServerEnvironment;
   const serverConfig = yield* ServerConfig.ServerConfig;
   const path = yield* Path.Path;
@@ -326,6 +353,10 @@ const make = Effect.gen(function* () {
   const portsCache = new Map<
     string,
     { readonly expiresAt: number; readonly ports: ReadonlyArray<RuntimePublishedPort> }
+  >();
+  const listenersCache = new Map<
+    string,
+    { readonly expiresAt: number; readonly ports: ReadonlyArray<number> }
   >();
 
   const hostLabel = runtimeHostLabel(platform);
@@ -377,6 +408,8 @@ const make = Effect.gen(function* () {
       };
       return { ...snapshot, keys: new Map(snapshot.keys).set(key, state) };
     });
+    // After the update, so a forward that saw "running" just before it is closed here.
+    if (next.state !== "running") yield* relay.closeRuntime(key);
   });
 
   const setProgress = (key: string, progress: string) =>
@@ -1172,10 +1205,12 @@ const make = Effect.gen(function* () {
     }
 
     const activeKeys = new Set([...active.values()].map((entry) => entry.key));
-    for (const key of [...lastTargets.keys(), ...portsCache.keys()]) {
+    for (const key of [...lastTargets.keys(), ...portsCache.keys(), ...listenersCache.keys()]) {
       if (!activeKeys.has(key)) {
         lastTargets.delete(key);
         portsCache.delete(key);
+        listenersCache.delete(key);
+        yield* relay.closeRuntime(key);
       }
     }
     for (const [key, target] of targets) lastTargets.set(key, target);
@@ -1224,6 +1259,123 @@ const make = Effect.gen(function* () {
     );
   });
 
+  const cachedPorts = Effect.fnUntraced(function* <Port>(
+    cache: Map<string, { readonly expiresAt: number; readonly ports: ReadonlyArray<Port> }>,
+    key: string,
+    now: number,
+    load: Effect.Effect<ReadonlyArray<Port>>,
+  ) {
+    let cached = cache.get(key);
+    if (cached === undefined || cached.expiresAt <= now) {
+      cached = { expiresAt: now + PORTS_CACHE_MS, ports: yield* load };
+      cache.set(key, cached);
+    }
+    return cached;
+  });
+
+  const forwardToRelay = (target: Target, port: number) =>
+    relay.forward({
+      key: target.key,
+      runtime: target.runtime,
+      projectRoot: target.projectRoot,
+      port,
+      isRunning: runState(target.runtimeId, target.projectRoot).pipe(
+        Effect.map((state) => state === "running"),
+      ),
+    });
+
+  const runListenersCommand = Effect.fn("RuntimeService.runListenersCommand")(function* (
+    target: Target,
+  ) {
+    return yield* Effect.gen(function* () {
+      const command = buildRuntimeListenersCommand(target.runtime, target.projectRoot);
+      const output = yield* runHostExec(runner, {
+        command: command.command,
+        args: command.args,
+        timeoutSeconds: PORTS_TIMEOUT_SECONDS,
+        maxOutputBytes: 1_048_576,
+        outputMode: "truncate",
+      });
+      if (output.timedOut || output.code !== 0) return [];
+      const ports = new Set(parseProcNetTcp(output.stdout).map(({ port }) => port));
+      return [...ports].toSorted((left, right) => left - right).slice(0, MAX_PORTS);
+    }).pipe(
+      Effect.catchCause((cause) =>
+        Effect.logDebug("Runtime listeners command failed", {
+          runtimeId: target.runtimeId,
+          cause,
+        }).pipe(Effect.as([] as ReadonlyArray<number>)),
+      ),
+    );
+  });
+
+  const publishedHostPorts = (target: Target, now: number) =>
+    target.runtime.ports === undefined
+      ? Effect.succeed(new Set<number>())
+      : cachedPorts(
+          portsCache,
+          target.key,
+          now,
+          runPortsCommand(target, target.runtime.ports),
+        ).pipe(Effect.map(({ ports }) => new Set(ports.map(({ hostPort }) => hostPort))));
+
+  const forwardedPorts = Effect.fn("RuntimeService.forwardedPorts")(function* () {
+    return yield* portsLock.withPermit(
+      Effect.gen(function* () {
+        const snapshot = yield* SubscriptionRef.get(snapshotRef);
+        const now = yield* Clock.currentTimeMillis;
+        const running = [...snapshot.keys].flatMap(([key, keyState]) => {
+          const target = lastTargets.get(key);
+          return keyState.state === "running" && target !== undefined ? [{ key, target }] : [];
+        });
+        const forwardedByKey = yield* Effect.forEach(
+          running,
+          Effect.fnUntraced(function* ({ key, target }) {
+            const [published, listeners] = yield* Effect.all(
+              [
+                publishedHostPorts(target, now),
+                cachedPorts(listenersCache, key, now, runListenersCommand(target)),
+              ],
+              { concurrency: 2 },
+            );
+            const forwarded: Array<number> = [];
+            for (const port of listeners.ports) {
+              if (published.has(port)) continue;
+              // shortcut: a forward stays bound after its container port stops listening, until the runtime stops; add a per-port release in the relay when a user hits a host bind clash.
+              const isForwarded = yield* forwardToRelay(target, port).pipe(
+                Effect.as(true),
+                Effect.catch((error) =>
+                  Effect.logDebug("Runtime port not forwarded", {
+                    runtimeId: target.runtimeId,
+                    port,
+                    error,
+                  }).pipe(Effect.as(false)),
+                ),
+              );
+              if (isForwarded) forwarded.push(port);
+            }
+            return { key, target, forwarded };
+          }),
+          { concurrency: 4 },
+        );
+        const found: Array<{
+          readonly projectId: ProjectId;
+          readonly runtimeId: ProjectRuntimeId;
+          readonly port: number;
+        }> = [];
+        for (const { key, target, forwarded } of forwardedByKey) {
+          for (const [projectId, entry] of snapshot.projects) {
+            if (entry.key !== key) continue;
+            for (const port of forwarded) {
+              found.push({ projectId, runtimeId: target.runtimeId, port });
+            }
+          }
+        }
+        return found;
+      }),
+    );
+  });
+
   const publishedPorts = Effect.fn("RuntimeService.publishedPorts")(function* () {
     return yield* portsLock.withPermit(
       Effect.gen(function* () {
@@ -1241,14 +1393,7 @@ const make = Effect.gen(function* () {
           if (keyState.state !== "running" || target === undefined || command === undefined) {
             continue;
           }
-          let cached = portsCache.get(key);
-          if (cached === undefined || cached.expiresAt <= now) {
-            cached = {
-              expiresAt: now + PORTS_CACHE_MS,
-              ports: yield* runPortsCommand(target, command),
-            };
-            portsCache.set(key, cached);
-          }
+          const cached = yield* cachedPorts(portsCache, key, now, runPortsCommand(target, command));
           for (const [projectId, entry] of snapshot.projects) {
             if (entry.key !== key) continue;
             for (const { hostPort, url } of cached.ports) {
@@ -1286,6 +1431,27 @@ const make = Effect.gen(function* () {
     Stream.share({ capacity: 1, strategy: "sliding", replay: 1 }),
   );
 
+  const forwardPort: RuntimeService["Service"]["forwardPort"] = Effect.fn(
+    "RuntimeService.forwardPort",
+  )(function* ({ projectId, port }) {
+    const resolved = yield* resolveProject(projectId);
+    if (resolved === undefined || resolved.resolution.kind !== "runtime") return;
+    const target = toTarget(resolved.row, projectId, resolved.resolution);
+    if ((yield* runState(target.runtimeId, target.projectRoot)) !== "running") return;
+    const now = yield* Clock.currentTimeMillis;
+    const [published, listeners] = yield* portsLock.withPermit(
+      Effect.all(
+        [
+          publishedHostPorts(target, now),
+          cachedPorts(listenersCache, target.key, now, runListenersCommand(target)),
+        ],
+        { concurrency: 2 },
+      ),
+    );
+    if (published.has(port) || !listeners.ports.includes(port)) return;
+    yield* forwardToRelay(target, port);
+  });
+
   return RuntimeService.of({
     ensureReady,
     start,
@@ -1301,7 +1467,9 @@ const make = Effect.gen(function* () {
     detectRuntime,
     reportMissing,
     refresh,
+    forwardPort,
     publishedPorts: publishedPorts(),
+    forwardedPorts: forwardedPorts(),
     streamStates,
   });
 });

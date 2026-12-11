@@ -6,6 +6,7 @@ import * as NodeFSP from "node:fs/promises";
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import * as HostProcess from "@t3tools/shared/HostProcess";
+import { PREVIEW_PORT_FORWARD_FAILED_CODE } from "@t3tools/shared/preview";
 import { it } from "@effect/vitest";
 import {
   EnvironmentId,
@@ -38,6 +39,7 @@ import * as ServerEnvironment from "../environment/ServerEnvironment.ts";
 import * as Broker from "../mcp/PreviewAutomationBroker.ts";
 import * as DesktopChannel from "./DesktopBrowserChannel.ts";
 import * as Manager from "./Manager.ts";
+import { PreviewPortForward, PreviewPortForwardError } from "./PreviewPortForward.ts";
 import * as PreviewAgentActivity from "./PreviewAgentActivity.ts";
 import * as ServerBrowser from "./ServerBrowser.ts";
 import * as ServerBrowserPage from "./ServerBrowserPage.ts";
@@ -419,6 +421,7 @@ let contextFailure: Error | null = null;
 let pageSetupFailure: Error | null = null;
 let initialNavigation: (() => Promise<void>) | null = null;
 let initialAuthChallenge: typeof basicChallenge | null = null;
+let forwardFailure: PreviewPortForwardError | undefined;
 let desktopRendersNext = false;
 let desktopPageUrl = "about:blank";
 let desktopConnectionGate: PromiseWithResolvers<void> | null = null;
@@ -564,6 +567,11 @@ const dependencies = Layer.mergeAll(
   }),
   PreviewAgentActivity.layer,
 ).pipe(
+  Layer.provideMerge(
+    Layer.succeed(PreviewPortForward, {
+      ensure: () => (forwardFailure ? Effect.fail(forwardFailure) : Effect.void),
+    }),
+  ),
   Layer.provideMerge(ServerConfig.layerTest(process.cwd(), { prefix: "t3-server-browser-" })),
   Layer.provideMerge(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer)),
 );
@@ -635,6 +643,7 @@ beforeEach(() => {
   desktopTabs.clear();
   shownDesktopTabs.clear();
   desktopLoadFailures.clear();
+  forwardFailure = undefined;
   desktopRendersNext = false;
   desktopAttachesLate = false;
   desktopAttachWaiting = Promise.withResolvers<void>();
@@ -4167,6 +4176,76 @@ it.effect("preview_open rejects a desktop navigation that failed before automati
         reason: `Navigation to ${certificateError.url} failed: ${certificateError.description}`,
       });
       expect(JSON.stringify(error)).not.toMatch(/secret|private|fragment/);
+      const { sessions } = yield* manager.list({ threadId: scope.thread.threadId });
+      expect(sessions.map((session) => session.tabId)).toEqual([tabId]);
+    }),
+  ).pipe(Effect.provide(layer)),
+);
+
+const portForwardFailure = () =>
+  new PreviewPortForwardError({ port: 5173, reason: "in-use", cause: "x" });
+
+it.effect.each([
+  { name: "an agent navigate", viewer: false },
+  { name: "a viewer navigate", viewer: true },
+])("$name to a port that can't be forwarded doesn't load", ({ viewer }) =>
+  Effect.scoped(
+    Effect.gen(function* () {
+      const { browser, broker, tabId } = yield* ready;
+      const manager = yield* Manager.PreviewManager;
+      const next = "http://localhost:5173/next";
+      const attached = viewer ? yield* browser.attachViewer(viewerInput(tabId, true)) : null;
+      if (attached) yield* attached.input({ type: "takeControl" });
+      const { page } = contexts[0]!;
+      page.goto.mockClear();
+      const failure = portForwardFailure();
+      forwardFailure = failure;
+      if (attached) {
+        yield* attached.input({ type: "navigate", url: next });
+      } else {
+        const error = yield* broker
+          .invoke<PreviewAutomationStatus>({
+            scope,
+            tabId,
+            operation: "navigate",
+            input: { url: next },
+          })
+          .pipe(Effect.flip);
+        expect(error).toMatchObject({
+          _tag: "PreviewAutomationExecutionError",
+          reason: `Navigation to ${next} failed: ${failure.message}`,
+        });
+      }
+      expect(page.goto).not.toHaveBeenCalledWith(next, expect.anything());
+      const { sessions } = yield* manager.list({ threadId: scope.thread.threadId });
+      expect(sessions.find((session) => session.tabId === tabId)?.navStatus).toMatchObject({
+        _tag: "LoadFailed",
+        code: PREVIEW_PORT_FORWARD_FAILED_CODE,
+        description: failure.message,
+      });
+    }),
+  ).pipe(Effect.provide(layer)),
+);
+
+it.effect("preview_open of a port that can't be forwarded fails and leaves no tab", () =>
+  Effect.scoped(
+    Effect.gen(function* () {
+      const { broker, tabId } = yield* ready;
+      const manager = yield* Manager.PreviewManager;
+      desktopRendersNext = true;
+      const failure = portForwardFailure();
+      forwardFailure = failure;
+      const error = yield* broker
+        .invoke<PreviewAutomationStatus>({
+          scope,
+          operation: "open",
+          input: { url: "http://localhost:5173/", reuseExistingTab: false, open: false },
+        })
+        .pipe(Effect.flip);
+      expect(error).toMatchObject({
+        _tag: "PreviewAutomationExecutionError",
+        reason: `Navigation to http://localhost:5173/ failed: ${failure.message}`,
+      });
       const { sessions } = yield* manager.list({ threadId: scope.thread.threadId });
       expect(sessions.map((session) => session.tabId)).toEqual([tabId]);
     }),

@@ -128,6 +128,7 @@ import * as DeviceService from "./device/DeviceService.ts";
 import * as DeviceHubProxy from "./device/DeviceHubProxy.ts";
 import * as PreviewManager from "./preview/Manager.ts";
 import * as PortScanner from "./preview/PortScanner.ts";
+import * as PreviewPortForward from "./preview/PreviewPortForward.ts";
 import * as PreviewTunnel from "./preview/PreviewTunnel.ts";
 import * as ServerBrowser from "./preview/ServerBrowser.ts";
 import * as PreviewAgentActivity from "./preview/PreviewAgentActivity.ts";
@@ -260,6 +261,7 @@ import * as HostCommands from "./projectRuntimes/HostCommands.ts";
 import * as RuntimePanels from "./projectRuntimes/panels/RuntimePanels.ts";
 import * as RuntimeExecCleanup from "./projectRuntimes/RuntimeExecCleanup.ts";
 import * as RuntimePortsLayer from "./projectRuntimes/runtimePortsLayer.ts";
+import * as RuntimePortRelay from "./projectRuntimes/RuntimePortRelay.ts";
 import * as RuntimeService from "./projectRuntimes/RuntimeService.ts";
 import * as RuntimeStartApprovals from "./projectRuntimes/RuntimeStartApprovals.ts";
 import * as RuntimeStartApprovalWrites from "./projectRuntimes/RuntimeStartApprovalWrites.ts";
@@ -604,6 +606,7 @@ const layerTerminal = TerminalManager.layer(
 const layerPreview = Layer.empty.pipe(
   Layer.provideMerge(PreviewTunnel.layer),
   Layer.provideMerge(PreviewManager.layer),
+  Layer.provideMerge(PreviewPortForward.layer.pipe(Layer.provide(ProjectionStoreV2.layer))),
   Layer.provideMerge(layerPortScanner),
 );
 
@@ -809,6 +812,12 @@ const layerRuntimes = RuntimeSessions.layer.pipe(
               Layer.provide(ProjectStore.layer),
               Layer.provide(RuntimeStartApprovals.layer),
               Layer.provide(layerServerSettings),
+              Layer.provide(
+                RuntimePortRelay.layer.pipe(
+                  Layer.provide(ProcessRunner.layer),
+                  Layer.provide(NetService.layer),
+                ),
+              ),
             ),
           ),
         ),

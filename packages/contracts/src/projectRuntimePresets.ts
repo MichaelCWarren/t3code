@@ -31,7 +31,9 @@ export const PROJECT_RUNTIME_PRESETS: ReadonlyArray<ProjectRuntimePreset> = [
         failureExitCode: 125,
       },
       hostAddress: "host.docker.internal",
-      pathMap: [],
+      pathMap: [
+        { hostPath: "/Users/mwarren/.dev/tmp/claude-1000", runtimePath: "/tmp/claude-1000" },
+      ],
       routes: { agents: true, terminal: true, git: "all", gitWhenStopped: "host" },
       providerBinaries: { claudeAgent: "claude", codex: "codex" },
       env: {},

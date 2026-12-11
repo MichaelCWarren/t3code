@@ -22950,20 +22950,9 @@
   ],
   "8e7a65e6c7b04411": [["panel"], ": panel command failed"],
   "b6c1f67f31a8c111": [["running"], " running, ", ["queued"], " queued"],
-  "f4b3551756f27483": [
-    [
-      "count",
-      "plural",
-      {
-        "one": [["count"], " server listening"],
-        "other": [["count"], " servers listening"]
-      }
-    ]
-  ],
   "7bf07c3937225bbe": ["Runtime: ", ["name"], ", ", ["state"]],
   "5a209a7b25fa4ad0": "Stopped by a person. T3 Code won't start it on its own until someone starts it or sends a message in this project.",
   "66ec6f07c11c23b7": "Stopped by an agent. T3 Code won't start it on its own until someone starts it or sends a message in this project.",
-  "bd2529dcc47b49a5": "Servers",
   "d8f870dc7abb9d6f": "Start runtime",
   "57ebf73ab6c55a26": "Open Runtime tab",
   "ffd760f65a190496": [["name"], " · ", ["state"]],

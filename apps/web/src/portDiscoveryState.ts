@@ -92,13 +92,3 @@ export function useThreadDiscoveredPorts(input: {
     ? ports.filter((port) => threadOwnsServer(port, threadId, projectId))
     : EMPTY_PORTS;
 }
-
-/** Holds no subscription while `active` is false. */
-export function useProjectRuntimeServers(input: {
-  readonly environmentId: EnvironmentId;
-  readonly projectId: ProjectId;
-  readonly active: boolean;
-}): ReadonlyArray<DiscoveredLocalServer> {
-  const ports = useDiscoveredPorts(input.active ? input.environmentId : null);
-  return ports.filter((port) => isProjectRuntimeServer(port, input.projectId));
-}

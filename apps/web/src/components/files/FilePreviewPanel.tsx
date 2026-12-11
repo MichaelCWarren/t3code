@@ -1407,6 +1407,7 @@ function FilePreviewPanelContent({
     relativePath,
     attachment === undefined && relativePath !== null,
     m,
+    threadRef.threadId,
   );
   const [fileRefreshRevision, setFileRefreshRevision] = useState(0);
   const attemptedPath = file.readError?.resolvedPath ?? file.readError?.operationPath;
@@ -1636,7 +1637,7 @@ function FilePreviewPanelContent({
       (isFolder || (!isMedia && !isPdf && !isDocument)) &&
       !selectedFilePending
       ? revisionedQuery(
-          getProjectFileQueryAtom(environmentId, cwd, relativePath),
+          getProjectFileQueryAtom(environmentId, cwd, relativePath, threadRef.threadId),
           workspaceMutationId,
         )
       : NO_FILE_REVISION_ATOM,

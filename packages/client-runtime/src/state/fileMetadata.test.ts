@@ -28,6 +28,7 @@ const OTHER_ENVIRONMENT_ID = EnvironmentId.make("metadata-other-environment");
 
 const makeHarness = Effect.fnUntraced(function* () {
   const batches: string[][] = [];
+  const calls: Array<{ paths: string[]; threadId?: ThreadId }> = [];
   const values = new Map<string, FilesystemEntryMetadata | null>();
   const failure = { denied: false };
   const response = { wait: Effect.void as Effect.Effect<void> };
@@ -37,6 +38,10 @@ const makeHarness = Effect.fnUntraced(function* () {
         [WS_METHODS.filesystemGetMetadata]: (input: FilesystemGetMetadataInput) =>
           Effect.gen(function* () {
             batches.push([...input.paths]);
+            calls.push({
+              paths: [...input.paths],
+              ...(input.threadId ? { threadId: input.threadId } : {}),
+            });
             if (failure.denied)
               return yield* new EnvironmentAuthorizationError({
                 requiredScope: AuthFilesystemReadScope,
@@ -109,6 +114,7 @@ const makeHarness = Effect.fnUntraced(function* () {
       .pipe(Effect.provideService(EnvironmentSupervisor.EnvironmentSupervisor, supervisor));
   return {
     batches,
+    calls,
     values,
     registry,
     atom,
@@ -124,6 +130,31 @@ const makeHarness = Effect.fnUntraced(function* () {
 });
 
 describe("file metadata", () => {
+  it.effect("sends one request per thread so the server maps each thread's paths", () =>
+    Effect.gen(function* () {
+      const h = yield* makeHarness();
+      const threadA = ThreadId.make("thread-a");
+      const threadB = ThreadId.make("thread-b");
+      h.values.set("/a", { kind: "file", byteLength: 1 });
+      h.values.set("/b", { kind: "file", byteLength: 2 });
+      h.values.set("/c", { kind: "file", byteLength: 3 });
+      const results = yield* Effect.all(
+        [
+          h.read("/a", ENVIRONMENT_ID, threadA),
+          h.read("/b", ENVIRONMENT_ID, threadB),
+          h.read("/c"),
+        ],
+        { concurrency: "unbounded" },
+      );
+      expect(h.calls).toEqual([
+        { paths: ["/a"], threadId: threadA },
+        { paths: ["/b"], threadId: threadB },
+        { paths: ["/c"] },
+      ]);
+      expect(results.map((result) => result?.byteLength)).toEqual([1, 2, 3]);
+    }),
+  );
+
   it.effect("keeps batches and cached paths separate across environments", () =>
     Effect.gen(function* () {
       const h = yield* makeHarness();

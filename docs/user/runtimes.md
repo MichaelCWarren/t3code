@@ -27,7 +27,7 @@ After you stop a runtime or cancel its start, nothing starts it again, not even 
 
 ## Same paths inside the runtime
 
-The project folder, its worktrees folder, and T3 Code's attachments folder must exist at the same paths inside the runtime. If a folder is missing there, add a bind mount at the same path and rebuild the runtime. If the paths cannot match, add a path map entry under **Settings → Runtimes** instead.
+The project folder, its worktrees folder, and T3 Code's attachments folder must exist at the same paths inside the runtime. If a folder is missing there, add a bind mount at the same path and rebuild the runtime. If the paths cannot match, add a path map entry under **Settings → Runtimes** instead. The path map also covers file paths an agent in the runtime writes in chat, such as screenshots and file links, so they open in T3 Code. A path outside the map still opens from the host.
 
 Claude and Codex keep their history in `~/.claude` and `~/.codex`. Mount these in the runtime user's home so that sessions there can resume earlier conversations. If one isn't shared, the thread shows a warning, and that provider still runs with its own history inside the runtime.
 
@@ -43,17 +43,19 @@ T3 Code also forwards its own `CLAUDE_`, `T3CODE_` and `MCP_` variables, such as
 
 A project that runs in a runtime shows a box icon in the sidebar, under the composer, and as a **Runtime** row in thread details. The color is the state: green is running, grey is stopped, amber is starting, and red is an error. Open the row to **Start**, **Retry** or **Stop** the runtime, or to **Cancel start** while it starts. To change where the project runs, set **Run in** in the project's settings; it applies to every thread in the project. The row also shows who stopped a stopped runtime, and has **Open Runtime tab**. **Stop** asks first, and agents, terminals and turns running in the runtime end, including ones started on other devices.
 
-The row lists the runtime's listening servers (see below). A globe with a count shows on the row while there are any, and the links are in the row's menu. On the machine T3 Code runs on, a link opens the runtime's own address, such as a `.test` name. From anywhere else it opens T3 Code's preview, because those names only resolve on that machine.
-
 Open the **Runtime** tab in the right panel to see the runtime's state, start, stop, or retry it, and read the last path check. The tab also shows each panel set up for the runtime, such as the job queue in the Devcontainer preset. A panel's command runs only while the tab is open, unless it shows counts. Turn on **Show running and queued counts in thread details** for a panel to count its running and queued rows on the **Runtime** row. When the panel's rows name threads, as the Devcontainer job queue's do, the row counts only that thread's jobs. Its command then also runs while that row is on screen and the runtime is running. Unless the panel's command uses `{threadId}`, the sidebar also shows each thread's counts on its row and the folder's total on its header, so the command also runs while the sidebar is open and the runtime is running. The Devcontainer preset turns this on for its job queue. A panel can offer row actions, such as cancelling a job. They always ask before they run, and they run the command from your runtime settings. A host panel that uses no project placeholders, like the Devcontainer job queue, is shared by every project on that runtime and runs once.
 
 ## Servers and previews
 
-A runtime's **Ports** command (under **Settings → Runtimes**) lists the host ports its container publishes, and can give each one an address. The Docker presets come with one that lists ports only. Other presets have none, so add your own to see their servers.
+While a runtime is running and servers or previews are on screen, T3 Code forwards every port a server listens on inside the container to the same `localhost` port on the machine T3 Code runs on. Previews and the Browser panel can then reach it from any device. A port already in use on that machine isn't forwarded. Forwards end when the runtime stops. The container needs `nc`, `ncat`, `netcat`, or `socat` installed; slim images often have none of them.
 
-Ports that answer as a web page show under **Servers** in the project's threads, labelled **Runtime**, linking to that address when there is one, and as previews. They can't be stopped from T3 Code. While one answers, the project's agent sessions stay loaded.
+Forwarded ports that answer as a web page show under **Servers** in the project's threads, labelled **Runtime**, and as previews. A port with an address shows under that name, such as a `.test` name, with its localhost port underneath. Click it to open the preview. ⌘-click or Ctrl-click opens the address in your browser on the machine T3 Code runs on; elsewhere it opens the port, because those names only resolve on that machine. They can't be stopped from T3 Code.
 
-The command runs only while servers or previews are on screen or a session is idle-checked, and only while the runtime is running.
+Opening a `localhost:<port>` address in the Browser, or an agent opening one, forwards that port right away when the runtime's container listens on it. If another program on the T3 Code host already uses the port, the tab says so instead of showing that program.
+
+A runtime's **Ports** command (under **Settings → Runtimes**) is still how you list the host ports its container publishes, and it can give each one an address. The Docker presets come with one that lists ports only. Other presets have none, so add your own if you want addresses. Only published ports keep the project's agent sessions loaded while they answer.
+
+The **Ports** command also runs when a session is idle-checked. Reading what the container listens on happens only while servers or previews are on screen. Neither runs unless the runtime is running.
 
 ## Host commands
 

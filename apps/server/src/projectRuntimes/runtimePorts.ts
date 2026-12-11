@@ -1,6 +1,6 @@
 import { PREVIEW_URL_MAX_LENGTH } from "@t3tools/contracts";
 
-const MAX_PORTS = 64;
+export const MAX_PORTS = 64;
 const BIND_ADDRESSES = new Set(["0.0.0.0", "::", "[::]", "127.0.0.1", "::1", "[::1]", "localhost"]);
 const DOCKER_PORT_LINE = /^\d+\/(\w+)\s*->\s*(.+):(\d+)$/;
 const PORT_LINE = /^(\d+)(?:\s+(\S+))?$/;

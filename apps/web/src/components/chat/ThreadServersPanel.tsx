@@ -28,6 +28,7 @@ import { readLocalApi } from "../../localApi";
 import { cn, isMacPlatform } from "../../lib/utils";
 import { useThreadDiscoveredPorts } from "../../portDiscoveryState";
 import { useEnvironment } from "../../state/environments";
+import { discoveredServerLabel } from "../runtime/runtimePanel.logic";
 import {
   canForwardPorts,
   findPortForward,
@@ -196,6 +197,8 @@ function ThreadServersList(props: ThreadServersPanelProps) {
           const stoppable = canStop && supportsStop && server.pid !== null;
           const forward = findPortForward(forwards, props.environmentId, server.port);
           const actionCount = Number(stoppable) + Number(canForward);
+          const label = discoveredServerLabel(server);
+          const loopback = `localhost:${server.port}`;
           return (
             <li
               key={key}
@@ -227,7 +230,7 @@ function ThreadServersList(props: ThreadServersPanelProps) {
                     )}
                   >
                     <span className="truncate text-sm font-medium leading-4 text-foreground/85">
-                      localhost:{server.port}
+                      {label}
                     </span>
                     <span className="truncate text-2xs font-normal leading-4 text-muted-foreground">
                       {[
@@ -242,6 +245,7 @@ function ThreadServersList(props: ThreadServersPanelProps) {
                           : server.terminal === null
                             ? gt({ context: "who started a dev server" })`Agent`
                             : gt({ context: "who started a dev server" })`Terminal`,
+                        label === loopback ? null : loopback,
                         server.processName,
                       ]
                         .filter(Boolean)

@@ -54,7 +54,11 @@ import { AgentScope, agentScopeLauncherScript } from "@t3tools/shared/AgentScope
 import { writeFileStringAtomically } from "@t3tools/shared/atomicWrite";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import { appLinkUrl } from "@t3tools/shared/appLinks";
-import { normalizePreviewUrl } from "@t3tools/shared/preview";
+import {
+  PREVIEW_PORT_FORWARD_FAILED_CODE,
+  isPortForwardFailure,
+  normalizePreviewUrl,
+} from "@t3tools/shared/preview";
 import { resolvePreviewViewport } from "@t3tools/shared/previewViewport";
 import * as NodeCrypto from "node:crypto";
 import * as NodeFSP from "node:fs/promises";
@@ -92,6 +96,7 @@ import * as PreviewAutomationBroker from "../mcp/PreviewAutomationBroker.ts";
 import * as DesktopBrowserChannel from "./DesktopBrowserChannel.ts";
 import * as PreviewAgentActivity from "./PreviewAgentActivity.ts";
 import * as PreviewManager from "./Manager.ts";
+import * as PreviewPortForward from "./PreviewPortForward.ts";
 import * as ServerBrowserPage from "./ServerBrowserPage.ts";
 import * as PreviewBrowser from "./PreviewBrowser.ts";
 import * as PreviewBrowserHost from "./PreviewBrowserHost.ts";
@@ -752,6 +757,7 @@ const make = Effect.gen(function* () {
   const config = yield* ServerConfig.ServerConfig;
   const host = { platform: yield* HostProcess.Platform, arch: yield* HostProcess.Architecture };
   const manager = yield* PreviewManager.PreviewManager;
+  const portForward = yield* PreviewPortForward.PreviewPortForward;
   const broker = yield* PreviewAutomationBroker.PreviewAutomationBroker;
   const environment = yield* ServerEnvironment.ServerEnvironment;
   const previewBrowser = yield* PreviewBrowser.PreviewBrowser;
@@ -1458,7 +1464,9 @@ const make = Effect.gen(function* () {
       loadError: undefined,
       // The page a crash left behind is blank; the session still names what crashed.
       crash:
-        !desktop && !adopted && snapshot.navStatus._tag === "LoadFailed"
+        !adopted &&
+        snapshot.navStatus._tag === "LoadFailed" &&
+        (!desktop || isPortForwardFailure(snapshot.navStatus))
           ? {
               url: snapshot.navStatus.url,
               code: snapshot.navStatus.code,
@@ -2504,14 +2512,47 @@ const make = Effect.gen(function* () {
   const leaveBusyPage = (tab: ServerTab, cdp: CDPSession, budgetMs?: number) =>
     tab.dialog ? Promise.resolve() : ServerBrowserPage.stopUnresponsiveScript(cdp, budgetMs);
 
+  /** Returns false after showing the failure on the tab, so the caller must not navigate. */
+  const forwardBeforeNavigating = async (tab: ServerTab, url: string) => {
+    const failure = await runPromise(
+      portForward
+        .ensure({ threadId: tab.threadId, url })
+        .pipe(
+          Effect.as(undefined),
+          Effect.catchTags({ PreviewPortForwardError: (error) => Effect.succeed(error) }),
+        ),
+    );
+    if (failure === undefined) return true;
+    const crash = {
+      url,
+      code: PREVIEW_PORT_FORWARD_FAILED_CODE,
+      description: failure.message,
+    };
+    tab.crash = crash;
+    await runPromise(
+      manager
+        .reportStatus({
+          threadId: tab.threadId,
+          tabId: tab.tabId,
+          serverControlled: true,
+          navStatus: { _tag: "LoadFailed", title: "", ...crash },
+          canGoBack: tab.lastReport?.canGoBack ?? false,
+          canGoForward: tab.lastReport?.canGoForward ?? false,
+        })
+        .pipe(Effect.ignore),
+    );
+    return false;
+  };
+
   const navigate = async (
     tab: ServerTab,
     url: string,
     readiness: "load" | "domContentLoaded" | "none",
     timeout: number,
   ) => {
-    tab.pendingInitialRequestUrl = null;
     const startedAt = performance.now();
+    if (!(await forwardBeforeNavigating(tab, url))) return assertNavigationSucceeded(tab);
+    tab.pendingInitialRequestUrl = null;
     const remaining = () => Math.max(1, timeout - (performance.now() - startedAt));
     await leaveBusyPage(tab, tab.cdp, timeout / 2);
     const navigation = settleOnAuth(tab, () =>
@@ -3651,11 +3692,15 @@ const make = Effect.gen(function* () {
         await applySetting(tab, setting);
         return;
       }
-      // A stalled navigation must not block a corrected URL or further viewer input; only the
-      // bounded wait for a page script that never yields comes first.
+      // A stalled load must not block a corrected URL or further viewer input; only the port
+      // forward and the bounded wait for a page script that never yields come first.
       case "navigate":
         if (typeof message.url === "string") {
           const url = normalizePreviewUrl(message.url);
+          // shortcut: viewer input on this tab waits for the port forward, which only the runtime
+          // command timeouts bound; move it off the queue with supersede tracking for
+          // page-initiated navigations and tab close if users notice the wait.
+          if (!(await forwardBeforeNavigating(tab, url))) return;
           tab.pendingInitialRequestUrl = null;
           await leaveBusyPage(tab, session);
           tab.control.trackUntilHandoff(
@@ -3685,9 +3730,9 @@ const make = Effect.gen(function* () {
       case "reload":
         tab.pendingInitialRequestUrl = null;
         if (tab.crash) {
-          tab.control.trackUntilHandoff(
-            tab.page.goto(tab.crashedUrl ?? tab.crash.url, VIEWER_NAVIGATION_OPTIONS),
-          );
+          const url = tab.crashedUrl ?? tab.crash.url;
+          if (!(await forwardBeforeNavigating(tab, url))) return;
+          tab.control.trackUntilHandoff(tab.page.goto(url, VIEWER_NAVIGATION_OPTIONS));
           return;
         }
         await leaveBusyPage(tab, session);

@@ -15,6 +15,7 @@ import * as Stream from "effect/Stream";
 
 import * as ServerConfig from "../../../config.ts";
 import * as Preview from "../../../preview/Manager.ts";
+import { PreviewPortForward } from "../../../preview/PreviewPortForward.ts";
 import * as ServerSettings from "../../../serverSettings.ts";
 import * as McpInvocationContext from "../../McpInvocationContext.ts";
 import * as McpToolAccess from "../../McpToolAccess.ts";
@@ -52,11 +53,12 @@ it.effect.each([
     };
     const manager = yield* Preview.make.pipe(
       Effect.provide(
-        Layer.merge(
+        Layer.mergeAll(
           ServerConfig.layerTest(process.cwd(), { prefix: "t3-preview-controls-" }).pipe(
             Layer.provide(NodeServices.layer),
           ),
           NodeCrypto.layer,
+          Layer.succeed(PreviewPortForward, { ensure: () => Effect.void }),
         ),
       ),
     );
