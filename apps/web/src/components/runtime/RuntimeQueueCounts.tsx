@@ -128,12 +128,11 @@ const sidebarQueueCountsAtom = Atom.family((key: string) => {
 /**
  * Running and queued rows of each project's thread-details counts panel, for one thread or for
  * every thread in the projects. A panel can list other projects' jobs, so only rows that name one
- * of these threads count.
+ * of these threads count. Null when nothing runs or waits.
  */
-export function RuntimeQueueCounts(props: {
+export function useRuntimeQueueCounts(props: {
   readonly projectRefs: ReadonlyArray<ScopedProjectRef>;
   readonly threadRef?: ScopedThreadRef;
-  readonly className?: string;
 }) {
   const onScreen = useRuntimePanelOnScreen(useSidebarVisibility());
   const query: SidebarQueueCountsQuery = {
@@ -153,6 +152,15 @@ export function RuntimeQueueCounts(props: {
   const counts = useAtomValue(
     onScreen ? sidebarQueueCountsAtom(JSON.stringify(query)) : NO_COUNTS_ATOM,
   );
+  return counts === null || (counts.running === 0 && counts.queued === 0) ? null : counts;
+}
+
+export function RuntimeQueueCounts(props: {
+  readonly projectRefs: ReadonlyArray<ScopedProjectRef>;
+  readonly threadRef?: ScopedThreadRef;
+  readonly className?: string;
+}) {
+  const counts = useRuntimeQueueCounts(props);
   if (counts === null) return null;
   return (
     <QueueCounts

@@ -149,7 +149,7 @@ import {
   SidebarThreadHostPressureIcon,
   SidebarThreadHostPressureLine,
 } from "./SidebarThreadHostPressure";
-import { RuntimeQueueCounts } from "../runtime/RuntimeQueueCounts";
+import { QueueCounts, useRuntimeQueueCounts } from "../runtime/RuntimeQueueCounts";
 import { MiddleTruncate } from "../ui/middle-truncate";
 import {
   resolveSidebarRowLines,
@@ -1414,13 +1414,19 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
   const hostPressureIcon = (
     <SidebarThreadHostPressureIcon environmentId={thread.environmentId} threadId={thread.id} />
   );
-  const runtimeQueueCounts = (
-    <RuntimeQueueCounts
-      projectRefs={[scopeProjectRef(thread.environmentId, thread.projectId)]}
-      threadRef={scopeThreadRef(thread.environmentId, thread.id)}
-      className="text-xs"
-    />
-  );
+  const queueCounts = useRuntimeQueueCounts({
+    projectRefs: [scopeProjectRef(thread.environmentId, thread.projectId)],
+    threadRef: scopeThreadRef(thread.environmentId, thread.id),
+  });
+  const runtimeQueueBadge =
+    queueCounts === null ? null : (
+      <QueueCounts
+        running={queueCounts.running}
+        queued={queueCounts.queued}
+        panelTitle={queueCounts.panelTitle}
+        className="text-xs"
+      />
+    );
 
   const environmentIcon = (
     <EnvironmentMachineIcon
@@ -1614,6 +1620,8 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
         return runningTerminalIds.length > 0 ? terminalStatusIcon : null;
       case "subagents":
         return subagentsBadge;
+      case "runtimeQueue":
+        return runtimeQueueBadge;
       case "pullRequest":
         return prBadge;
       case "issues":
@@ -1878,7 +1886,7 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
             ) : null}
             {pinIndicator}
             {hostPressureIcon}
-            {runtimeQueueCounts}
+            {multiline || !shows("runtimeQueue") ? null : runtimeQueueBadge}
             {multiline || !shows("terminals") ? null : terminalStatusIcon}
             {multiline || !shows("issues") ? null : issueBadge}
             {isRegeneratingTitle ? (
@@ -2132,7 +2140,6 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
               {pinIndicator}
               {hostPressureIcon}
               {renderLine("top", topTokens.slice(leadingTopTokens))}
-              {runtimeQueueCounts}
             </div>
             {sortable?.isDragging ? (
               dragDestination
