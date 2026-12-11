@@ -3500,33 +3500,19 @@ const main = Effect.gen(function* () {
         );
   // Codex has no native subagents; its cases with that role run as top-level threads.
   const baseKey = ({ setup }: McpToolUseCase) =>
-<<<<<<< HEAD
-    `${codex && setup.role === "native-subagent" ? "top" : setup.role}:${setup.world?.deviceAgentAccess !== false}:${setup.world?.browserAgentAccess !== false}:${setup.linkedEnvironments === true}:${setup.forge !== false}:${setup.world?.agentFeedback ?? "off"}:${setup.runtimes === true}`;
-  const base = yield* buildFor("top", true, true, false, true);
-  const bases = new Map<string, Base>([["top:true:true:false:true:off:false", base]]);
-  for (const testCase of selected) {
-    const key = baseKey(testCase);
-    if (bases.has(key)) continue;
-    const [role = "top", device, browser, links, forge, feedback, runtimes] = key.split(":") as [
-=======
-    `${codex && setup.role === "native-subagent" ? "top" : setup.role}:${setup.world?.deviceAgentAccess !== false}:${setup.world?.browserAgentAccess !== false}:${setup.forge !== false}:${setup.world?.agentFeedback ?? "off"}`;
+    `${codex && setup.role === "native-subagent" ? "top" : setup.role}:${setup.world?.deviceAgentAccess !== false}:${setup.world?.browserAgentAccess !== false}:${setup.forge !== false}:${setup.world?.agentFeedback ?? "off"}:${setup.runtimes === true}`;
   const base = yield* buildFor("top", true, true, true);
-  const bases = new Map<string, Base>([["top:true:true:true:off", base]]);
+  const bases = new Map<string, Base>([["top:true:true:true:off:false", base]]);
   for (const testCase of selected) {
     const key = baseKey(testCase);
     if (bases.has(key)) continue;
-    const [role = "top", device, browser, forge, feedback] = key.split(":") as [
->>>>>>> refs/upstream-tags/v0.1.16-nightly.20261210.6030^{commit}
+    const [role = "top", device, browser, forge, feedback, runtimes] = key.split(":") as [
       McpToolUseCase["setup"]["role"],
       string,
       string,
       string,
       string,
-<<<<<<< HEAD
       string,
-      string,
-=======
->>>>>>> refs/upstream-tags/v0.1.16-nightly.20261210.6030^{commit}
     ];
     bases.set(
       key,

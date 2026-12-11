@@ -425,16 +425,10 @@ const makeMcpAuthMiddleware = Effect.gen(function* () {
     );
     if (asked === undefined) return invalidModeLimit;
     const limited = McpInvocationContext.withRuntimeModeCeiling(asked, runtimeModeCeiling);
-<<<<<<< HEAD
-    const { linkedEnvironments, agentFeedback, workflows, threadGroups, runtimes } =
-      yield* settingsFlags;
-    if (limited.client?.linked === true && !linkedEnvironments) return linkedEnvironmentsOff;
-=======
-    const { agentFeedback, workflows, threadGroups } = yield* settingsFlags;
+    const { agentFeedback, workflows, threadGroups, runtimes } = yield* settingsFlags;
     if (limited.client?.linked === true && linksDisabled !== undefined) {
       return linkedEnvironmentsOff;
     }
->>>>>>> refs/upstream-tags/v0.1.16-nightly.20261210.6030^{commit}
     const origin = Option.getOrUndefined(Option.map(requestUrl(request), (url) => url.origin));
     // A hung forge CLI must not hold the request past the client's connect timeout, and an
     // abandoned wait must not interrupt the lookup, or every retry starts it over.
@@ -454,12 +448,8 @@ const makeMcpAuthMiddleware = Effect.gen(function* () {
         : undefined;
     return {
       ...limited,
-<<<<<<< HEAD
       ...(runtimePathMap === undefined || runtimePathMap.length === 0 ? {} : { runtimePathMap }),
-      linkedEnvironments,
-=======
       linkedEnvironments: linksDisabled === undefined,
->>>>>>> refs/upstream-tags/v0.1.16-nightly.20261210.6030^{commit}
       agentFeedback,
       workflows,
       threadGroups,
