@@ -24897,22 +24897,9 @@
   ],
   "8e7a65e6c7b04411": [["panel"], ": polecenie panelu nie powiodło się"],
   "b6c1f67f31a8c111": ["uruchomione: ", ["running"], ", w kolejce: ", ["queued"]],
-  "f4b3551756f27483": [
-    [
-      "count",
-      "plural",
-      {
-        "one": [["count"], " serwer nasłuchuje"],
-        "few": [["count"], " serwery nasłuchują"],
-        "many": [["count"], " serwerów nasłuchuje"],
-        "other": [["count"], " serwera nasłuchuje"]
-      }
-    ]
-  ],
   "7bf07c3937225bbe": ["Runtime: ", ["name"], ", ", ["state"]],
   "5a209a7b25fa4ad0": "Zatrzymane przez osobę. T3 Code nie uruchomi go samodzielnie, dopóki ktoś go nie uruchomi lub nie wyśle wiadomości w tym projekcie.",
   "66ec6f07c11c23b7": "Zatrzymane przez agenta. T3 Code nie uruchomi go samodzielnie, dopóki ktoś go nie uruchomi lub nie wyśle wiadomości w tym projekcie.",
-  "bd2529dcc47b49a5": "Serwery",
   "d8f870dc7abb9d6f": "Uruchom runtime",
   "57ebf73ab6c55a26": "Otwórz kartę Runtime",
   "ffd760f65a190496": [["name"], " · ", ["state"]],

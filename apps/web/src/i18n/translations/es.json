@@ -23258,20 +23258,9 @@
   ],
   "8e7a65e6c7b04411": [["panel"], ": falló el comando del panel"],
   "b6c1f67f31a8c111": [["running"], " en ejecución, ", ["queued"], " en cola"],
-  "f4b3551756f27483": [
-    [
-      "count",
-      "plural",
-      {
-        "one": [["count"], " servidor escuchando"],
-        "other": [["count"], " servidores escuchando"]
-      }
-    ]
-  ],
   "7bf07c3937225bbe": ["Runtime: ", ["name"], ", ", ["state"]],
   "5a209a7b25fa4ad0": "Detenido por una persona. T3 Code no lo iniciará por su cuenta hasta que alguien lo inicie o envíe un mensaje en este proyecto.",
   "66ec6f07c11c23b7": "Detenido por un agente. T3 Code no lo iniciará por su cuenta hasta que alguien lo inicie o envíe un mensaje en este proyecto.",
-  "bd2529dcc47b49a5": "Servidores",
   "d8f870dc7abb9d6f": "Iniciar runtime",
   "57ebf73ab6c55a26": "Abrir pestaña Runtime",
   "ffd760f65a190496": [["name"], " · ", ["state"]],

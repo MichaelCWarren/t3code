@@ -18,7 +18,7 @@ import {
   runtimeLifecycleAction,
   runtimePanelActionInput,
   runtimePanelErrorText,
-  runtimeServerLink,
+  discoveredServerLabel,
   summaryFill,
   uniqueKeys,
   threadDetailsQueueCounts,
@@ -268,10 +268,9 @@ describe("uniqueKeys", () => {
   });
 });
 
-describe("runtimeServerLink", () => {
+describe("discoveredServerLabel", () => {
   const server = (url?: string) => ({
     port: 3000,
-    url: "http://localhost:3000",
     ...(url === undefined
       ? { runtime: null }
       : {
@@ -283,25 +282,12 @@ describe("runtimeServerLink", () => {
         }),
   });
 
-  it("opens the runtime's own address on the same machine", () => {
-    expect(runtimeServerLink(server("https://app.test"), true)).toEqual({
-      label: "app.test",
-      target: { kind: "external", href: "https://app.test" },
-    });
+  it("names a runtime server by the runtime's own address", () => {
+    expect(discoveredServerLabel(server("https://app.test"))).toBe("app.test");
   });
 
-  it("falls back to the loopback url on the same machine", () => {
-    expect(runtimeServerLink(server(), true)).toEqual({
-      label: "localhost:3000",
-      target: { kind: "external", href: "http://localhost:3000" },
-    });
-  });
-
-  it("opens the preview, never the .test name, from another machine", () => {
-    expect(runtimeServerLink(server("https://app.test"), false)).toEqual({
-      label: "app.test",
-      target: { kind: "preview" },
-    });
+  it("falls back to the loopback port", () => {
+    expect(discoveredServerLabel(server())).toBe("localhost:3000");
   });
 });
 

@@ -23266,20 +23266,9 @@
   ],
   "8e7a65e6c7b04411": [["panel"], ": o comando do painel falhou"],
   "b6c1f67f31a8c111": [["running"], " em execução, ", ["queued"], " na fila"],
-  "f4b3551756f27483": [
-    [
-      "count",
-      "plural",
-      {
-        "one": [["count"], " servidor escutando"],
-        "other": [["count"], " servidores escutando"]
-      }
-    ]
-  ],
   "7bf07c3937225bbe": ["Runtime: ", ["name"], ", ", ["state"]],
   "5a209a7b25fa4ad0": "Parado por uma pessoa. O T3 Code não o iniciará por conta própria até que alguém o inicie ou envie uma mensagem neste projeto.",
   "66ec6f07c11c23b7": "Parado por um agente. O T3 Code não o iniciará por conta própria até que alguém o inicie ou envie uma mensagem neste projeto.",
-  "bd2529dcc47b49a5": "Servidores",
   "d8f870dc7abb9d6f": "Iniciar runtime",
   "57ebf73ab6c55a26": "Abrir aba Runtime",
   "ffd760f65a190496": [["name"], " · ", ["state"]],

@@ -1,37 +1,19 @@
 import { useAtomValue } from "@effect/atom-react";
 import { scopeThreadRef } from "@t3tools/client-runtime/environment";
-import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
 import {
-  isAtomCommandInterrupted,
-  squashAtomCommandFailure,
-} from "@t3tools/client-runtime/state/runtime";
-import {
-  AuthPreviewOperateScope,
   ProjectRuntimeId,
-  type DiscoveredLocalServer,
   type ProjectRuntimePanel,
   type RuntimeStoppedBy,
   type ScopedProjectRef,
   type ThreadId,
 } from "@t3tools/contracts";
 import { AsyncResult } from "effect/reactivity";
-import { part, plural, T, useGT, useMessages } from "gt-react";
-import { GlobeIcon, TriangleAlertIcon } from "lucide-react";
+import { T, useGT, useMessages } from "gt-react";
+import { TriangleAlertIcon } from "lucide-react";
 import { useState } from "react";
 
-import { sharesEnvironmentMachine } from "../../browser/browserTargetResolver";
-import { useOpenInSystemBrowser } from "../../browser/useOpenInSystemBrowser";
 import { useRelativeTimeState } from "../../hooks/useRelativeTimeState";
-import { m } from "../../i18n/messages";
-import { useProjectRuntimeServers } from "../../portDiscoveryState";
 import { useRightPanelStore } from "../../rightPanelStore";
-import { useEnvironment } from "../../state/environments";
-import { canForwardPorts, useForwardLocality } from "../../state/portForwards";
-import { previewEnvironment } from "../../state/preview";
-import { useEnvironmentScope } from "../../state/session";
-import { useAtomCommand } from "../../state/use-atom-command";
-import { openDiscoveredPort } from "../preview/openDiscoveredPort";
-import { toastManager } from "../ui/toast";
 import { Button } from "../ui/button";
 import { Popover, PopoverPopup, PopoverTrigger } from "../ui/popover";
 import { runtimePanelEnvironment } from "../../state/runtimePanels";
@@ -43,7 +25,6 @@ import { IDLE_COUNTS_ATOM, QueueCounts } from "./RuntimeQueueCounts";
 import {
   queueCountsPanel,
   runtimeLifecycleAction,
-  runtimeServerLink,
   threadDetailsQueueCounts,
 } from "./runtimePanel.logic";
 import type { ProjectRuntimeView } from "./useProjectRuntime";
@@ -135,75 +116,6 @@ export function RuntimeStartProgress(props: {
   );
 }
 
-function RuntimeServerLinks(props: {
-  readonly projectRef: ScopedProjectRef;
-  readonly threadId: ThreadId;
-  readonly servers: ReadonlyArray<DiscoveredLocalServer>;
-  readonly onNavigate: () => void;
-}) {
-  const gt = useGT();
-  const { environmentId } = props.projectRef;
-  const environment = useEnvironment(environmentId);
-  const locality = useForwardLocality(
-    environment !== null && environment !== undefined && canForwardPorts(environment)
-      ? environmentId
-      : null,
-  );
-  const sameMachine = sharesEnvironmentMachine(environmentId, locality);
-  const openInBrowser = useOpenInSystemBrowser(environmentId);
-  const canPreview = useEnvironmentScope(environmentId, AuthPreviewOperateScope);
-  const openPreview = useAtomCommand(previewEnvironment.open, { reportFailure: false });
-  if (props.servers.length === 0) return null;
-
-  const reportFailure = (title: string, error: unknown) =>
-    toastManager.add({
-      type: "error",
-      title,
-      description: thrownErrorMessage(error, m) ?? String(error),
-    });
-
-  const open = async (server: DiscoveredLocalServer) => {
-    props.onNavigate();
-    const { target } = runtimeServerLink(server, sameMachine);
-    if (target.kind === "external") {
-      await openInBrowser(target.href).catch((error: unknown) =>
-        reportFailure(gt`Unable to open in browser`, error),
-      );
-      return;
-    }
-    const result = await openDiscoveredPort({
-      threadRef: scopeThreadRef(environmentId, props.threadId),
-      port: server,
-      openPreview,
-    });
-    if (result._tag === "Failure" && !isAtomCommandInterrupted(result)) {
-      reportFailure(gt`Unable to open preview`, squashAtomCommandFailure(result));
-    }
-  };
-
-  return (
-    <>
-      <span className="text-2xs font-medium text-muted-foreground">
-        <T>Servers</T>
-      </span>
-      <ul className="m-0 flex max-h-40 list-none flex-col items-start overflow-y-auto p-0">
-        {props.servers.map((server) => (
-          <li key={server.port} className="max-w-full">
-            <Button
-              variant="link"
-              size="xs"
-              disabled={!sameMachine && !canPreview}
-              onClick={() => void open(server)}
-            >
-              <span className="truncate">{runtimeServerLink(server, sameMachine).label}</span>
-            </Button>
-          </li>
-        ))}
-      </ul>
-    </>
-  );
-}
-
 /**
  * The runtime a project runs in, with its Run in choices and Start. `details` is the thread details
  * row; `composer` is the chip under the composer, where only the icon color shows the state.
@@ -221,17 +133,6 @@ export function RuntimeControl(props: {
   const state = props.runtime.config === undefined ? "error" : props.runtime.state;
   const stateLabel = runtimeStateLabel(state, messages);
   const lifecycle = runtimeLifecycleAction(props.runtime);
-  const onScreen = useRuntimePanelOnScreen(true);
-  const servers = useProjectRuntimeServers({
-    environmentId: props.projectRef.environmentId,
-    projectId: props.projectRef.projectId,
-    active: props.display === "composer" ? open : onScreen && state === "running",
-  });
-  const count = servers.length;
-  const serversLabel = gt`${plural(
-    { count },
-    { one: part`${{ count }} server listening`, other: part`${{ count }} servers listening` },
-  )}`;
   const countsPanel = queueCountsPanel(props.runtime.config);
   const ariaLabel = gt`Runtime: ${{ name: props.runtime.displayName }}, ${{ state: stateLabel }}`;
   return (
@@ -259,21 +160,6 @@ export function RuntimeControl(props: {
                   threadId={props.threadId}
                   panel={countsPanel}
                 />
-              ) : null}
-              {props.display === "details" && servers.length > 0 ? (
-                <SharedTooltipTrigger
-                  render={
-                    <span
-                      role="img"
-                      aria-label={serversLabel}
-                      className="pointer-events-auto flex shrink-0 items-center gap-0.5 font-mono font-normal text-muted-foreground tabular-nums"
-                    />
-                  }
-                  label={serversLabel}
-                >
-                  <GlobeIcon aria-hidden className="size-3" />
-                  {servers.length}
-                </SharedTooltipTrigger>
               ) : null}
               {state === "running" ? null : (
                 <span className="font-normal text-muted-foreground">{stateLabel}</span>
@@ -327,12 +213,6 @@ export function RuntimeControl(props: {
               </Button>
             </div>
           ) : null}
-          <RuntimeServerLinks
-            projectRef={props.projectRef}
-            threadId={props.threadId}
-            servers={servers}
-            onNavigate={() => setOpen(false)}
-          />
           <div>
             <Button
               variant="link"
