@@ -23365,20 +23365,9 @@
   ],
   "8e7a65e6c7b04411": [["panel"], " : échec de la commande du panneau"],
   "b6c1f67f31a8c111": [["running"], " en cours, ", ["queued"], " en file d’attente"],
-  "f4b3551756f27483": [
-    [
-      "count",
-      "plural",
-      {
-        "one": [["count"], " serveur à l’écoute"],
-        "other": [["count"], " serveurs à l’écoute"]
-      }
-    ]
-  ],
   "7bf07c3937225bbe": ["Runtime: ", ["name"], ", ", ["state"]],
   "5a209a7b25fa4ad0": "Arrêté par une personne. T3 Code ne le redémarrera pas de lui-même tant que quelqu’un ne l’aura pas démarré ou n’aura pas envoyé un message dans ce projet.",
   "66ec6f07c11c23b7": "Arrêté par un agent. T3 Code ne le redémarrera pas de lui-même tant que quelqu’un ne l’aura pas démarré ou n’aura pas envoyé un message dans ce projet.",
-  "bd2529dcc47b49a5": "Serveurs",
   "d8f870dc7abb9d6f": "Démarrer le runtime",
   "57ebf73ab6c55a26": "Ouvrir l’onglet Runtime",
   "ffd760f65a190496": [["name"], " · ", ["state"]],

@@ -92,9 +92,10 @@ it("opens a remote server in the system browser through the forward a modified c
   );
 });
 
-it("labels a runtime's server Runtime and offers no stop for it", async () => {
+it("names a runtime's server by its address, labels it Runtime, and offers no stop for it", async () => {
   await using _screen = await render(panel("a"));
-  await expect.element(page.getByText("Runtime", { exact: true })).toBeVisible();
+  await expect.element(page.getByText("app.test", { exact: true })).toBeVisible();
+  await expect.element(page.getByText("Runtime · localhost:4000", { exact: true })).toBeVisible();
   await expect
     .element(page.getByRole("button", { name: "Stop localhost:3000" }))
     .toBeInTheDocument();

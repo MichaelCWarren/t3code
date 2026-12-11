@@ -147,22 +147,11 @@ const hostOf = (url: string): string | null => {
   }
 };
 
-/** A `.test` name resolves only on the server's machine, so elsewhere the link goes through T3's preview. */
-export function runtimeServerLink(
-  server: Pick<DiscoveredLocalServer, "port" | "url" | "runtime">,
-  sameMachine: boolean,
-): {
-  readonly label: string;
-  readonly target:
-    | { readonly kind: "external"; readonly href: string }
-    | { readonly kind: "preview" };
-} {
+export function discoveredServerLabel(
+  server: Pick<DiscoveredLocalServer, "port" | "runtime">,
+): string {
   const runtimeUrl = server.runtime?.url;
-  const label =
-    (runtimeUrl === undefined ? null : hostOf(runtimeUrl)) ?? `localhost:${server.port}`;
-  return sameMachine
-    ? { label, target: { kind: "external", href: runtimeUrl ?? server.url } }
-    : { label, target: { kind: "preview" } };
+  return (runtimeUrl === undefined ? null : hostOf(runtimeUrl)) ?? `localhost:${server.port}`;
 }
 
 const quoteArg = (arg: string) => (/[\s"']/u.test(arg) ? `"${arg.replaceAll('"', '\\"')}"` : arg);
