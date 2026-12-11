@@ -105,8 +105,8 @@ export const SidebarProjectFolderHeader = memo(function SidebarProjectFolderHead
         <span className="min-w-0 flex-1 truncate text-sm font-medium text-sidebar-foreground/90">
           {group.displayName}
         </span>
-        <RuntimeIndicator projectRef={scopeProjectRef(group.environmentId, group.id)} />
         <RuntimeQueueCounts projectRefs={group.memberProjectRefs} className="text-xs" />
+        <RuntimeIndicator projectRef={scopeProjectRef(group.environmentId, group.id)} />
         {dot ? (
           <span className={cn("size-1.5 shrink-0 rounded-full", FOLDER_DOT_CLASS_NAME[dot])}>
             <span className="sr-only">{m(FOLDER_DOT_LABEL[dot])}</span>
