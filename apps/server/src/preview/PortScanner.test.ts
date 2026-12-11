@@ -1234,7 +1234,11 @@ effectIt.effect("a forwarded port that does not answer as a page is not listed",
 });
 
 effectIt.effect("runtimeServerProjects never reads a listener source", () => {
-  const layer = layerLsofScanner({ pid: () => 1234, stdout: () => "" });
+  const layer = layerLsofScanner({
+    pid: () => 1234,
+    fetch: forwardedPageRequests().fetchFn,
+    stdout: () => "",
+  });
   let reads = 0;
 
   return Effect.gen(function* () {
