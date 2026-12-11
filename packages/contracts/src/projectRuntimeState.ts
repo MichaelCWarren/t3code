@@ -46,6 +46,8 @@ export const RuntimeProjectState = Schema.Struct({
   /** When `state` last changed. A per-check time would make every refresh push. */
   since: IsoDateTime,
   message: Schema.optionalKey(BoundedText),
+  /** Set only while `state` is "starting": the start command's newest output line. */
+  progress: Schema.optionalKey(BoundedText),
   pathCheck: Schema.optionalKey(RuntimePathCheckSummary),
   /** Set only while `state` is "stopped" because of an explicit Stop. */
   stoppedBy: Schema.optionalKey(RuntimeStoppedBy),
@@ -233,6 +235,7 @@ export type RuntimeError = typeof RuntimeError.Type;
 export const RUNTIME_WS_METHODS = {
   runtimesStart: "runtimes.start",
   runtimesStop: "runtimes.stop",
+  runtimesCancelStart: "runtimes.cancelStart",
   runtimesCheck: "runtimes.check",
 } as const;
 
@@ -246,6 +249,13 @@ export const WsRuntimesStartRpc = Rpc.make(RUNTIME_WS_METHODS.runtimesStart, {
 });
 
 export const WsRuntimesStopRpc = Rpc.make(RUNTIME_WS_METHODS.runtimesStop, {
+  payload: RuntimeActionPayload,
+  success: RuntimeProjectState,
+  error: RuntimeActionRpcError,
+});
+
+/** Ends a start in progress. Unlike Stop, it does nothing once the runtime has finished starting. */
+export const WsRuntimesCancelStartRpc = Rpc.make(RUNTIME_WS_METHODS.runtimesCancelStart, {
   payload: RuntimeActionPayload,
   success: RuntimeProjectState,
   error: RuntimeActionRpcError,

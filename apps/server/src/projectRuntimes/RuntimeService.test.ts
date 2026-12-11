@@ -22,6 +22,7 @@ import * as Effect from "effect/Effect";
 import * as Fiber from "effect/Fiber";
 import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
+import * as Option from "effect/Option";
 import * as Path from "effect/Path";
 import type * as PlatformError from "effect/PlatformError";
 import * as Queue from "effect/Queue";
@@ -523,25 +524,47 @@ it.live("a caller interrupted while the runtime starts leaves the start running"
   ),
 );
 
-it.live("stop during a start cancels it and does not wait for it", () =>
+it.live("cancelling a start ends it; a waiting turn fails, a person's Start does not", () =>
   scenario(
-    { commands: (dir) => ({ start: `echo x >> ${dir}/starts; exec sleep 600` }) },
-    ({ service, count }) =>
+    {
+      commands: (dir) => ({
+        start: `echo x >> ${dir}/starts; echo 'pulling image'; exec sleep 600`,
+      }),
+    },
+    ({ service }) =>
       Effect.gen(function* () {
-        const { started, onProgress } = yield* startingSignal;
-        const caller = yield* service.ensureReady({ projectId, onProgress }).pipe(Effect.forkChild);
-        yield* Deferred.await(started);
-        yield* untilCount(count, "starts");
+        const progress = yield* service.streamStates.pipe(
+          Stream.map((states) => states[0]?.progress),
+          Stream.filter((line) => line !== undefined),
+          Stream.runHead,
+          Effect.forkChild,
+        );
+        const turn = yield* service.ensureReady({ projectId }).pipe(Effect.forkChild);
+        const person = yield* service.start(projectId).pipe(Effect.forkChild);
+        assert.equal(Option.getOrUndefined(yield* Fiber.join(progress)), "pulling image");
 
-        const stopped = yield* service.stop(projectId, "person");
+        const stopped = yield* service.cancelStart(projectId);
         assert.equal(stopped.state, "stopped");
+        assert.isUndefined(stopped.progress);
 
-        const error = yield* Effect.flip(Fiber.join(caller));
+        const error = yield* Effect.flip(Fiber.join(turn));
         assert.instanceOf(error, RuntimeCommandError);
         if (error._tag === "RuntimeCommandError") assert.equal(error.step, "start");
         assert.include(error.message, "cancelled");
+        yield* Fiber.join(person);
         assert.equal((yield* service.getProjectRuntime(projectId))?.state?.state, "stopped");
       }),
+  ),
+);
+
+it.live("a cancel that arrives after the start finished stops nothing", () =>
+  scenario({}, ({ service, count }) =>
+    Effect.gen(function* () {
+      yield* service.ensureReady({ projectId });
+      const state = yield* service.cancelStart(projectId);
+      assert.equal(state.state, "running");
+      assert.equal(yield* count("stops"), 0);
+    }),
   ),
 );
 

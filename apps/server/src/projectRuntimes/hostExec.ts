@@ -13,6 +13,8 @@ export interface HostExecInput {
   readonly maxOutputBytes: number;
   readonly outputMode: "error" | "truncate";
   readonly tailBytes?: number | undefined;
+  readonly onStdoutChunk?: ChunkListener | undefined;
+  readonly onStderrChunk?: ChunkListener | undefined;
 }
 
 export interface HostExecOutput extends ProcessRunOutput {
@@ -47,6 +49,18 @@ const makeTailBuffer = (tailBytes: number) => {
   };
 };
 
+type ChunkListener = (chunk: Uint8Array) => void;
+
+const joinListeners = (
+  ...listeners: ReadonlyArray<ChunkListener | undefined>
+): ChunkListener | undefined => {
+  const present = listeners.filter((listener) => listener !== undefined);
+  if (present.length <= 1) return present[0];
+  return (chunk) => {
+    for (const listener of present) listener(chunk);
+  };
+};
+
 export const runHostExec = Effect.fn("hostExec.run")(function* (
   runner: ProcessRunner["Service"],
   input: HostExecInput,
@@ -59,9 +73,8 @@ export const runHostExec = Effect.fn("hostExec.run")(function* (
     // The child gets exactly `env`: merging would put back the variables the caller removed.
     ...(input.env === undefined ? {} : { env: input.env, extendEnv: false }),
     ...(input.stdin === undefined ? {} : { stdin: input.stdin }),
-    ...(tailBuffer === undefined
-      ? {}
-      : { onStdoutChunk: tailBuffer.push, onStderrChunk: tailBuffer.push }),
+    onStdoutChunk: joinListeners(tailBuffer?.push, input.onStdoutChunk),
+    onStderrChunk: joinListeners(tailBuffer?.push, input.onStderrChunk),
     timeout: Duration.seconds(input.timeoutSeconds),
     timeoutBehavior: "timedOutResult",
     maxOutputBytes: input.maxOutputBytes,

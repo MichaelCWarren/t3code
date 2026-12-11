@@ -21,7 +21,10 @@ export interface ProjectRuntimeView {
   readonly displayName: string;
   readonly state: RuntimeProjectState["state"];
   readonly source: RuntimeProjectState["source"];
+  /** When `state` last changed. */
+  readonly since: string;
   readonly message: string | undefined;
+  readonly progress: string | undefined;
   readonly pathCheck: RuntimeProjectState["pathCheck"];
   readonly stoppedBy: RuntimeStoppedBy | undefined;
   /** Undefined when settings no longer list the runtime the project is set to. */
@@ -44,7 +47,9 @@ export function useProjectRuntime(projectRef: ScopedProjectRef | null): ProjectR
     displayName: config?.displayName ?? pushed.runtimeId,
     state: pushed.state,
     source: pushed.source,
+    since: pushed.since,
     message: pushed.message,
+    progress: pushed.progress,
     pathCheck: pushed.pathCheck,
     stoppedBy: pushed.stoppedBy,
     config,

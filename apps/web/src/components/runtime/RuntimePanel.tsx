@@ -13,7 +13,7 @@ import { runtimePathProblemFix } from "../settings/ProjectRuntimesSettings.logic
 import { Button } from "../ui/button";
 import { Spinner } from "../ui/spinner";
 import { McpUnreachableLine } from "./McpUnreachableLine";
-import { RuntimeStoppedByNote } from "./RuntimeControl";
+import { RuntimeStartProgress, RuntimeStoppedByNote } from "./RuntimeControl";
 import { RuntimeIcon, runtimeStateLabel } from "./RuntimeIcon";
 import { RuntimePanelSection } from "./RuntimePanelSection";
 import { runtimeLifecycleAction } from "./runtimePanel.logic";
@@ -65,13 +65,12 @@ export default function RuntimePanel(props: {
   const state = missing ? "error" : runtime.state;
   const stateText = runtimeStateLabel(state, messages);
   const sourceText = runtime.source === "auto" ? gt`Auto` : gt`Chosen`;
+  const errorMessage = !missing && state === "error" ? message : undefined;
   const detailText = missing
     ? gt`No runtime named ${{ id: runtime.runtimeId }} is configured`
-    : state === "error" && message !== undefined
-      ? message
-      : checkedAgo.status === "relative"
-        ? gt`paths checked ${{ ago: checkedAgo.label }}`
-        : null;
+    : errorMessage === undefined && checkedAgo.status === "relative"
+      ? gt`paths checked ${{ ago: checkedAgo.label }}`
+      : null;
   const statusLine =
     detailText === null
       ? gt`${{ state: stateText }} · ${{ source: sourceText }}`
@@ -91,6 +90,14 @@ export default function RuntimePanel(props: {
           {runtime.stoppedBy === undefined ? null : (
             <RuntimeStoppedByNote stoppedBy={runtime.stoppedBy} />
           )}
+          {lifecycle === "starting" ? (
+            <RuntimeStartProgress since={runtime.since} progress={runtime.progress} />
+          ) : null}
+          {errorMessage === undefined ? null : (
+            <p className="mt-1 max-h-48 overflow-y-auto font-mono text-2xs break-words whitespace-pre-wrap text-destructive">
+              {errorMessage}
+            </p>
+          )}
         </div>
         {lifecycle === "stop" ? (
           <Button
@@ -103,8 +110,14 @@ export default function RuntimePanel(props: {
             <T>Stop</T>
           </Button>
         ) : lifecycle === "starting" ? (
-          <Button variant="outline" size="xs" disabled>
-            <T>Starting…</T>
+          <Button
+            variant="outline"
+            size="xs"
+            disabled={!controls.canCancel}
+            onClick={() => void controls.cancel()}
+          >
+            {controls.pending === "cancel" ? <Spinner /> : null}
+            <T>Cancel</T>
           </Button>
         ) : lifecycle === "start" || lifecycle === "retry" ? (
           <Button

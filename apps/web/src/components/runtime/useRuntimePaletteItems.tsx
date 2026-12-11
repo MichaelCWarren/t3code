@@ -1,6 +1,6 @@
 import type { ScopedThreadRef } from "@t3tools/contracts";
 import { useGT } from "gt-react";
-import { BoxIcon, PlayIcon, SquareIcon } from "lucide-react";
+import { BoxIcon, PlayIcon, SquareIcon, XIcon } from "lucide-react";
 
 import { useRightPanelStore } from "../../rightPanelStore";
 import { ITEM_ICON_CLASS, type CommandPaletteActionItem } from "../CommandPalette.logic";
@@ -41,6 +41,19 @@ export function useRuntimePaletteItems(
       icon: <PlayIcon className={ITEM_ICON_CLASS} />,
       run: async () => {
         await controls.start();
+      },
+    });
+  }
+  if (lifecycle === "starting") {
+    items.push({
+      kind: "action",
+      value: "action:cancel-runtime-start",
+      searchTerms: ["runtime", "cancel", "stop", "container"],
+      title: gt`Cancel runtime start`,
+      disabled: !controls.canCancel,
+      icon: <XIcon className={ITEM_ICON_CLASS} />,
+      run: async () => {
+        await controls.cancel();
       },
     });
   }
