@@ -1,5 +1,6 @@
 {
   "58340a699c9ec941": "Chat paralelo",
+  "80b5e637e4e2b99b": "Os comentários devem estar vinculados a uma linha dentro do diff.",
   "ee478f4526b4ca8f": "Thread",
   "e059497cb4d3306a": ["Thread em ", ["machine"]],
   "921d084f1108785b": "Máquina",
@@ -3897,7 +3898,6 @@
   "8596c2ed86e11334": "Resposta inválida do stream de fala.",
   "f821e2d5a7b9f13b": "A conexão de voz foi encerrada. Grave novamente.",
   "08a665e9d68c0120": "Não foi possível conectar à transcrição ao vivo.",
-  "83d4b58f3b272668": "As gravações de voz são limitadas a cinco minutos.",
   "e5dd1bc7e06d05c5": "Não foi possível enviar o áudio do microfone.",
   "2aa7bc5b038bc9b2": "Não foi possível concluir a transcrição ao vivo.",
   "35bce3e0c031e2f9": "Falha ao compactar o contexto",
@@ -5722,7 +5722,6 @@
   "b6696b946a92478c": [["name"], " (setup, ao concluir)"],
   "28876a1af0f91aaf": [["name"], " (setup)"],
   "88cabe9d3d76aa3c": [["name"], " (ao concluir)"],
-  "b0bd287961feaded": [["name"], " (no host)"],
   "1d532ae8b2574e59": [
     "Este prompt tem mais de ",
     ["maxLength"],
@@ -6400,6 +6399,9 @@
   "7d4bb884e519b298": "Os arquivos são copiados depois que o clone termina. Pastas que o git ignora por inteiro, como node_modules, ficam de fora.",
   "10da7d087cc8511f": "Fechar",
   "68c3fc91482c027e": "Fechar (Esc)",
+  "cfbdf75fdb0c8102": "Frontend personalizado",
+  "3fe91fa543770231": "Configurar…",
+  "a348c948219c6dbf": "Restaurar o frontend incluído",
   "9cf217639b7829ef": "Alternar barra lateral principal",
   "5a5871ff4f304d82": ["Alternar barra lateral principal (", ["shortcut"], ")"],
   "3d57efc5e941cd4b": "Threads",
@@ -8607,8 +8609,6 @@
   "ac049cf1be6726fc": "Comando",
   "7de9d2f24736adbc": "URL de pré-visualização (opcional)",
   "70b6c86afbdf0aad": "Abre esta URL na pré-visualização do app quando a ação é executada.",
-  "e3576a9791a95192": "Executar no host",
-  "ac252675fcd95d0c": "Quando o projeto roda em um dev container ou outro runtime, esta ação abre em um terminal do host. Ações do host só rodam quando você as inicia.",
   "77653142b03d1f67": "Executar automaticamente ao criar um worktree",
   "14b0d0551eb4b4dc": "Aguardar o término antes de o agente começar",
   "7f8696ec0b38b0db": "Executar no worktree da thread quando ela for concluída",
@@ -17510,16 +17510,6 @@
     },
     ". Desativar encerra todos os links de convidado."
   ],
-  "bff0033ea41eb38e": [
-    "Permite que os agentes daqui trabalhem nas suas outras máquinas, e os delas aqui. Ative em cada máquina e depois vincule-as em",
-    " ",
-    {
-      "t": "Link",
-      "i": 1,
-      "c": "Conexões"
-    },
-    ". Enquanto desativado, nada novo começa por um vínculo; as tarefas em execução terminam."
-  ],
   "ce6a3933a976ac7e": [
     "Permite que o painel Dispositivo reserve simuladores e emuladores do seu próprio pool",
     " ",
@@ -17824,7 +17814,6 @@
   ],
   "1a63f2163cf122a4": "setup",
   "cb07d6a2663a0d1d": "Nenhuma ação configurada.",
-  "edd4966cf8c260ce": "no host",
   "b6153d9339da71e2": "ao concluir",
   "bb6cd3da051f9de8": "pré-visualização · só desktop",
   "1b183aaa62d2de13": "Comandos executados no checkout deste projeto ou no worktree dele, com atalhos opcionais.",
@@ -21103,7 +21092,6 @@
   "c5fe746ec731243f": "acessibilidade a11y leitor de tela nvda jaws voiceover orca narrador fala anunciar ler em voz alta mensagens atividade etapas",
   "6a6e92b79568d715": "acessibilidade a11y leitor de tela nvda jaws voiceover orca narrador título da janela título da aba alt tab barra de tarefas status da thread ordem trabalhando aprovação",
   "88a0f175a2ee5030": "beta compartilhar convidado convite link colega acompanhar t3 connect túnel",
-  "5100b41c18d510a4": "beta vincular outra máquina vps par agentes trabalham lá delegar",
   "250a9fc4b7e8bbda": "beta workflow execuções duráveis automação etapas agendamento webhook pasta",
   "ad9c3407cab83d7a": "workflow histórico retenção excluir antigas execuções ignoradas webhook history retention skipped runs",
   "7e4e0b984dd8e00d": "beta tab autocompletar prever próxima mensagem claude codex texto fantasma",
@@ -23234,6 +23222,10 @@
   "39b83a62239554fc": "Redefinir a direção das barras de limite de uso para o padrão",
   "1d28859f957f9a4b": "Usado",
   "4817dcff4ca87b3a": [["elapsed"], "% usado até agora"],
+  "b0bd287961feaded": [["name"], " (no host)"],
+  "e3576a9791a95192": "Executar no host",
+  "ac252675fcd95d0c": "Quando o projeto roda em um dev container ou outro runtime, esta ação abre em um terminal do host. Ações do host só rodam quando você as inicia.",
+  "edd4966cf8c260ce": "no host",
   "27497315b7634b2b": [
     [
       "count",
