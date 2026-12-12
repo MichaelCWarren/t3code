@@ -29,6 +29,7 @@ import * as SqlitePersistence from "../../persistence/Sqlite.ts";
 import * as ManagedPolicy from "../../policy/ManagedPolicy.ts";
 import * as PreviewAgentActivity from "../../preview/PreviewAgentActivity.ts";
 import * as ProjectSetupScriptRunner from "../../project/ProjectSetupScriptRunner.ts";
+import { RuntimeSessions } from "../../projectRuntimes/sessions/RuntimeSessions.ts";
 import * as WorktreeSetupTracker from "../../project/WorktreeSetupTracker.ts";
 import * as ProviderInstanceRegistry from "../../provider/ProviderInstanceRegistry.ts";
 import * as ServerSettings from "../../serverSettings.ts";
@@ -296,13 +297,25 @@ export function layerWithRegistry<Error>(
       const workspace = yield* checkpointWorkspace(
         scenario.name.replace(/[^a-z0-9_-]+/gi, "-"),
       ).pipe(Effect.orDie);
+      const runtimeSessions = yield* RuntimeSessions;
       return {
-        resolve: (input) =>
-          Effect.succeed({
+        resolve: Effect.fnUntraced(function* (input) {
+          const runtime =
+            input.withoutRuntime === true
+              ? undefined
+              : yield* runtimeSessions.target({
+                  projectId: input.thread.projectId,
+                  workspaceRoot: workspace,
+                  driver: undefined,
+                  instanceId: input.modelSelection.instanceId,
+                });
+          return {
             runtimeMode: input.thread.runtimeMode,
             interactionMode: input.thread.interactionMode,
             cwd: input.thread.worktreePath ?? workspace,
-          }),
+            ...(runtime === undefined ? {} : { runtime }),
+          };
+        }),
       };
     }),
   );

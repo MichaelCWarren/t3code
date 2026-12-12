@@ -98,6 +98,8 @@ import * as ProjectStore from "./ProjectStore.ts";
 import * as ProviderSessionManager from "./ProviderSessionManager.ts";
 import { layerNoTaskFolders } from "./ProviderTurnStartService.testkit.ts";
 import * as RuntimeLayer from "./runtimeLayer.ts";
+import * as PreviewPortForward from "../preview/PreviewPortForward.ts";
+import * as RuntimeServiceTestkit from "../projectRuntimes/RuntimeService.testkit.ts";
 import { RuntimeProviderUnsupportedError } from "../projectRuntimes/sessions/errors.ts";
 import { RuntimeSessions } from "../projectRuntimes/sessions/RuntimeSessions.ts";
 import { shellStreamItemFromThreadShell } from "./ShellStream.ts";
@@ -214,6 +216,7 @@ const layerPlatformTest = Layer.mergeAll(
       SourceControlRepositoryService.layer.pipe(
         Layer.provide(layerGitVcsDriverTest),
         Layer.provide(layerSourceControlProviderRegistryTest),
+        Layer.provide(ProjectStore.layer.pipe(Layer.provide(SqlitePersistence.layerMemory))),
         Layer.provide(NodeServices.layer),
       ),
     ),
@@ -511,7 +514,6 @@ const layerBaseRuntime = Layer.mergeAll(
   RuntimeLayer.layerEventInfrastructure,
   EffectOutbox.layer,
   ProjectionStore.layer,
-  ProjectStore.layer,
   ThreadCommandExecutor.layer,
 );
 
@@ -535,7 +537,12 @@ const layerProjectDeletionTest = Layer.mergeAll(
   Layer.provide(
     ResourceCleanupService.layer.pipe(
       Layer.provide(layerScheduledTasksForCleanup),
-      Layer.provide(PreviewManager.layer),
+      Layer.provide(
+        PreviewManager.layer.pipe(
+          Layer.provide(PreviewPortForward.layer),
+          Layer.provide(RuntimeServiceTestkit.layerTestWith()),
+        ),
+      ),
       Layer.provide(layerTerminalManagerTest),
     ),
   ),
@@ -549,6 +556,7 @@ const layerProjectDeletionTest = Layer.mergeAll(
   Layer.provide(layerGitWorkflowTest),
   Layer.provide(McpSessionRegistryTestkit.layer),
   Layer.provide(McpProviderSessions.layer),
+  Layer.provideMerge(Layer.mergeAll(ProjectStore.layer, ProjectionStore.layer)),
   Layer.provide(SqlitePersistence.layerMemory),
   Layer.provide(layerCheckpointStoreTest),
   // Exposed so tests can reach the attachments directory that resource cleanup removes from.
@@ -4597,9 +4605,16 @@ const layerScratchPromotionTest = ThreadWorkspaceService.layer.pipe(
     }),
   ),
   Layer.provide(
-    Layer.mock(TerminalManager.TerminalManager)({
-      restartForWorkspaceMove: (input) => Effect.sync(() => void terminalRestarts.push(input)),
-    }),
+    Layer.effect(
+      TerminalManager.TerminalManager,
+      Effect.map(TerminalManager.TerminalManager, (terminals) => ({
+        ...terminals,
+        restartForWorkspaceMove: (input) =>
+          Effect.sync(() => void terminalRestarts.push(input)).pipe(
+            Effect.andThen(terminals.restartForWorkspaceMove(input)),
+          ),
+      })),
+    ).pipe(Layer.provide(layerTerminalManagerTest)),
   ),
   Layer.provide(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer)),
   Layer.provideMerge(layerProjectDeletionTest),

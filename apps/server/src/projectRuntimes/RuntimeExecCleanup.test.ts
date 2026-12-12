@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off - The reap test needs a real orphan process and a pid that no longer exists.
+// oxlint-disable effecttsgo/node-builtin-import -- the reap test needs a real orphan process and a pid that no longer exists
 import * as NodeChildProcess from "node:child_process";
 import * as NodeFS from "node:fs";
 import * as NodeOS from "node:os";
@@ -15,11 +15,13 @@ import * as Layer from "effect/Layer";
 import * as Scope from "effect/Scope";
 import * as TestClock from "effect/testing/TestClock";
 import * as ServerConfig from "../config.ts";
-import { ProjectStoreV2 } from "../orchestration-v2/ProjectStore.ts";
+import * as ProjectionStoreTestkit from "../orchestration-v2/ProjectionStore.testkit.ts";
+import * as T3ProjectFileLoader from "../project/T3ProjectFileLoader.ts";
 import { layer as processRunnerLayer } from "../processRunner.ts";
-import { ProjectRuntimeResolver } from "./ProjectRuntimeResolver.ts";
+import { ServerSettingsService } from "../serverSettings.ts";
+import * as ProjectRuntimeResolver from "./ProjectRuntimeResolver.ts";
 import * as RuntimeExecCleanup from "./RuntimeExecCleanup.ts";
-import { RuntimeService } from "./RuntimeService.ts";
+import * as RuntimeServiceTestkit from "./RuntimeService.testkit.ts";
 
 const projectId = ProjectId.make("project-a");
 const runtimeId = "dev" as ProjectRuntimeId;
@@ -39,23 +41,29 @@ const deadPid = () => NodeChildProcess.spawnSync("true").pid;
 const collaborators = (state: "running" | "stopped" | "failing") => {
   const checks: Array<string> = [];
   const layer = Layer.mergeAll(
-    Layer.mock(RuntimeService)({
+    RuntimeServiceTestkit.layerTestWith({
       check: (id) =>
         Effect.sync(() => void checks.push(id)).pipe(
           Effect.andThen(
             state === "failing"
               ? Effect.die("runtime unreachable")
-              : Effect.succeed({ state } as never),
+              : Effect.succeed(
+                  RuntimeServiceTestkit.runtimeState({ projectId: id, runtimeId, state }),
+                ),
           ),
         ),
     }),
-    Layer.mock(ProjectRuntimeResolver)({
-      resolve: () => Effect.succeed({ kind: "runtime", source: "chosen", runtimeId, runtime }),
-    }),
-    Layer.mock(ProjectStoreV2)({
-      get: () =>
-        Effect.succeedSome({ projectId, title: "app", workspaceRoot: projectRoot } as never),
-    }),
+    ProjectRuntimeResolver.layer.pipe(
+      Layer.provide(
+        ServerSettingsService.layerTest({ runIn: runtimeId, runtimes: { [runtimeId]: runtime } }),
+      ),
+      Layer.provide(T3ProjectFileLoader.layer),
+    ),
+    Layer.effectDiscard(
+      ProjectionStoreTestkit.createProject({ projectId, workspaceRoot: projectRoot }).pipe(
+        Effect.orDie,
+      ),
+    ).pipe(Layer.provideMerge(ProjectionStoreTestkit.layerMemory)),
     processRunnerLayer,
   ).pipe(Layer.provideMerge(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer)));
   return { checks, layer };

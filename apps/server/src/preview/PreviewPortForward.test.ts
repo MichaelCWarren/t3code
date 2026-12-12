@@ -2,9 +2,10 @@ import { assert, it } from "@effect/vitest";
 import { ProjectId, ThreadId } from "@t3tools/contracts";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
-import { ProjectionStoreV2 } from "../orchestration-v2/ProjectionStore.ts";
+import * as SqlClient from "effect/sql/SqlClient";
+import * as ProjectionStoreTestkit from "../orchestration-v2/ProjectionStore.testkit.ts";
 import { RuntimePortForwardError } from "../projectRuntimes/RuntimePortRelay.ts";
-import { RuntimeService } from "../projectRuntimes/RuntimeService.ts";
+import * as RuntimeServiceTestkit from "../projectRuntimes/RuntimeService.testkit.ts";
 import * as PreviewPortForward from "./PreviewPortForward.ts";
 
 const threadId = ThreadId.make("thread-forward");
@@ -16,33 +17,33 @@ const scenario = (options: {
 }) => {
   const forwarded: Array<{ projectId: ProjectId; port: number }> = [];
   const layer = PreviewPortForward.layer.pipe(
-    Layer.provide(
-      Layer.mergeAll(
-        Layer.mock(RuntimeService)({
-          forwardPort: (input) =>
-            options.forwardFails
-              ? Effect.fail(
-                  new RuntimePortForwardError({
-                    port: input.port,
-                    runtimeDisplayName: "x",
-                    reason: "port-in-use",
-                  }),
-                )
-              : Effect.sync(() => void forwarded.push(input)),
-        }),
-        Layer.mock(ProjectionStoreV2)({
-          getThreadShell: () =>
-            options.threadLookupFails
-              ? Effect.fail("lookup failed" as never)
-              : Effect.succeed({ projectId: projectP } as never),
-        }),
-      ),
+    Layer.provideMerge(
+      RuntimeServiceTestkit.layerTestWith({
+        forwardPort: (input) =>
+          options.forwardFails
+            ? Effect.fail(
+                new RuntimePortForwardError({
+                  port: input.port,
+                  runtimeDisplayName: "x",
+                  reason: "port-in-use",
+                }),
+              )
+            : Effect.sync(() => void forwarded.push(input)),
+      }),
     ),
+    Layer.provideMerge(ProjectionStoreTestkit.layerMemory),
   );
   return {
     forwarded,
     ensure: (url: string) =>
       Effect.gen(function* () {
+        yield* ProjectionStoreTestkit.createThread({ threadId, projectId: projectP }).pipe(
+          Effect.orDie,
+        );
+        if (options.threadLookupFails) {
+          const sql = yield* SqlClient.SqlClient;
+          yield* sql`DROP TABLE orchestration_v2_projection_threads`.pipe(Effect.orDie);
+        }
         const service = yield* PreviewPortForward.PreviewPortForward;
         return yield* service.ensure({ threadId, url });
       }).pipe(Effect.provide(layer)),
@@ -53,14 +54,13 @@ it.effect.each(["https://example.com:5173/", "http://localhost/"])(
   "skips %s without any lookup",
   (url) => {
     const layer = PreviewPortForward.layer.pipe(
-      Layer.provide(
-        Layer.mergeAll(
-          Layer.mock(RuntimeService)({ forwardPort: () => Effect.die("must not be read") }),
-          Layer.mock(ProjectionStoreV2)({ getThreadShell: () => Effect.die("must not be read") }),
-        ),
+      Layer.provideMerge(
+        RuntimeServiceTestkit.layerTestWith({ forwardPort: () => Effect.die("must not be read") }),
       ),
+      Layer.provideMerge(ProjectionStoreTestkit.layerMemory),
     );
     return Effect.gen(function* () {
+      yield* ProjectionStoreTestkit.createThread({ threadId, projectId: projectP });
       const service = yield* PreviewPortForward.PreviewPortForward;
       yield* service.ensure({ threadId, url });
     }).pipe(Effect.provide(layer));

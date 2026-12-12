@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off - Files here can be gigabytes, and the Digest service only hashes whole buffers.
+// oxlint-disable effecttsgo/node-builtin-import -- files here can be gigabytes, and the Digest service only hashes whole buffers
 import * as NodeCrypto from "node:crypto";
 
 import * as Effect from "effect/Effect";

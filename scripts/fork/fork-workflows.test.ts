@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off - reads workflow text and runs the sync scripts.
+// oxlint-disable effecttsgo/node-builtin-import -- reads workflow text and runs the sync scripts
 import * as NodeChildProcess from "node:child_process";
 import * as NodeFS from "node:fs";
 import * as NodeOS from "node:os";

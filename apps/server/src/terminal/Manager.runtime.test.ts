@@ -16,7 +16,7 @@ import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as Path from "effect/Path";
 import * as TestClock from "effect/testing/TestClock";
-import { expect, vi } from "vite-plus/test";
+import { expect } from "vite-plus/test";
 import * as ProcessRunner from "../processRunner.ts";
 import { HOST_RUNTIME_KEY } from "../projectRuntimes/runtimeExec.ts";
 import {
@@ -28,8 +28,6 @@ import { makeWithOptions } from "./Manager.ts";
 
 const node = Layer.mergeAll(NodeServices.layer, NodeCrypto.layer);
 const services = Layer.mergeAll(node, ProcessRunner.layer.pipe(Layer.provide(node)));
-
-vi.mock("node:child_process", { spy: true });
 
 class FakePty implements PtyProcess {
   readonly kills: Array<string | undefined> = [];

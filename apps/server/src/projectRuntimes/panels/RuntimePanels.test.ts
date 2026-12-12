@@ -14,17 +14,18 @@ import * as Fiber from "effect/Fiber";
 import * as Layer from "effect/Layer";
 import * as Stream from "effect/Stream";
 import * as TestClock from "effect/testing/TestClock";
-import { ProjectStoreV2 } from "../../orchestration-v2/ProjectStore.ts";
-import { ProjectionStoreV2 } from "../../orchestration-v2/ProjectionStore.ts";
+import * as ProjectionStoreTestkit from "../../orchestration-v2/ProjectionStore.testkit.ts";
 import { ProcessRunner, type ProcessRunInput, type ProcessRunOutput } from "../../processRunner.ts";
 import {
   ProjectRuntimeResolver,
   type ProjectRuntimeResolution,
 } from "../ProjectRuntimeResolver.ts";
-import { RuntimeService } from "../RuntimeService.ts";
+import * as RuntimeServiceTestkit from "../RuntimeService.testkit.ts";
 import * as RuntimePanels from "./RuntimePanels.ts";
 
 const projectId = ProjectId.make("project-a");
+const otherProject = ProjectId.make("project-b");
+const threadId = ThreadId.make("thread-a");
 const runtimeId = "dev" as ProjectRuntimeId;
 const REFRESH_SECONDS = 3;
 
@@ -74,7 +75,7 @@ const scenario = <A, E>(
     readonly runtime?: ProjectRuntimeConfig;
     readonly resolution?: ProjectRuntimeResolution;
     readonly runtimeState?: "running" | "stopped";
-    /** The project and worktree of every thread; `null` is a draft thread with no shell. */
+    /** The project and worktree of `threadId`; `null` is a draft thread with no shell. */
     readonly threadShell?: {
       readonly projectId: ProjectId;
       readonly worktreePath: string | null;
@@ -93,7 +94,15 @@ const scenario = <A, E>(
   const reports: Array<{ code: number | null; markerSeen: boolean }> = [];
   let runtimeStarts = 0;
   const runtime = options.runtime ?? devRuntime;
-  const row = { projectId, title: "app", workspaceRoot: "/work/app" };
+  const threadShell = options.threadShell;
+  const seeded = Layer.effectDiscard(
+    Effect.gen(function* () {
+      for (const id of [projectId, otherProject]) {
+        yield* ProjectionStoreTestkit.createProject({ projectId: id, workspaceRoot: "/work/app" });
+      }
+      if (threadShell) yield* ProjectionStoreTestkit.createThread({ threadId, ...threadShell });
+    }).pipe(Effect.orDie),
+  ).pipe(Layer.provideMerge(ProjectionStoreTestkit.layerMemory));
   const layer = RuntimePanels.layer.pipe(
     Layer.provide(
       Layer.mergeAll(
@@ -126,7 +135,7 @@ const scenario = <A, E>(
             detect: () => Effect.succeed(null),
           }),
         ),
-        Layer.mock(RuntimeService)({
+        RuntimeServiceTestkit.layerTestWith({
           runState: () => Effect.succeed(options.runtimeState ?? "running"),
           reportExecExit: ({ code, markerSeen }) =>
             Effect.sync(() => void reports.push({ code, markerSeen })),
@@ -135,16 +144,17 @@ const scenario = <A, E>(
               runtimeStarts += 1;
               return null;
             }),
-          start: () =>
+          start: (id) =>
             Effect.sync(() => {
               runtimeStarts += 1;
-              return {} as never;
+              return RuntimeServiceTestkit.runtimeState({
+                projectId: id,
+                runtimeId,
+                state: "running",
+              });
             }),
         }),
-        Layer.mock(ProjectStoreV2)({ get: () => Effect.succeedSome(row as never) }),
-        Layer.mock(ProjectionStoreV2)({
-          getThreadShell: () => Effect.succeed((options.threadShell ?? null) as never),
-        }),
+        seeded,
       ),
     ),
   );
@@ -635,7 +645,6 @@ it.effect("counts send an empty thread map when rows name threads but none is ac
   ),
 );
 
-const threadId = ThreadId.make("thread-a");
 const threadRuntime: ProjectRuntimeConfig = {
   ...devRuntime,
   panels: [
@@ -646,7 +655,6 @@ const threadRuntime: ProjectRuntimeConfig = {
   ],
 };
 const threadSubscription = { ...subscription, threadId };
-const otherProject = ProjectId.make("project-b");
 
 it.effect("a subscriber returning after everyone left does not see the stale snapshot", () =>
   scenario(

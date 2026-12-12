@@ -1508,7 +1508,7 @@ const countBy = <T>(items: ReadonlyArray<T>, key: (item: T) => string) => {
 
 export const formatContainerImportPlan = (plan: ContainerImportPlan, planOut?: string): string => {
   const lines: Array<string> = [];
-  const section = (title: string) => lines.push("", `${title}`);
+  const section = (title: string) => lines.push("", title);
   const row = (text: string) => lines.push(`  ${text}`);
 
   lines.push(`Import plan for volume '${plan.label}'`);
@@ -1795,7 +1795,7 @@ const importContainerThreadsCommand = Command.make(
 
 if (import.meta.main) {
   Command.run(importContainerThreadsCommand, { version: "0.0.0" }).pipe(
-    Effect.provide(Layer.merge(NodeServices.layer, NodeCrypto.layerDigest)),
+    Effect.provide(Layer.merge(NodeServices.layer, NodeCrypto.layer)),
     NodeRuntime.runMain,
   );
 }

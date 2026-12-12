@@ -215,6 +215,7 @@ const run = Effect.fn("Story.run")(function* (
   });
 
   let lastOutcome: StepOutcome | undefined;
+  const acknowledgedEffects = new Set<string>();
   let unasserted: { readonly step: number; readonly error: string } | undefined;
 
   const execute = Effect.fn("Story.execute")(function* (step: Step, index: number) {
@@ -430,6 +431,18 @@ const run = Effect.fn("Story.run")(function* (
         if (step.trigger === "startup") yield* orchestrator.recoverDelegatedTasks;
         return yield* settle;
       }
+      case "EffectFailed": {
+        const failed = yield* sql<{ readonly effect_id: string }>`
+          SELECT effect_id FROM orchestration_v2_effect_outbox
+          WHERE effect_type = ${step.effectType} AND status = 'failed'
+        `.pipe(Effect.orDie);
+        const unacknowledged = failed.filter((row) => !acknowledgedEffects.has(row.effect_id));
+        if (unacknowledged.length === 0) {
+          return yield* new StepFailed({ message: `no ${step.effectType} effect has failed` });
+        }
+        for (const row of unacknowledged) acknowledgedEffects.add(row.effect_id);
+        return;
+      }
     }
   });
 
@@ -452,17 +465,18 @@ const run = Effect.fn("Story.run")(function* (
     if (pending.length > 0) {
       problems.push(`unanswered provider calls: ${pending.map(Calls.describeCall).join(", ")}`);
     }
-    const failed = yield* sql<{
+    const failed = (yield* sql<{
+      readonly effect_id: string;
       readonly effect_type: string;
       readonly status: string;
       readonly attempt_count: number;
       readonly last_error: string | null;
     }>`
-      SELECT effect_type, status, attempt_count, last_error
+      SELECT effect_id, effect_type, status, attempt_count, last_error
       FROM orchestration_v2_effect_outbox
       WHERE status = 'failed'
          OR (status != 'cancelled' AND attempt_count > 0 AND last_error IS NOT NULL)
-    `.pipe(Effect.orDie);
+    `.pipe(Effect.orDie)).filter((row) => !acknowledgedEffects.has(row.effect_id));
     if (failed.length > 0) {
       problems.push(
         `failed outbox effects: ${failed

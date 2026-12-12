@@ -163,7 +163,7 @@ export class ContainerVolumeCaseCollisionError extends Schema.TaggedError<Contai
 
 export class ContainerVolumeManifestMissingError extends Schema.TaggedError<ContainerVolumeManifestMissingError>()(
   "ContainerVolumeManifestMissingError",
-  { staging: Schema.String },
+  { staging: Schema.String, cause: Schema.Defect() },
 ) {
   override get message(): string {
     return `'${this.staging}' has no readable ${MANIFEST_FILE}, so it is not a finished snapshot.`;
@@ -454,7 +454,7 @@ const loadManifest = Effect.fn("containerVolume.loadManifest")(function* (stagin
   const path = yield* Path.Path;
   return yield* fs.readFileString(path.join(staging, MANIFEST_FILE)).pipe(
     Effect.flatMap(decodeManifest),
-    Effect.mapError(() => new ContainerVolumeManifestMissingError({ staging })),
+    Effect.mapError((cause) => new ContainerVolumeManifestMissingError({ staging, cause })),
   );
 });
 

@@ -1,11 +1,10 @@
-import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { assert, describe, it } from "@effect/vitest";
 import {
   ProjectId,
   type ProjectRuntimeConfig,
   type ProjectRuntimeId,
-  RuntimeMissingError,
+  ThreadId,
 } from "@t3tools/contracts";
 import * as PtyAdapter from "@t3tools/shared/PtyAdapter";
 import type { PtyExitEvent, PtyProcess } from "@t3tools/shared/PtyAdapter";
@@ -17,18 +16,11 @@ import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as Path from "effect/Path";
+import * as SqlClient from "effect/sql/SqlClient";
 import * as TestClock from "effect/testing/TestClock";
-import * as ChildProcessSpawner from "effect/process/ChildProcessSpawner";
-import { ProjectionStoreV2 } from "../../orchestration-v2/ProjectionStore.ts";
-import { ProjectStoreV2, type ProjectRow } from "../../orchestration-v2/ProjectStore.ts";
-import * as ProcessRunner from "../../processRunner.ts";
-import {
-  ProjectRuntimeResolver,
-  runtimeMissingError,
-  type ProjectRuntimeResolution,
-} from "../ProjectRuntimeResolver.ts";
-import { RuntimeExecCleanup } from "../RuntimeExecCleanup.ts";
-import { RuntimeService, type RuntimeReady } from "../RuntimeService.ts";
+import { ProjectRuntimeResolver } from "../ProjectRuntimeResolver.ts";
+import * as Kit from "../ProjectRuntimes.testkit.ts";
+import { RuntimeService } from "../RuntimeService.ts";
 import * as NodePtyAdapter from "../../terminal/NodePtyAdapter.ts";
 import { buildRuntimeExec, HOST_RUNTIME_KEY, type RuntimeProcessMarker } from "../runtimeExec.ts";
 import {
@@ -364,26 +356,39 @@ const runtimeConfig = (overrides: Partial<ProjectRuntimeConfig> = {}): ProjectRu
   ...overrides,
 });
 
-const row = (projectId: ProjectId, workspaceRoot: string) =>
-  ({ projectId, title: "app", workspaceRoot }) as ProjectRow;
-
 interface LaunchOptions {
   readonly threadProject?: ProjectId | null;
-  readonly cwdProject?: ProjectRow;
-  readonly resolution?: ProjectRuntimeResolution;
+  /** A project, other than the thread's, whose folder is `work/other`. */
+  readonly cwdProject?: ProjectId;
+  /** Both projects' Run in; unset is Auto, which finds no runtime here. */
+  readonly runIn?: string;
   readonly runtime?: ProjectRuntimeConfig;
-  readonly ensureReady?: Effect.Effect<RuntimeReady | null, RuntimeMissingError>;
+  readonly statusExitCode?: number;
   readonly env?: NodeJS.ProcessEnv;
   readonly hostEnv?: NodeJS.ProcessEnv;
   readonly cwd?: string;
   readonly worktreePath?: string | null;
   readonly lookupFails?: boolean;
-  readonly runner?: Layer.Layer<ProcessRunner.ProcessRunner>;
+  readonly processTable?: () => string;
 }
 
-const launchWith = (options: LaunchOptions) =>
+/** Project folders live under `work`, a real folder: a runtime start checks they exist. */
+const launchWith = (optionsIn: LaunchOptions | ((work: string) => LaunchOptions)) =>
   Effect.gen(function* () {
+    const fs = yield* FileSystem.FileSystem;
+    const path = yield* Path.Path;
+    const home = yield* fs.realPath(
+      yield* fs.makeTempDirectoryScoped({ prefix: "t3-runtime-terminal-" }),
+    );
+    const work = path.join(home, "work");
+    yield* fs.makeDirectory(path.join(work, "app"), { recursive: true });
+    yield* fs.makeDirectory(path.join(work, "other"), { recursive: true });
+    const options = typeof optionsIn === "function" ? optionsIn(work) : optionsIn;
     const runtime = options.runtime ?? runtimeConfig();
+    const cli = Kit.makeRuntimeCli(runtime, {
+      ...(options.statusExitCode === undefined ? {} : { statusExitCode: options.statusExitCode }),
+      ...(options.processTable === undefined ? {} : { processTable: options.processTable }),
+    });
     const resolverCalls: Array<{ projectId: ProjectId | null; workspaceRoot: string }> = [];
     const ensureCalls: ProjectId[] = [];
     const spawns: Array<{
@@ -393,99 +398,99 @@ const launchWith = (options: LaunchOptions) =>
       env: NodeJS.ProcessEnv;
       host: FakeHost;
     }> = [];
-    const stores = Layer.mergeAll(
-      Layer.mock(ProjectionStoreV2)({
-        getThreadShell: () =>
-          options.lookupFails
-            ? Effect.fail(new Error("lookup failed") as never)
-            : Effect.succeed(
-                options.threadProject == null
-                  ? null
-                  : ({ projectId: options.threadProject } as never),
-              ),
+    const context = yield* Layer.build(
+      Kit.layerWithRuntimeService({
+        settings: {
+          runtimes: { [runtimeId]: runtime },
+          ...(options.runIn === undefined
+            ? {}
+            : {
+                projectSettingsOverrides: {
+                  [projectA]: { runIn: options.runIn },
+                  [projectB]: { runIn: options.runIn },
+                },
+              }),
+        },
+        home,
+        runner: cli.layer,
       }),
-      Layer.mock(ProjectStoreV2)({
-        get: (projectId) =>
-          Effect.succeed(
-            projectId === options.threadProject
-              ? Option.some(row(projectId, "/work/app"))
-              : Option.none(),
-          ),
-        findActiveByWorkspaceRoot: (root) =>
-          Effect.succeed(
-            options.cwdProject !== undefined && options.cwdProject.workspaceRoot === root
-              ? Option.some(options.cwdProject)
-              : Option.none(),
-          ),
-      }),
-      Layer.mock(ProjectRuntimeResolver)({
-        resolve: (input) =>
-          Effect.sync(() => {
-            resolverCalls.push(input);
-            return options.resolution ?? { kind: "host", source: "auto" };
-          }),
-      }),
-      Layer.mock(RuntimeService)({
-        ensureReady: ({ projectId }) =>
-          Effect.sync(() => ensureCalls.push(projectId)).pipe(
-            Effect.andThen(
-              options.ensureReady ??
-                Effect.succeed({
-                  runtimeId,
-                  runtime,
-                  source: "chosen" as const,
-                  projectRoot: "/work/app",
-                  runtimeProjectRoot: "/work/app",
-                } as RuntimeReady),
-            ),
-          ),
-        reportExecExit: () => Effect.void,
-        reportMissing: ({ projectId, resolution }) =>
-          Effect.fail(runtimeMissingError(projectId, resolution)),
-      }),
-      Layer.mock(RuntimeExecCleanup)({
-        remember: () => () => {},
-        stopInside: () => Effect.void,
-      }),
-      options.runner ??
-        ProcessRunner.layer.pipe(
-          Layer.provide(NodeServices.layer),
-          Layer.provide(NodeCrypto.layer),
-        ),
     );
-    const terminal = yield* make.pipe(Effect.provide(stores));
-    const result = yield* terminal
-      .launch({
-        threadId: "thread-1",
-        cwd: options.cwd ?? "/work/app",
-        worktreePath: options.worktreePath ?? null,
-        cols: 80,
-        rows: 24,
-        env: options.env ?? {},
-        hostEnv: options.hostEnv ?? { PATH: "/usr/bin" },
-        spawn: (input) =>
-          Effect.sync(() => {
-            const host = makeFakeHost();
-            spawns.push({
-              shell: input.shell,
-              args: input.args ?? [],
-              cwd: input.cwd,
-              env: input.env,
-              host,
-            });
-            return host;
-          }),
-      })
-      .pipe(Effect.exit);
-    return { result, resolverCalls, ensureCalls, spawns, terminal };
-  });
+    return yield* Effect.gen(function* () {
+      if (options.threadProject != null) {
+        yield* Kit.createProject({
+          projectId: options.threadProject,
+          workspaceRoot: path.join(work, "app"),
+        });
+        yield* Kit.createThread({ threadId, projectId: options.threadProject });
+      }
+      if (options.cwdProject !== undefined) {
+        yield* Kit.createProject({
+          projectId: options.cwdProject,
+          workspaceRoot: path.join(work, "other"),
+        });
+      }
+      if (options.lookupFails && options.threadProject != null) {
+        const sql = yield* SqlClient.SqlClient;
+        yield* sql`
+          UPDATE projection_projects SET scripts_json = 'unreadable'
+          WHERE project_id = ${options.threadProject}
+        `;
+      }
+      const resolver = yield* ProjectRuntimeResolver;
+      const runtimeService = yield* RuntimeService;
+      const terminal = yield* make.pipe(
+        Effect.provideService(ProjectRuntimeResolver, {
+          ...resolver,
+          resolve: (input) =>
+            Effect.sync(() => resolverCalls.push(input)).pipe(
+              Effect.andThen(resolver.resolve(input)),
+            ),
+        }),
+        Effect.provideService(RuntimeService, {
+          ...runtimeService,
+          ensureReady: (input) =>
+            Effect.sync(() => ensureCalls.push(input.projectId)).pipe(
+              Effect.andThen(runtimeService.ensureReady(input)),
+            ),
+        }),
+      );
+      const result = yield* terminal
+        .launch({
+          threadId,
+          cwd: options.cwd ?? path.join(work, "app"),
+          worktreePath: options.worktreePath ?? null,
+          cols: 80,
+          rows: 24,
+          env: options.env ?? {},
+          hostEnv: options.hostEnv ?? { PATH: "/usr/bin" },
+          spawn: (input) =>
+            Effect.sync(() => {
+              const host = makeFakeHost();
+              spawns.push({
+                shell: input.shell,
+                args: input.args ?? [],
+                cwd: input.cwd,
+                env: input.env,
+                host,
+              });
+              return host;
+            }),
+        })
+        .pipe(Effect.exit);
+      // The terminal closes when the test ends, so exec cleanup has nothing left to wait for.
+      yield* Effect.addFinalizer(() =>
+        Effect.sync(() => {
+          if (Exit.isSuccess(result) && Option.isSome(result.value)) {
+            result.value.value.process.onExit(() => {});
+          }
+          for (const spawn of spawns) spawn.host.emitExit({ exitCode: 0, signal: null });
+        }),
+      );
+      return { result, resolverCalls, ensureCalls, spawns, terminal, cli, work };
+    }).pipe(Effect.provideContext(context));
+  }).pipe(Effect.provide(NodeServices.layer));
 
-const runtimeResolution = (runtime: ProjectRuntimeConfig): ProjectRuntimeResolution => ({
-  kind: "runtime",
-  source: "chosen",
-  runtimeId,
-  runtime,
-});
+const threadId = ThreadId.make("thread-1");
 
 describe("RuntimeTerminal.launch", () => {
   it.effect("is a host terminal when no project owns the thread or cwd", () =>
@@ -499,15 +504,15 @@ describe("RuntimeTerminal.launch", () => {
 
   it.effect("starts a host terminal when the project lookup fails", () =>
     Effect.gen(function* () {
-      const { result, resolverCalls, terminal } = yield* launchWith({
+      const { result, resolverCalls, terminal, work } = yield* launchWith({
         threadProject: projectA,
         lookupFails: true,
-        resolution: runtimeResolution(runtimeConfig()),
+        runIn: runtimeId,
       });
       assert.deepStrictEqual(result, Exit.succeed(Option.none()));
       assert.deepStrictEqual(resolverCalls, []);
       assert.strictEqual(
-        yield* terminal.runtimeKey({ threadId: "thread-1", cwd: "/work/app" }),
+        yield* terminal.runtimeKey({ threadId, cwd: `${work}/app` }),
         HOST_RUNTIME_KEY,
       );
     }),
@@ -515,10 +520,7 @@ describe("RuntimeTerminal.launch", () => {
 
   it.effect("is a host terminal when the resolver says host", () =>
     Effect.gen(function* () {
-      const { result, ensureCalls } = yield* launchWith({
-        threadProject: projectA,
-        resolution: { kind: "host", source: "auto" },
-      });
+      const { result, ensureCalls } = yield* launchWith({ threadProject: projectA });
       assert.deepStrictEqual(result, Exit.succeed(Option.none()));
       assert.deepStrictEqual(ensureCalls, []);
     }),
@@ -526,11 +528,10 @@ describe("RuntimeTerminal.launch", () => {
 
   it.effect("is a host terminal when the runtime's terminal route is off", () =>
     Effect.gen(function* () {
-      const runtime = runtimeConfig({ routes: { terminal: false } });
       const { result, ensureCalls } = yield* launchWith({
         threadProject: projectA,
-        runtime,
-        resolution: runtimeResolution(runtime),
+        runtime: runtimeConfig({ routes: { terminal: false } }),
+        runIn: runtimeId,
       });
       assert.deepStrictEqual(result, Exit.succeed(Option.none()));
       assert.deepStrictEqual(ensureCalls, []);
@@ -539,16 +540,18 @@ describe("RuntimeTerminal.launch", () => {
 
   it.effect("spawns the runtime's tty exec for a thread's project", () =>
     Effect.gen(function* () {
-      const { result, resolverCalls, ensureCalls, spawns } = yield* launchWith({
+      const { result, resolverCalls, ensureCalls, spawns, work } = yield* launchWith({
         threadProject: projectA,
-        resolution: runtimeResolution(runtimeConfig()),
+        runIn: runtimeId,
       });
-      assert.deepStrictEqual(resolverCalls, [{ projectId: projectA, workspaceRoot: "/work/app" }]);
+      assert.deepStrictEqual(resolverCalls, [
+        { projectId: projectA, workspaceRoot: `${work}/app` },
+      ]);
       assert.deepStrictEqual(ensureCalls, [projectA]);
       assert.strictEqual(spawns.length, 1);
       assert.strictEqual(spawns[0]?.shell, "fake-exec");
       assert.deepStrictEqual(spawns[0]?.args.slice(0, 2), ["-i", "-t"]);
-      assert.strictEqual(spawns[0]?.cwd, "/work/app");
+      assert.strictEqual(spawns[0]?.cwd, `${work}/app`);
       assert.isTrue(Exit.isSuccess(result));
       if (Exit.isSuccess(result) && Option.isSome(result.value)) {
         assert.strictEqual(result.value.value.shellLabel, "Devcontainer: fake-exec -i -t");
@@ -562,19 +565,16 @@ describe("RuntimeTerminal.launch", () => {
     "keys a launch by runtime and project root, and gives the same key without starting",
     () =>
       Effect.gen(function* () {
-        const { result, ensureCalls, spawns, terminal } = yield* launchWith({
+        const { result, ensureCalls, spawns, terminal, work } = yield* launchWith({
           threadProject: projectA,
-          resolution: runtimeResolution(runtimeConfig()),
+          runIn: runtimeId,
         });
-        const expected = `${runtimeId}\0/work/app`;
+        const expected = `${runtimeId}\0${work}/app`;
         assert.isTrue(Exit.isSuccess(result) && Option.isSome(result.value));
         if (Exit.isSuccess(result) && Option.isSome(result.value)) {
           assert.strictEqual(result.value.value.runtimeKey, expected);
         }
-        assert.strictEqual(
-          yield* terminal.runtimeKey({ threadId: "thread-1", cwd: "/work/app" }),
-          expected,
-        );
+        assert.strictEqual(yield* terminal.runtimeKey({ threadId, cwd: `${work}/app` }), expected);
         assert.strictEqual(ensureCalls.length, 1);
         assert.strictEqual(spawns.length, 1);
       }),
@@ -583,13 +583,14 @@ describe("RuntimeTerminal.launch", () => {
   it.effect("keys a host terminal as host", () =>
     Effect.gen(function* () {
       const runtime = runtimeConfig({ routes: { terminal: false } });
-      for (const resolution of [
-        { kind: "host", source: "auto" } as const,
-        runtimeResolution(runtime),
-      ]) {
-        const { terminal } = yield* launchWith({ threadProject: projectA, runtime, resolution });
+      for (const runIn of [undefined, runtimeId]) {
+        const { terminal, work } = yield* launchWith({
+          threadProject: projectA,
+          runtime,
+          ...(runIn === undefined ? {} : { runIn }),
+        });
         assert.strictEqual(
-          yield* terminal.runtimeKey({ threadId: "thread-1", cwd: "/work/app" }),
+          yield* terminal.runtimeKey({ threadId, cwd: `${work}/app` }),
           HOST_RUNTIME_KEY,
         );
       }
@@ -598,14 +599,14 @@ describe("RuntimeTerminal.launch", () => {
 
   it.effect("finds the project by cwd when the thread has none", () =>
     Effect.gen(function* () {
-      const { resolverCalls, spawns } = yield* launchWith({
+      const { resolverCalls, spawns, work } = yield* launchWith((work) => ({
         threadProject: null,
-        cwdProject: row(projectB, "/work/other"),
-        cwd: "/work/other",
-        resolution: runtimeResolution(runtimeConfig()),
-      });
+        cwdProject: projectB,
+        cwd: `${work}/other`,
+        runIn: runtimeId,
+      }));
       assert.deepStrictEqual(resolverCalls, [
-        { projectId: projectB, workspaceRoot: "/work/other" },
+        { projectId: projectB, workspaceRoot: `${work}/other` },
       ]);
       assert.strictEqual(spawns.length, 1);
     }),
@@ -613,15 +614,7 @@ describe("RuntimeTerminal.launch", () => {
 
   it.effect("fails and never spawns when the chosen runtime is not configured", () =>
     Effect.gen(function* () {
-      const { result, spawns } = yield* launchWith({
-        threadProject: projectA,
-        resolution: {
-          kind: "missing",
-          runtimeId: "gone",
-          from: "settings",
-          reason: "not-configured",
-        },
-      });
+      const { result, spawns } = yield* launchWith({ threadProject: projectA, runIn: "gone" });
       assert.isTrue(Exit.isFailure(result));
       assert.include(JSON.stringify(result), 'set to run in \\"gone\\"');
       assert.deepStrictEqual(spawns, []);
@@ -632,29 +625,24 @@ describe("RuntimeTerminal.launch", () => {
     Effect.gen(function* () {
       const { result, spawns } = yield* launchWith({
         threadProject: projectA,
-        resolution: runtimeResolution(runtimeConfig()),
-        ensureReady: Effect.fail(
-          new RuntimeMissingError({ projectId: projectA, runtimeId: "devcontainer" }),
-        ),
+        runIn: runtimeId,
+        statusExitCode: 1,
       });
       assert.isTrue(Exit.isFailure(result));
       assert.include(JSON.stringify(result), "RuntimeTerminalError");
-      assert.include(JSON.stringify(result), "devcontainer");
+      assert.include(JSON.stringify(result), "Devcontainer");
       assert.deepStrictEqual(spawns, []);
     }),
   );
 
   it.effect("keeps host variables out of the runtime and maps path variables", () =>
     Effect.gen(function* () {
-      const runtime = runtimeConfig({
-        pathMap: [{ hostPath: "/work", runtimePath: "/workspaces" }],
-      });
-      const { result, spawns } = yield* launchWith({
+      const { result, spawns } = yield* launchWith((work) => ({
         threadProject: projectA,
-        runtime,
-        resolution: runtimeResolution(runtime),
+        runtime: runtimeConfig({ pathMap: [{ hostPath: work, runtimePath: "/workspaces" }] }),
+        runIn: runtimeId,
         env: {
-          T3CODE_WORKTREE_PATH: "/work/app/wt",
+          T3CODE_WORKTREE_PATH: `${work}/app/wt`,
           T3CODE_TERMINAL_SHELL: "/bin/zsh",
           HOME: "/Users/host",
           PATH: "/host/bin",
@@ -662,7 +650,7 @@ describe("RuntimeTerminal.launch", () => {
           TMPDIR: "/host/tmp",
         },
         hostEnv: { HOME: "/Users/host", PATH: "/host/bin" },
-      });
+      }));
       const spawn = spawns[0]!;
       const launched = Exit.isSuccess(result) ? Option.getOrUndefined(result.value) : undefined;
       launched?.process.onData(() => {});
@@ -681,57 +669,34 @@ describe("RuntimeTerminal.launch", () => {
 });
 
 describe("RuntimeTerminal process table", () => {
-  const countingRunner = () => {
-    const runs: Array<string> = [];
-    const layer = Layer.succeed(
-      ProcessRunner.ProcessRunner,
-      ProcessRunner.ProcessRunner.of({
-        run: (input) =>
-          Effect.sync(() => {
-            runs.push(input.args.at(-1) ?? "");
-            return {
-              stdout: `10 1 bash\n${runs.length === 1 ? "" : "11 10 vim\n"}`,
-              stderr: "",
-              code: ChildProcessSpawner.ExitCode(0),
-              timedOut: false,
-              stdoutTruncated: false,
-              stderrTruncated: false,
-              stdoutInvalidUtf8: false,
-              stderrInvalidUtf8: false,
-            };
-          }),
-      }),
-    );
-    return { runs, layer };
-  };
-
   it.effect("scans only once the marker is known, and at most every 5 seconds", () =>
     Effect.gen(function* () {
-      const { runs, layer } = countingRunner();
-      const { result, spawns } = yield* launchWith({
+      let scans = 0;
+      const { result, spawns, cli } = yield* launchWith({
         threadProject: projectA,
-        resolution: runtimeResolution(runtimeConfig()),
-        runner: layer,
+        runIn: runtimeId,
+        processTable: () => `10 1 bash\n${++scans === 1 ? "" : "11 10 vim\n"}`,
       });
+      const runs = () => cli.calls.filter((call) => call === "process-list");
       const launched = Exit.isSuccess(result) ? Option.getOrUndefined(result.value) : undefined;
       if (launched === undefined) return assert.fail("expected a runtime spawn");
       launched.process.onData(() => {});
 
       assert.isTrue(Option.isNone(yield* launched.handle.processTable));
-      assert.lengthOf(runs, 0);
+      assert.lengthOf(runs(), 0);
 
       const execId = /exec=([0-9a-f-]{36})/.exec(spawns[0]!.args.join("\n"))![1];
       spawns[0]!.host.emitData(`T3_RUNTIME_PROCESS pid=10 pgid=10 exec=${execId}\r\n`);
       assert.deepStrictEqual(yield* launched.handle.processTable, Option.some("10 1 bash\n"));
       yield* launched.handle.processTable;
-      assert.lengthOf(runs, 1);
+      assert.lengthOf(runs(), 1);
 
       yield* TestClock.adjust("5 seconds");
       assert.deepStrictEqual(
         yield* launched.handle.processTable,
         Option.some("10 1 bash\n11 10 vim\n"),
       );
-      assert.lengthOf(runs, 2);
+      assert.lengthOf(runs(), 2);
     }),
   );
 });
@@ -748,7 +713,7 @@ describe("RuntimeTerminal.launch environment", () => {
     return launchWith({
       threadProject: projectA,
       runtime,
-      resolution: runtimeResolution(runtime),
+      runIn: runtimeId,
       hostEnv: { PATH: "/usr/bin", PASSED_TOKEN: secrets.PASSED_TOKEN },
     });
   };

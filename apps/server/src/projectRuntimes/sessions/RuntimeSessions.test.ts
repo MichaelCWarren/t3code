@@ -1,3 +1,5 @@
+import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
+import * as NodeServices from "@effect/platform-node/NodeServices";
 import { assert, it } from "@effect/vitest";
 import {
   PROJECT_RUNTIME_PRESETS,
@@ -12,18 +14,19 @@ import {
   type ProjectRuntimeConfig,
   type ProjectRuntimeId,
   type ProjectRuntimeTarget,
+  type ServerSettings,
 } from "@t3tools/contracts";
 import * as IdAllocator from "@t3tools/provider-core/server/IdAllocator";
 import type { McpProviderSessionConfig } from "@t3tools/provider-core/server/mcpSession";
+import type { DeepPartial } from "@t3tools/shared/Struct";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
+import * as T3ProjectFileLoader from "../../project/T3ProjectFileLoader.ts";
+import { ServerSettingsService } from "../../serverSettings.ts";
 import { RuntimeExecCleanup } from "../RuntimeExecCleanup.ts";
-import {
-  ProjectRuntimeResolver,
-  runtimeMissingError,
-  type ProjectRuntimeResolution,
-} from "../ProjectRuntimeResolver.ts";
-import { RuntimeService, type RuntimeProgressEvent, type RuntimeReady } from "../RuntimeService.ts";
+import * as ProjectRuntimeResolver from "../ProjectRuntimeResolver.ts";
+import type { RuntimeService, RuntimeProgressEvent, RuntimeReady } from "../RuntimeService.ts";
+import * as RuntimeServiceTestkit from "../RuntimeService.testkit.ts";
 import { formatMcpUnreachableWarning } from "../runtimePathCheck.ts";
 import { RuntimeProviderUnsupportedError } from "./errors.ts";
 import {
@@ -45,25 +48,40 @@ const runtime: ProjectRuntimeConfig = PROJECT_RUNTIME_PRESETS[0]!.runtime;
 const target: ProjectRuntimeTarget = { projectId, runtimeId, projectRoot, runtime };
 const claudeInstance = ProviderInstanceId.make("claude");
 
-const withResolution = (resolution: ProjectRuntimeResolution) =>
+const idAllocatorLayer = IdAllocator.layer.pipe(Layer.provide(NodeCrypto.layer));
+
+const idleCleanup = RuntimeExecCleanup.of({
+  remember: () => () => {},
+  stopInside: () => Effect.void,
+});
+
+const sessionsWith = (
+  input: {
+    readonly settings?: DeepPartial<ServerSettings>;
+    readonly runtimeService?: Partial<RuntimeService["Service"]>;
+    readonly cleanup?: RuntimeExecCleanup["Service"];
+  } = {},
+) =>
   make.pipe(
     Effect.provide(
       Layer.mergeAll(
-        Layer.mock(ProjectRuntimeResolver)({ resolve: () => Effect.succeed(resolution) }),
-        failingMissing,
-        Layer.mock(RuntimeExecCleanup)({ remember: () => () => {} }),
-      ),
+        ProjectRuntimeResolver.layer.pipe(
+          Layer.provide(
+            Layer.mergeAll(
+              T3ProjectFileLoader.layer,
+              ServerSettingsService.layerTest(input.settings ?? {}),
+            ),
+          ),
+        ),
+        RuntimeServiceTestkit.layerTestWith(input.runtimeService),
+        Layer.succeed(RuntimeExecCleanup, input.cleanup ?? idleCleanup),
+      ).pipe(Layer.provide(NodeServices.layer)),
     ),
   );
 
-const failingMissing = Layer.mock(RuntimeService)({
-  reportMissing: ({ projectId, resolution }) =>
-    Effect.fail(runtimeMissingError(projectId, resolution)),
-});
-
-const targetFor = (resolution: ProjectRuntimeResolution, driver: string) =>
+const targetFor = (settings: DeepPartial<ServerSettings>, driver: string) =>
   Effect.gen(function* () {
-    const sessions = yield* withResolution(resolution);
+    const sessions = yield* sessionsWith({ settings });
     return yield* sessions.target({
       projectId,
       workspaceRoot: projectRoot,
@@ -72,35 +90,33 @@ const targetFor = (resolution: ProjectRuntimeResolution, driver: string) =>
     });
   });
 
-const chosen = (config: ProjectRuntimeConfig = runtime): ProjectRuntimeResolution => ({
-  kind: "runtime",
-  source: "chosen",
-  runtimeId,
-  runtime: config,
+const runIn = (config: ProjectRuntimeConfig = runtime): DeepPartial<ServerSettings> => ({
+  runIn: runtimeId,
+  runtimes: { [runtimeId]: config },
 });
 
 it.effect("targets the project root for a Claude thread in a runtime", () =>
   Effect.gen(function* () {
-    assert.deepEqual(yield* targetFor(chosen(), "claudeAgent"), target);
+    assert.deepEqual(yield* targetFor(runIn(), "claudeAgent"), target);
   }),
 );
 
 it.effect("does not target a runtime for a host project", () =>
   Effect.gen(function* () {
-    assert.isUndefined(yield* targetFor({ kind: "host", source: "auto" }, "claudeAgent"));
+    assert.isUndefined(yield* targetFor({}, "claudeAgent"));
   }),
 );
 
 it.effect("does not target a runtime whose routes leave agents out", () =>
   Effect.gen(function* () {
     const hostAgents = { ...runtime, routes: { agents: false } };
-    assert.isUndefined(yield* targetFor(chosen(hostAgents), "claudeAgent"));
+    assert.isUndefined(yield* targetFor(runIn(hostAgents), "claudeAgent"));
   }),
 );
 
 it.effect("refuses a provider that cannot run in a runtime", () =>
   Effect.gen(function* () {
-    const error = yield* targetFor(chosen(), "cursor").pipe(Effect.flip);
+    const error = yield* targetFor(runIn(), "cursor").pipe(Effect.flip);
     assert.instanceOf(error, RuntimeProviderUnsupportedError);
     assert.equal(error.code, "t3_runtime_provider_unsupported");
     assert.isTrue(
@@ -112,10 +128,7 @@ it.effect("refuses a provider that cannot run in a runtime", () =>
 
 it.effect("fails instead of falling back to the host when the runtime is missing", () =>
   Effect.gen(function* () {
-    const error = yield* targetFor(
-      { kind: "missing", runtimeId, from: "settings", reason: "not-configured" },
-      "claudeAgent",
-    ).pipe(Effect.flip);
+    const error = yield* targetFor({ runIn: runtimeId }, "claudeAgent").pipe(Effect.flip);
     assert.equal(error._tag, "RuntimeMissingError");
     assert.equal((error as { code: string }).code, "t3_runtime_missing");
   }),
@@ -125,32 +138,26 @@ const readyCalls = (input: { readonly fail?: boolean; readonly ready?: RuntimeRe
   const calls: Array<string> = [];
   const extraPaths: Array<unknown> = [];
   const defaultHomes: Array<unknown> = [];
-  const sessions = make.pipe(
-    Effect.provide(
-      Layer.mergeAll(
-        Layer.mock(ProjectRuntimeResolver)({}),
-        Layer.mock(RuntimeService)({
-          ensureReady: (ensure) => {
-            calls.push("ensureReady");
-            extraPaths.push(ensure.extraPaths);
-            defaultHomes.push(ensure.defaultHome);
-            return input.fail === true
-              ? Effect.fail(
-                  new RuntimeUnavailableError({
-                    runtimeId,
-                    displayName: runtime.displayName,
-                    exitCode: 125,
-                  }),
-                )
-              : (
-                  ensure.onProgress?.({ _tag: "starting" } as RuntimeProgressEvent) ?? Effect.void
-                ).pipe(Effect.as(input.ready ?? null));
-          },
-        }),
-        Layer.mock(RuntimeExecCleanup)({ remember: () => () => {} }),
-      ),
-    ),
-  );
+  const sessions = sessionsWith({
+    runtimeService: {
+      ensureReady: (ensure) => {
+        calls.push("ensureReady");
+        extraPaths.push(ensure.extraPaths);
+        defaultHomes.push(ensure.defaultHome);
+        return input.fail === true
+          ? Effect.fail(
+              new RuntimeUnavailableError({
+                runtimeId,
+                displayName: runtime.displayName,
+                exitCode: 125,
+              }),
+            )
+          : (ensure.onProgress?.({ _tag: "starting" } as RuntimeProgressEvent) ?? Effect.void).pipe(
+              Effect.as(input.ready ?? null),
+            );
+      },
+    },
+  });
   return { calls, extraPaths, defaultHomes, sessions };
 };
 
@@ -262,7 +269,7 @@ it.effect("warns, and still starts, when the runtime cannot see the default Code
       message: `~/.codex isn't shared with ${runtime.displayName}, so Codex there can't resume earlier conversations or show their history.`,
       level: "warning",
     });
-  }).pipe(Effect.provide(IdAllocator.layer)),
+  }).pipe(Effect.provide(idAllocatorLayer)),
 );
 
 it.effect("asks for the default Claude home and writes no warning when it is shared", () =>
@@ -278,7 +285,7 @@ it.effect("asks for the default Claude home and writes no warning when it is sha
         .flat()
         .some((event) => (event as { payload: { level?: string } }).payload.level === "warning"),
     );
-  }).pipe(Effect.provide(IdAllocator.layer)),
+  }).pipe(Effect.provide(idAllocatorLayer)),
 );
 
 it.effect("writes one starting notice through writeIfRunCurrent", () =>
@@ -297,7 +304,7 @@ it.effect("writes one starting notice through writeIfRunCurrent", () =>
       level: "info",
       status: "completed",
     });
-  }).pipe(Effect.provide(IdAllocator.layer)),
+  }).pipe(Effect.provide(idAllocatorLayer)),
 );
 
 it.effect("skips the runtime check for a live session recorded under the same key", () =>
@@ -524,7 +531,7 @@ it.effect("warns that the runtime cannot reach T3 Code", () =>
       message: formatMcpUnreachableWarning(runtime.displayName, url),
       level: "warning",
     });
-  }).pipe(Effect.provide(IdAllocator.layer)),
+  }).pipe(Effect.provide(idAllocatorLayer)),
 );
 
 it.effect("records the runtime a thread's agent runs in, and forgets it on the host", () =>
@@ -603,23 +610,18 @@ it.effect("hands launches and stops to the cleanup service and forwards the mark
     const remembered: Array<string> = [];
     const stopped: Array<number> = [];
     const reported: Array<boolean> = [];
-    const sessions = yield* make.pipe(
-      Effect.provide(
-        Layer.mergeAll(
-          Layer.mock(ProjectRuntimeResolver)({}),
-          Layer.mock(RuntimeService)({
-            reportExecExit: (input) => Effect.sync(() => void reported.push(input.markerSeen)),
-          }),
-          Layer.mock(RuntimeExecCleanup)({
-            remember: (launch) => {
-              remembered.push(launch.execId);
-              return () => {};
-            },
-            stopInside: (input) => Effect.sync(() => void stopped.push(input.marker.pid)),
-          }),
-        ),
-      ),
-    );
+    const sessions = yield* sessionsWith({
+      runtimeService: {
+        reportExecExit: (input) => Effect.sync(() => void reported.push(input.markerSeen)),
+      },
+      cleanup: RuntimeExecCleanup.of({
+        remember: (launch) => {
+          remembered.push(launch.execId);
+          return () => {};
+        },
+        stopInside: (input) => Effect.sync(() => void stopped.push(input.marker.pid)),
+      }),
+    });
     sessions.rememberExec({
       projectId,
       runtimeId,

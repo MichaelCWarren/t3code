@@ -1602,7 +1602,9 @@ export const layer = Layer.effect(PortDiscovery, make);
 
 /** A scanner that tracks nothing, for tests that build provider runners without a host. */
 export const layerTestWith = (
-  overrides?: Partial<Pick<PortDiscovery["Service"], "hasAgentServerForThreads">>,
+  overrides?: Partial<
+    Pick<PortDiscovery["Service"], "hasAgentServerForThreads" | "runtimeServerProjects">
+  >,
 ) =>
   Layer.mock(PortDiscovery)({
     trackAgent: () => () => undefined,
@@ -1610,7 +1612,7 @@ export const layerTestWith = (
     hasAgentServerForThreads: overrides?.hasAgentServerForThreads ?? (() => Effect.succeed(false)),
     addRuntimePortSource: () => Effect.void,
     addRuntimeListenerSource: () => Effect.void,
-    runtimeServerProjects: Effect.succeed(new Set()),
+    runtimeServerProjects: overrides?.runtimeServerProjects ?? Effect.succeed(new Set()),
   });
 
 export const layerTest = layerTestWith();

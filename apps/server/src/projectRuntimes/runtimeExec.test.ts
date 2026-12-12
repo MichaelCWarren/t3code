@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off - The stop test needs the launched process's marker while it still runs.
+// oxlint-disable effecttsgo/node-builtin-import -- the stop test needs the launched process's marker while it still runs
 import * as NodeChildProcess from "node:child_process";
 import * as NodeFS from "node:fs";
 import * as NodeOS from "node:os";

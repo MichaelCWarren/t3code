@@ -1,14 +1,23 @@
+import * as NodeServices from "@effect/platform-node/NodeServices";
 import { expect, it } from "@effect/vitest";
-import { ProjectRuntimeId, ThreadId, type ProjectRuntimeConfig } from "@t3tools/contracts";
+import {
+  ProjectId,
+  ProjectRuntimeId,
+  ThreadId,
+  type ProjectRuntimeConfig,
+} from "@t3tools/contracts";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 
-import { liveThreadShell } from "../mcp/McpToolAccess.testkit.ts";
+import { OrchestratorProjectionError } from "../orchestration-v2/Orchestrator.ts";
 import * as ThreadManagementService from "../orchestration-v2/ThreadManagementService.ts";
-import * as RuntimeService from "./RuntimeService.ts";
+import type { ProjectRuntimeResolution } from "./ProjectRuntimeResolver.ts";
+import * as Kit from "./ProjectRuntimes.testkit.ts";
+import * as RuntimeServiceTestkit from "./RuntimeService.testkit.ts";
 import { threadHostPathMapper } from "./threadHostPathMapper.ts";
 
 const threadId = ThreadId.make("thread:runtime-paths");
+const projectId = ProjectId.make("project:runtime-paths");
 const containerShot = "/tmp/claude-1000/shot.png";
 
 const runtimeConfig = (extra: Partial<ProjectRuntimeConfig> = {}): ProjectRuntimeConfig => ({
@@ -20,34 +29,51 @@ const runtimeConfig = (extra: Partial<ProjectRuntimeConfig> = {}): ProjectRuntim
   ...extra,
 });
 
-const runtimeResolution = (config: ProjectRuntimeConfig) => ({
-  kind: "runtime" as const,
-  source: "chosen" as const,
+const runtimeResolution = (config: ProjectRuntimeConfig): ProjectRuntimeResolution => ({
+  kind: "runtime",
+  source: "chosen",
   runtimeId: ProjectRuntimeId.make("devcontainer"),
   runtime: config,
 });
 
-const mapperFor = (
-  getThreadShell: ThreadManagementService.ThreadManagementService["Service"]["getThreadShell"],
-  resolution: unknown,
-) =>
-  threadHostPathMapper(threadId).pipe(
-    Effect.provide(
-      Layer.merge(
-        Layer.mock(ThreadManagementService.ThreadManagementService)({ getThreadShell }),
-        Layer.mock(RuntimeService.RuntimeService)({
-          getProjectRuntime: () =>
-            Effect.succeed({ resolution, state: undefined, projectRoot: "/repo" } as never),
-        }),
-      ),
-    ),
-  );
+const failingThreadLookup = Layer.effect(
+  ThreadManagementService.ThreadManagementService,
+  Effect.map(ThreadManagementService.ThreadManagementService, (threads) =>
+    ThreadManagementService.ThreadManagementService.of({
+      ...threads,
+      getThreadShell: (id) => Effect.fail(new OrchestratorProjectionError({ threadId: id })),
+    }),
+  ),
+);
 
-const liveShell = () => Effect.succeed(liveThreadShell(threadId));
+type ThreadSetup = "live" | "missing" | "failing";
+
+const mapperFor = (thread: ThreadSetup, resolution: ProjectRuntimeResolution) =>
+  Effect.gen(function* () {
+    const folders = yield* Kit.makeFolders;
+    const world = Kit.layer({ settings: {}, home: folders.home });
+    return yield* Effect.gen(function* () {
+      if (thread !== "missing") {
+        yield* Kit.createProject({ projectId, workspaceRoot: folders.workspaceRoot });
+        yield* Kit.createThread({ threadId, projectId });
+      }
+      return yield* threadHostPathMapper(threadId);
+    }).pipe(
+      Effect.provide(
+        Layer.merge(
+          thread === "failing" ? failingThreadLookup.pipe(Layer.provideMerge(world)) : world,
+          RuntimeServiceTestkit.layerTestWith({
+            getProjectRuntime: () =>
+              Effect.succeed({ resolution, state: undefined, projectRoot: folders.workspaceRoot }),
+          }),
+        ),
+      ),
+    );
+  }).pipe(Effect.scoped, Effect.provide(NodeServices.layer));
 
 it.effect("maps absolute runtime paths through the runtime path map", () =>
   Effect.gen(function* () {
-    const map = yield* mapperFor(liveShell, runtimeResolution(runtimeConfig()));
+    const map = yield* mapperFor("live", runtimeResolution(runtimeConfig()));
     expect(map(containerShot)).toBe("/Users/me/tmp/claude-1000/shot.png");
     expect(map("/opt/x.txt")).toBe("/opt/x.txt");
     expect(map("notes.md")).toBe("notes.md");
@@ -55,7 +81,7 @@ it.effect("maps absolute runtime paths through the runtime path map", () =>
 
     // A "/" entry would otherwise swallow network paths.
     const rootMap = yield* mapperFor(
-      liveShell,
+      "live",
       runtimeResolution(
         runtimeConfig({ pathMap: [{ hostPath: "/Users/me/root", runtimePath: "/" }] }),
       ),
@@ -67,21 +93,20 @@ it.effect("maps absolute runtime paths through the runtime path map", () =>
 );
 
 it.effect.each([
-  ["host resolution", liveShell, { kind: "host", source: "auto" }],
+  ["host resolution", "live", { kind: "host", source: "auto" }],
   [
     "agents routed to the host",
-    liveShell,
+    "live",
     runtimeResolution(runtimeConfig({ routes: { agents: false } })),
   ],
-  ["missing thread", () => Effect.succeed(null), runtimeResolution(runtimeConfig())],
-  [
-    "failing thread lookup",
-    () => Effect.fail(new Error("lookup failed") as never),
-    runtimeResolution(runtimeConfig()),
-  ],
-] as const)("leaves paths unchanged for %s", ([, getThreadShell, resolution]) =>
-  Effect.gen(function* () {
-    const map = yield* mapperFor(getThreadShell, resolution);
-    expect(map(containerShot)).toBe(containerShot);
-  }),
+  ["missing thread", "missing", runtimeResolution(runtimeConfig())],
+  // The thread exists, so only the failed lookup leaves the path alone.
+  ["failing thread lookup", "failing", runtimeResolution(runtimeConfig())],
+] as const satisfies ReadonlyArray<readonly [string, ThreadSetup, ProjectRuntimeResolution]>)(
+  "leaves paths unchanged for %s",
+  ([, thread, resolution]) =>
+    Effect.gen(function* () {
+      const map = yield* mapperFor(thread, resolution);
+      expect(map(containerShot)).toBe(containerShot);
+    }),
 );

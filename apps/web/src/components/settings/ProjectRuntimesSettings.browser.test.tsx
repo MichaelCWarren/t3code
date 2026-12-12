@@ -1,119 +1,78 @@
 import {
   AuthProvidersManageScope,
   AuthSettingsWriteScope,
+  EnvironmentId,
   PROJECT_RUNTIME_PRESETS,
+  ProjectRuntimeId,
   ServerSettingsError,
+  type AuthEnvironmentScope,
 } from "@t3tools/contracts";
+import { DEFAULT_SERVER_SETTINGS } from "@t3tools/contracts/settings";
 import * as Cause from "effect/Cause";
+import { AsyncResult } from "effect/reactivity";
 import { expect, it, vi } from "vite-plus/test";
 import { page } from "vite-plus/test/browser";
 
+import type { EnvironmentPresentation } from "../../state/environments";
 import { render } from "../../../test/render";
+import { EnvironmentRuntimesEditor, ProjectRuntimesSettings } from "./ProjectRuntimesSettings";
+import type { UpdateRuntimeSettings } from "./useSaveProjectRuntime";
 
-const { state, updateSettings, updateSettingsCommand } = vi.hoisted(() => ({
-  state: {
-    permissions: [] as string[],
-    runtimes: {} as Record<string, unknown>,
-    os: "linux",
-  },
-  updateSettings: vi.fn(),
-  updateSettingsCommand: { permissionAtom: () => null },
-}));
-
-vi.mock(import("@effect/atom-react"), async (original) => ({
-  ...(await original()),
-  useAtomValue: (() => true) as never,
-}));
-vi.mock(import("../../state/use-atom-command"), async (original) => ({
-  ...(await original()),
-  useAtomCommand: ((command: unknown) =>
-    command === updateSettingsCommand ? updateSettings : vi.fn()) as never,
-}));
-vi.mock(import("../../state/server"), async (original) => {
-  const actual = await original();
-  return {
-    ...actual,
-    serverEnvironment: {
-      ...actual.serverEnvironment,
-      updateSettings: updateSettingsCommand,
-      checkProjectRuntime: { permissionAtom: () => null },
-    } as unknown as typeof actual.serverEnvironment,
-  };
-});
-vi.mock(import("../../state/session"), async (original) => ({
-  ...(await original()),
-  useEnvironmentScope: (() => true) as never,
-  useEnvironmentsWithScope: (() => new Set()) as never,
-  useEnvironmentSessionState: (() => ({
-    data: { authenticated: true, permissions: state.permissions },
-    isPending: false,
-    hasError: false,
-  })) as never,
-}));
-vi.mock(import("../../state/environments"), async (original) => ({
-  ...(await original()),
-  useEnvironments: (() => []) as never,
-  usePrimaryEnvironmentId: (() => null) as never,
-  usePrimaryEnvironment: (() => null) as never,
-}));
-vi.mock(import("../../state/entities"), async (original) => ({
-  ...(await original()),
-  useProjects: (() => []) as never,
-  useServerConfigs: (() => new Map()) as never,
-}));
-vi.mock(import("../../hooks/useSettings"), async (original) => ({
-  ...(await original()),
-  usePrimarySettingsAvailable: (() => true) as never,
-  useEnvironmentSettings: ((
-    _environmentId: unknown,
-    select: (settings: unknown) => unknown = (settings) => settings,
-  ) =>
-    select({
-      runtimes: state.runtimes,
-      runIn: null,
-      projectSettingsOverrides: {},
-    })) as never,
-}));
-vi.mock(import("./SettingsScopeContext"), async (original) => ({
-  ...(await original()),
-  useSettingsScope: (() => ({
-    scope: { kind: "environment" },
-    environment: {
-      environmentId: "env",
-      label: "MAC1",
-      connection: { phase: "connected" },
-      serverConfig: {
-        environment: {
-          platform: { os: state.os },
-          capabilities: { projectRuntimeSettings: true },
-        },
-      },
-    },
-  })) as never,
-}));
-
-import { ProjectRuntimesSettingsPanel } from "./ProjectRuntimesSettings";
-
+const devId = ProjectRuntimeId.make("dev");
 const dev = PROJECT_RUNTIME_PRESETS.find((preset) => preset.id === "dev")!.runtime;
 const serverSentence =
   'Devcontainer (dev): path map host path "/nope" does not exist on this machine. Create the folder or fix the entry.';
 
+const environmentOn = (os: string) =>
+  ({
+    environmentId: EnvironmentId.make("env"),
+    label: "MAC1",
+    connection: { phase: "connected" },
+    serverConfig: {
+      environment: {
+        platform: { os },
+        capabilities: { projectRuntimeSettings: true },
+      },
+    },
+  }) as unknown as EnvironmentPresentation;
+
+function renderEditor(
+  permissions: ReadonlyArray<AuthEnvironmentScope>,
+  updateSettings = vi.fn<UpdateRuntimeSettings>(),
+) {
+  return render(
+    <EnvironmentRuntimesEditor
+      environment={environmentOn("linux")}
+      projectScoped={false}
+      sessionState={{
+        data: { authenticated: true, permissions },
+        isPending: false,
+        hasError: false,
+      }}
+      canUpdateSettings
+      runtimes={{ [devId]: dev }}
+      updateSettings={updateSettings}
+    />,
+  );
+}
+
 it("shows the server's sentence in an alert and keeps the draft when saving fails", async () => {
-  state.permissions = [AuthSettingsWriteScope, AuthProvidersManageScope];
-  state.runtimes = { dev };
-  state.os = "linux";
-  updateSettings.mockResolvedValueOnce({
-    _tag: "Failure",
-    cause: Cause.fail(
-      new ServerSettingsError({
-        settingsPath: "settings.json",
-        operation: "write-runtime",
-        runtimeId: "dev",
-        detail: serverSentence,
-      }),
+  const updateSettings = vi.fn<UpdateRuntimeSettings>().mockResolvedValueOnce(
+    AsyncResult.failure(
+      Cause.fail(
+        new ServerSettingsError({
+          settingsPath: "settings.json",
+          operation: "write-runtime",
+          runtimeId: "dev",
+          detail: serverSentence,
+        }),
+      ),
     ),
-  });
-  await using _screen = await render(<ProjectRuntimesSettingsPanel />);
+  );
+  await using _screen = await renderEditor(
+    [AuthSettingsWriteScope, AuthProvidersManageScope],
+    updateSettings,
+  );
 
   const name = page.getByLabelText("Name", { exact: true });
   await name.fill("Renamed runtime");
@@ -125,10 +84,7 @@ it("shows the server's sentence in an alert and keeps the draft when saving fail
 });
 
 it("offers no Add, Save or Remove without the providers grant", async () => {
-  state.permissions = [AuthSettingsWriteScope];
-  state.runtimes = { dev };
-  state.os = "linux";
-  await using _screen = await render(<ProjectRuntimesSettingsPanel />);
+  await using _screen = await renderEditor([AuthSettingsWriteScope]);
 
   await expect.element(page.getByText("Limited permissions")).toBeVisible();
   await expect.element(page.getByLabelText("Name", { exact: true })).toHaveValue(dev.displayName);
@@ -141,10 +97,9 @@ it("offers no Add, Save or Remove without the providers grant", async () => {
 });
 
 it("says runtimes aren't supported when the server runs on Windows", async () => {
-  state.permissions = [AuthSettingsWriteScope, AuthProvidersManageScope];
-  state.runtimes = { dev };
-  state.os = "windows";
-  await using _screen = await render(<ProjectRuntimesSettingsPanel />);
+  await using _screen = await render(
+    <ProjectRuntimesSettings environment={environmentOn("windows")} projectScoped={false} />,
+  );
 
   await expect
     .element(
@@ -157,15 +112,15 @@ it("says runtimes aren't supported when the server runs on Windows", async () =>
 });
 
 it("saves a host command added in the editor", async () => {
-  state.permissions = [AuthSettingsWriteScope, AuthProvidersManageScope];
-  state.runtimes = { dev };
-  state.os = "linux";
-  updateSettings.mockClear();
-  updateSettings.mockResolvedValueOnce({
-    _tag: "Success",
-    value: { runtimes: { dev } },
-  });
-  await using _screen = await render(<ProjectRuntimesSettingsPanel />);
+  const updateSettings = vi
+    .fn<UpdateRuntimeSettings>()
+    .mockResolvedValueOnce(
+      AsyncResult.success({ ...DEFAULT_SERVER_SETTINGS, runtimes: { [devId]: dev } }),
+    );
+  await using _screen = await renderEditor(
+    [AuthSettingsWriteScope, AuthProvidersManageScope],
+    updateSettings,
+  );
 
   await page.getByRole("button", { name: "Add host command" }).click();
   await page.getByLabelText("Command name").fill("release-mac");
@@ -175,7 +130,7 @@ it("saves a host command added in the editor", async () => {
 
   await vi.waitFor(() => expect(updateSettings).toHaveBeenCalledTimes(1));
   const { input } = updateSettings.mock.calls[0]![0];
-  expect(input.patch.runtimes.dev.hostCommands["release-mac"]).toEqual({
+  expect(input.patch.runtimes?.[devId]?.hostCommands?.["release-mac"]).toEqual({
     label: "Release on Mac",
     args: ["./release.sh", "{cwd}"],
   });

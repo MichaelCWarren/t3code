@@ -71,7 +71,7 @@ interface FakeProcess {
   readonly stdin?: Sink.Sink<void, Uint8Array>;
 }
 
-const fakeProcess = (process: FakeProcess = {}, execId: string | undefined = undefined) =>
+const fakeProcess = (process: FakeProcess = {}, execId?: string) =>
   ChildProcessSpawner.makeHandle({
     pid: ChildProcessSpawner.ProcessId(1),
     exitCode: (process.exit ?? Effect.succeed(0)).pipe(Effect.map(ChildProcessSpawner.ExitCode)),

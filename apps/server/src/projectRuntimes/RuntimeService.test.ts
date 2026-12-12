@@ -2,12 +2,14 @@ import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { assert, it } from "@effect/vitest";
 import {
+  EnvironmentId,
   PROJECT_RUNTIME_PRESETS,
   ProjectId,
   RuntimeCommandError,
   RuntimeMissingError,
   RuntimeStartNotApprovedError,
   RuntimeUnavailableError,
+  ThreadId,
   type OrchestrationV2Command,
   type ProjectRuntimeConfig,
   type ProjectRuntimeId,
@@ -28,13 +30,15 @@ import type * as PlatformError from "effect/PlatformError";
 import * as Queue from "effect/Queue";
 import * as Schedule from "effect/Schedule";
 import * as Scope from "effect/Scope";
+import type * as SqlClient from "effect/sql/SqlClient";
 import * as Stream from "effect/Stream";
 import * as TestClock from "effect/testing/TestClock";
 import * as ServerConfig from "../config.ts";
 import { ServerEnvironment } from "../environment/ServerEnvironment.ts";
 import * as SqlitePersistence from "../persistence/Sqlite.ts";
-import { ProjectStoreV2 } from "../orchestration-v2/ProjectStore.ts";
-import { ProjectionStoreV2 } from "../orchestration-v2/ProjectionStore.ts";
+import * as ProjectStore from "../orchestration-v2/ProjectStore.ts";
+import * as ProjectionStore from "../orchestration-v2/ProjectionStore.ts";
+import * as ProjectionStoreTestkit from "../orchestration-v2/ProjectionStore.testkit.ts";
 import { layer as processRunnerLayer } from "../processRunner.ts";
 import * as T3ProjectFileLoaderModule from "../project/T3ProjectFileLoader.ts";
 import { ServerSettingsService } from "../serverSettings.ts";
@@ -62,7 +66,51 @@ const countingExecArgs = (dir: string, runtimeHome?: string) =>
     `echo x >> ${dir}/checks; ${runtimeHome === undefined ? "" : `HOME=${runtimeHome} `}exec "$@"`,
   ) as ReadonlyArray<string> as [string, ...string[]];
 
-const idlePortRelay = Layer.mock(RuntimePortRelay)({ closeRuntime: () => Effect.void });
+const idlePortRelay = Layer.succeed(
+  RuntimePortRelay,
+  RuntimePortRelay.of({
+    forward: () => Effect.die(new Error("unexpected port forward")),
+    closeRuntime: () => Effect.void,
+  }),
+);
+
+const environmentId = EnvironmentId.make("environment-runtime-service");
+const buildBoxEnvironment = Layer.succeed(
+  ServerEnvironment,
+  ServerEnvironment.of({
+    getEnvironmentId: Effect.succeed(environmentId),
+    getDescriptor: Effect.succeed({
+      environmentId,
+      label: "Build box",
+      platform: { os: "linux", arch: "x64" },
+      serverVersion: "0.0.0-test",
+      capabilities: { repositoryIdentity: true },
+    }),
+  }),
+);
+
+const messageThreadId = ThreadId.make("thread-a");
+
+/** Real project and projection stores holding the project and the thread messages are sent in. */
+const layerStores = <E, R>(
+  database: Layer.Layer<SqlClient.SqlClient, E, R>,
+  workspaceRoot: string,
+) =>
+  Layer.effectDiscard(
+    Effect.gen(function* () {
+      yield* ProjectionStoreTestkit.createProject({ projectId, workspaceRoot });
+      yield* ProjectionStoreTestkit.createThread({ threadId: messageThreadId, projectId });
+    }).pipe(Effect.orDie),
+  ).pipe(
+    Layer.provideMerge(
+      Layer.mergeAll(
+        ProjectStore.layer,
+        ProjectionStore.layer.pipe(Layer.provide(NodeCrypto.layerDigest)),
+      ),
+    ),
+    Layer.provideMerge(database),
+    Layer.orDie,
+  );
 
 const { CLAUDE_CONFIG_DIR: _claudeConfigDir, ...hostEnvironment } = process.env;
 
@@ -155,7 +203,6 @@ const scenario = <A, E>(
         Effect.map((text) => text.split("\n").filter((line) => line !== "").length),
         Effect.orElseSucceed(() => 0),
       );
-    const row = { projectId, title: "app", workspaceRoot: projectRoot };
     const approvalReads =
       options.approvals === undefined
         ? Layer.succeed(
@@ -168,28 +215,25 @@ const scenario = <A, E>(
               fingerprint: () => Effect.succeed("fingerprint"),
             }),
           )
-        : RuntimeStartApprovals.layer.pipe(
-            Layer.provideMerge(
-              options.approvals.dbPath === undefined
-                ? SqlitePersistence.layerMemory
-                : SqlitePersistence.layerFromPath(options.approvals.dbPath),
-            ),
-          );
-    const approvalWrites =
-      options.approvals === undefined
-        ? Layer.mock(RuntimeStartApprovalWrites.RuntimeStartApprovalWrites)({})
-        : RuntimeStartApprovalWrites.layer.pipe(
-            Layer.provide(
-              Layer.mock(ProjectionStoreV2)({
-                getThreadShell: () =>
-                  Effect.sync(() => {
-                    calls.threadShells += 1;
-                    return { projectId } as never;
-                  }),
-              }),
-            ),
-          );
-    const layer = approvalWrites.pipe(
+        : RuntimeStartApprovals.layer;
+    const countedThreadShells = Layer.effect(
+      ProjectionStore.ProjectionStoreV2,
+      Effect.map(ProjectionStore.ProjectionStoreV2, (store) =>
+        ProjectionStore.ProjectionStoreV2.of({
+          ...store,
+          getThreadShell: (threadId) =>
+            Effect.sync(() => {
+              calls.threadShells += 1;
+            }).pipe(Effect.andThen(store.getThreadShell(threadId))),
+        }),
+      ),
+    );
+    const database =
+      options.approvals?.dbPath === undefined
+        ? SqlitePersistence.layerMemory
+        : SqlitePersistence.layerFromPath(options.approvals.dbPath);
+    const layer = RuntimeStartApprovalWrites.layer.pipe(
+      Layer.provide(countedThreadShells),
       Layer.provideMerge(runtimeServiceLayer),
       Layer.provideMerge(
         Layer.mergeAll(
@@ -210,22 +254,17 @@ const scenario = <A, E>(
               detect: () => Effect.succeed(null),
             }),
           ),
-          Layer.mock(ProjectStoreV2)({
-            get: () => Effect.succeedSome(row as never),
-            list: () => Effect.succeed([row as never]),
-          }),
           options.settings?.(runtime) ??
             ServerSettingsService.layerTest({ runtimes: { [runtimeId]: runtime } }),
           ServerConfig.layerTest(dir, { prefix: "t3-runtime-service-config-" }),
           processRunnerLayer,
           options.portRelay ?? idlePortRelay,
-          Layer.mock(ServerEnvironment)({
-            getDescriptor: Effect.succeed({ label: "Build box" } as never),
-          }),
+          buildBoxEnvironment,
           Layer.succeed(HostProcess.HomeDirectory, path.join(dir, "host-home")),
           Layer.succeed(HostProcess.Environment, hostEnvironment),
         ),
       ),
+      Layer.provideMerge(layerStores(database, projectRoot)),
     );
     return yield* Effect.gen(function* () {
       const service = yield* RuntimeService;
@@ -426,7 +465,7 @@ it.live("while no runtimes are configured, a person's message approves and reads
         yield* writes.withClientCommandApproval(
           {
             type: "message.dispatch",
-            threadId: "thread-a",
+            threadId: messageThreadId,
             text: "hello",
             attachments: [],
           } as unknown as OrchestrationV2Command,
@@ -665,7 +704,7 @@ it.live("ensureReady never starts a stopped runtime no person has started for th
 
 const personMessage = {
   type: "message.dispatch",
-  threadId: "thread-a",
+  threadId: messageThreadId,
   text: "hello",
   attachments: [],
 } as unknown as OrchestrationV2Command;
@@ -706,7 +745,7 @@ it.live("a person's message approves the runtime, and a guest's message does not
       const writes = yield* RuntimeStartApprovalWrites.RuntimeStartApprovalWrites;
       const message = {
         type: "message.dispatch",
-        threadId: "thread-a",
+        threadId: messageThreadId,
         text: "hello",
         attachments: [],
       } as unknown as OrchestrationV2Command;
@@ -1319,7 +1358,6 @@ const checkScenario = <A, E, R>(
         Effect.map((text) => text.split("\n").filter((line) => line !== "").length),
         Effect.orElseSucceed(() => 0),
       );
-    const row = { projectId, title: "app", workspaceRoot: projectRoot };
     const settingsLayer = ServerSettingsService.layerTest({
       runtimes: options.runtimes ?? { [runtimeId]: runtime },
     });
@@ -1329,20 +1367,15 @@ const checkScenario = <A, E, R>(
           resolverLayer.pipe(
             Layer.provide(Layer.mergeAll(T3ProjectFileLoaderModule.layer, settingsLayer)),
           ),
-          Layer.mock(ProjectStoreV2)({
-            get: (id) => (id === projectId ? Effect.succeedSome(row as never) : Effect.succeedNone),
-            list: () => Effect.succeed([row as never]),
-          }),
           settingsLayer,
-          Layer.mock(RuntimeStartApprovals.RuntimeStartApprovals)({}),
-          Layer.mock(ServerEnvironment)({
-            getDescriptor: Effect.succeed({ label: "Build box" } as never),
-          }),
+          RuntimeStartApprovals.layer,
+          buildBoxEnvironment,
           ServerConfig.layerTest(dir, { prefix: "t3-runtime-check-config-" }),
           processRunnerLayer,
           idlePortRelay,
         ),
       ),
+      Layer.provideMerge(layerStores(SqlitePersistence.layerMemory, projectRoot)),
     );
     return yield* Effect.gen(function* () {
       const service = yield* RuntimeService;
@@ -1514,13 +1547,18 @@ const recordingPortRelay = () => {
     readonly port: number;
     readonly running: boolean;
   }> = [];
-  const layer = Layer.mock(RuntimePortRelay)({
-    closeRuntime: (key) => Effect.sync(() => void closed.push(key)),
-    forward: (input) =>
-      input.isRunning.pipe(
-        Effect.map((running) => void forwarded.push({ key: input.key, port: input.port, running })),
-      ),
-  });
+  const layer = Layer.succeed(
+    RuntimePortRelay,
+    RuntimePortRelay.of({
+      closeRuntime: (key) => Effect.sync(() => void closed.push(key)),
+      forward: (input) =>
+        input.isRunning.pipe(
+          Effect.map(
+            (running) => void forwarded.push({ key: input.key, port: input.port, running }),
+          ),
+        ),
+    }),
+  );
   return { closed, forwarded, layer };
 };
 
@@ -1609,21 +1647,24 @@ const listenersScenario = <A, E>(
     const fs = yield* FileSystem.FileSystem;
     const dir = yield* fs.makeTempDirectoryScoped({ prefix: "t3-runtime-listeners-" });
     const forwardedPorts: Array<number> = [];
-    const portRelay = Layer.mock(RuntimePortRelay)({
-      closeRuntime: () => Effect.void,
-      forward: ({ port }) => {
-        if (options.failPorts?.includes(port)) {
-          return Effect.fail(
-            new RuntimePortForwardError({
-              port,
-              runtimeDisplayName: "Test runtime",
-              reason: "port-in-use",
-            }),
-          );
-        }
-        return Effect.sync(() => void forwardedPorts.push(port));
-      },
-    });
+    const portRelay = Layer.succeed(
+      RuntimePortRelay,
+      RuntimePortRelay.of({
+        closeRuntime: () => Effect.void,
+        forward: ({ port }) => {
+          if (options.failPorts?.includes(port)) {
+            return Effect.fail(
+              new RuntimePortForwardError({
+                port,
+                runtimeDisplayName: "Test runtime",
+                reason: "port-in-use",
+              }),
+            );
+          }
+          return Effect.sync(() => void forwardedPorts.push(port));
+        },
+      }),
+    );
     return yield* scenario(
       {
         ...options,

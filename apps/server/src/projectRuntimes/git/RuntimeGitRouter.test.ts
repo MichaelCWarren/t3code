@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off - The fixture repositories are built with the real git binary before any Effect runs.
+// oxlint-disable effecttsgo/node-builtin-import -- the fixture repositories are built with the real git binary before any Effect runs
 import * as NodeChildProcess from "node:child_process";
 import * as NodeFS from "node:fs";
 import * as NodeOS from "node:os";

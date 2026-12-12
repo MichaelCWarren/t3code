@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off - A local HTTP server stands in for T3 Code's MCP endpoint.
+// oxlint-disable effecttsgo/node-builtin-import -- a local HTTP server stands in for T3 Code's MCP endpoint
 import * as NodeHttp from "node:http";
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";

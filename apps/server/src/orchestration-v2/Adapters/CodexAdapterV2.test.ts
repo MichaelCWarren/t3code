@@ -337,6 +337,7 @@ describe("CodexAdapterV2 thread runtime params", () => {
       threadId: null,
       mcpSession,
       runtime: runtimeTarget,
+      backgroundCompaction: false,
     });
     const url = (key: string) => (config[key] as { url: string }).url;
     assert.equal(url("mcp_servers.t3-code"), `http://${hostAddress}:3773/mcp`);
@@ -346,7 +347,11 @@ describe("CodexAdapterV2 thread runtime params", () => {
   });
 
   it("leaves the URLs alone when no runtime is given", () => {
-    const { config } = CodexAdapterV2.codexThreadRuntimeParams({ threadId: null, mcpSession });
+    const { config } = CodexAdapterV2.codexThreadRuntimeParams({
+      threadId: null,
+      mcpSession,
+      backgroundCompaction: false,
+    });
     assert.equal(
       (config["mcp_servers.github"] as { url: string }).url,
       "http://127.0.0.1:3773/mcp/up/github",
@@ -13215,11 +13220,8 @@ describe("CodexAdapterV2 post-settle continuation", () => {
     });
 
     const provideReplayLayers = Effect.provide(
-      Layer.mergeAll(
-        IdAllocator.layer,
-        McpProviderSessions.layer,
-        NodeServices.layer,
-        NodeCrypto.layer,
+      Layer.mergeAll(IdAllocator.layer, McpProviderSessions.layer, NodeServices.layer).pipe(
+        Layer.provideMerge(NodeCrypto.layer),
       ),
     );
 

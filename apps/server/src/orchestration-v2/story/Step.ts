@@ -72,7 +72,8 @@ export type Step =
       readonly _tag: "Reconcile";
       readonly trigger: "startup" | "shutdown";
       readonly abortInFlightCalls: boolean;
-    };
+    }
+  | { readonly _tag: "EffectFailed"; readonly effectType: string };
 
 /** Story steps may be grouped; the runner flattens groups so reports point at the inner step. */
 export type Steps = Step | ReadonlyArray<Step>;
@@ -174,6 +175,9 @@ export const reconcile = (
   trigger,
   abortInFlightCalls: options.abortInFlightCalls === true,
 });
+
+/** Checks an outbox effect of `effectType` failed for good, so the story may end with it failed. */
+export const effectFailed = (effectType: string): Step => ({ _tag: "EffectFailed", effectType });
 
 /** The provider receives a turn on `threadId`, accepts it, and reports it running. */
 export const turnStarts = (

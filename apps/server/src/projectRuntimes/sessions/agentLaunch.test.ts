@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off - The fake CLI child is a Node EventEmitter with Node streams, as the Claude SDK expects.
+// oxlint-disable effecttsgo/node-builtin-import -- the fake CLI child is a Node EventEmitter with Node streams, as the Claude SDK expects
 import * as NodeEvents from "node:events";
 import * as NodeStream from "node:stream";
 import { assert, describe, it } from "@effect/vitest";

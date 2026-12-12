@@ -1,5 +1,6 @@
 import { useAtomValue } from "@effect/atom-react";
-import type { ProjectRuntimeId } from "@t3tools/contracts";
+import type { ProjectRuntimeConfig, ProjectRuntimeId, SessionGrantInput } from "@t3tools/contracts";
+import type { UnifiedSettings } from "@t3tools/contracts/settings";
 import { useBlocker } from "@tanstack/react-router";
 import * as Result from "effect/Result";
 import { PlusIcon } from "lucide-react";
@@ -34,12 +35,31 @@ import { useSettingsScope } from "./SettingsScopeContext";
 import { SettingsGroup } from "./SettingsGroup";
 import { useSearchableSetting } from "./settingsSearch";
 import { SettingsPageContainer, SettingsRow, SettingsSection } from "./settingsLayout";
-import { useSaveProjectRuntime } from "./useSaveProjectRuntime";
+import {
+  saveProjectRuntime,
+  useUpdateRuntimeSettings,
+  type UpdateRuntimeSettings,
+} from "./useSaveProjectRuntime";
 
 export function ProjectRuntimesSettingsPanel() {
+  const { scope, environment } = useSettingsScope();
+  return (
+    <ProjectRuntimesSettings
+      environment={environment}
+      projectScoped={scope.kind === "project" || scope.kind === "checkout"}
+    />
+  );
+}
+
+export function ProjectRuntimesSettings({
+  environment,
+  projectScoped,
+}: {
+  readonly environment: EnvironmentPresentation | null;
+  readonly projectScoped: boolean;
+}) {
   const gt = useGT();
   const setting = useSearchableSetting();
-  const { scope, environment } = useSettingsScope();
   const connected = environment?.connection.phase === "connected";
   return (
     <SettingsPageContainer className="@container/runtimes gap-8">
@@ -63,7 +83,7 @@ export function ProjectRuntimesSettingsPanel() {
         <EnvironmentRuntimes
           key={environment.environmentId}
           environment={environment}
-          projectScoped={scope.kind === "project" || scope.kind === "checkout"}
+          projectScoped={projectScoped}
         />
       ) : (
         <SettingsSection {...setting("runtimes")}>
@@ -90,11 +110,48 @@ function EnvironmentRuntimes({
   readonly environment: EnvironmentPresentation;
   readonly projectScoped: boolean;
 }) {
+  const environmentId = environment.environmentId;
+  const sessionState = useEnvironmentSessionState(environmentId);
+  const canUpdateSettings = useAtomValue(
+    serverEnvironment.updateSettings.permissionAtom(environmentId),
+  );
+  const runtimes = useEnvironmentSettings(environmentId, (settings) => settings.runtimes);
+  const updateSettings = useUpdateRuntimeSettings();
+  return (
+    <EnvironmentRuntimesEditor
+      environment={environment}
+      projectScoped={projectScoped}
+      sessionState={sessionState}
+      canUpdateSettings={canUpdateSettings}
+      runtimes={runtimes}
+      updateSettings={updateSettings}
+    />
+  );
+}
+
+export function EnvironmentRuntimesEditor({
+  environment,
+  projectScoped,
+  sessionState,
+  canUpdateSettings,
+  runtimes,
+  updateSettings,
+}: {
+  readonly environment: EnvironmentPresentation;
+  readonly projectScoped: boolean;
+  readonly sessionState: {
+    readonly data: SessionGrantInput | null;
+    readonly isPending: boolean;
+    readonly hasError: boolean;
+  };
+  readonly canUpdateSettings: boolean;
+  readonly runtimes: UnifiedSettings["runtimes"];
+  readonly updateSettings: UpdateRuntimeSettings;
+}) {
   const setting = useSearchableSetting();
   const gt = useGT();
   const messages = useMessages();
   const environmentId = environment.environmentId;
-  const sessionState = useEnvironmentSessionState(environmentId);
   const access = classifyProviderEnvironmentAccess({
     connectionPhase: environment.connection.phase,
     hasServerConfig: environment.serverConfig !== null,
@@ -104,13 +161,10 @@ function EnvironmentRuntimes({
       hasError: sessionState.hasError,
     }),
   });
-  const canUpdateSettings = useAtomValue(
-    serverEnvironment.updateSettings.permissionAtom(environmentId),
-  );
   const readOnly = access.kind !== "editable" || projectScoped || !canUpdateSettings;
-  const runtimes = useEnvironmentSettings(environmentId, (settings) => settings.runtimes);
   const entries = runtimeEntries(runtimes);
-  const save = useSaveProjectRuntime(environmentId);
+  const save = (id: ProjectRuntimeId, config: ProjectRuntimeConfig | null) =>
+    saveProjectRuntime(updateSettings, environmentId, id, config);
 
   const [selectedId, setSelectedId] = useState<ProjectRuntimeId | null>(null);
   const [adding, setAdding] = useState(false);

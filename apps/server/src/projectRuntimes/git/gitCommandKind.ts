@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off - A pure argv parser has no FileSystem or Path service to use.
+// oxlint-disable effecttsgo/node-builtin-import -- a pure argv parser has no FileSystem or Path service to use
 import * as NodePath from "node:path";
 
 export type GitCommandKind = "read-only" | "mutating";

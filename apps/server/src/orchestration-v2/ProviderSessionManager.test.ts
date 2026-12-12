@@ -2312,9 +2312,7 @@ it.effect(
       const runtimeProjects = yield* Ref.make<ReadonlySet<ProjectId>>(new Set());
       const probes = yield* Queue.unbounded<boolean>();
       const eventStreamsEnded = yield* Queue.unbounded<ProviderSessionId>();
-      const portDiscoveryLayer = Layer.mock(PortScanner.PortDiscovery)({
-        trackAgent: () => () => undefined,
-        hasAgentServerForThreads: () => Effect.succeed(false),
+      const portDiscoveryLayer = PortScanner.layerTestWith({
         runtimeServerProjects: Ref.get(runtimeProjects).pipe(
           Effect.tap((active) => Queue.offer(probes, active.size > 0)),
         ),

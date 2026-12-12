@@ -288,7 +288,7 @@ const providerInstanceId = ProviderInstanceId.make("codex");
 const modelSelection = { instanceId: providerInstanceId, model: "gpt-5.4" };
 const driver = ProviderDriverKind.make("codex");
 
-it.layer(Layer.merge(NodeServices.layer, NodeCrypto.layerDigest))(
+it.layer(Layer.merge(NodeServices.layer, NodeCrypto.layer))(
   "import-container-threads apply",
   (it) => {
     it.effect("merges one volume with ids kept, structure rewritten and inputs untouched", () =>
@@ -966,7 +966,7 @@ it.layer(Layer.merge(NodeServices.layer, NodeCrypto.layerDigest))(
         }).pipe(
           Effect.provide(
             ProjectionStore.layer.pipe(
-              Layer.provide(NodeCrypto.layerDigest),
+              Layer.provide(NodeCrypto.layer),
               Layer.provideMerge(NodeSqliteClient.layer({ filename: volume.databasePath })),
             ),
           ),
@@ -1050,7 +1050,7 @@ it.layer(Layer.merge(NodeServices.layer, NodeCrypto.layerDigest))(
         const remaining = yield* importedResumableThreadIds(threadIds).pipe(
           Effect.provide(
             ProjectionStore.layer.pipe(
-              Layer.provide(NodeCrypto.layerDigest),
+              Layer.provide(NodeCrypto.layer),
               Layer.provideMerge(NodeSqliteClient.layer({ filename: out })),
             ),
           ),

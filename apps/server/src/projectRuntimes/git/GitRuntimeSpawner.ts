@@ -223,18 +223,16 @@ export const decorate = (native: Spawner): Spawner => {
     const scope = yield* Effect.scope;
 
     // The preamble must reach `sh` before the caller's bytes, so both share one writer.
-    const stdin =
-      exec.stdinPreamble === undefined
-        ? handle.stdin
-        : yield* Effect.gen(function* () {
-            const queue = yield* Queue.unbounded<Uint8Array, Cause.Done>();
-            yield* Queue.offer(queue, new TextEncoder().encode(exec.stdinPreamble));
-            yield* Stream.run(Stream.fromQueue(queue), handle.stdin).pipe(
-              Effect.ignore,
-              Effect.forkIn(scope),
-            );
-            return Sink.fromQueue(queue);
-          });
+    let stdin = handle.stdin;
+    if (exec.stdinPreamble !== undefined) {
+      const queue = yield* Queue.unbounded<Uint8Array, Cause.Done>();
+      yield* Queue.offer(queue, new TextEncoder().encode(exec.stdinPreamble));
+      yield* Stream.run(Stream.fromQueue(queue), handle.stdin).pipe(
+        Effect.ignore,
+        Effect.forkIn(scope),
+      );
+      stdin = Sink.fromQueue(queue);
+    }
 
     const out = yield* Queue.unbounded<Uint8Array, Cause.Done>();
     // Settles once the marker is found or the parser gives up on it; git is not read until then.

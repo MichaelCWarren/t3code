@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off globalConsole:off - a git merge driver; synchronous Node APIs keep it small.
+// oxlint-disable effecttsgo/node-builtin-import, effecttsgo/global-console -- a git merge driver; synchronous Node APIs keep it small
 // Both sides append new keys at the end of a GT catalog, so a line merge conflicts on every
 // upstream sync. This merges key by key and keeps each entry's text. A key both sides changed gets
 // conflict markers of its own; a file in an unexpected shape falls back to git merge-file.
