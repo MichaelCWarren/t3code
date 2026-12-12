@@ -260,6 +260,7 @@ export const make = Effect.gen(function* () {
       threadAutoSettlementScope: true,
       threadRestartContinuation: true,
       projectSettingsOverrides: true,
+      projectSourceControlAccounts: true,
       projectProviderInstanceOverrides: true,
       threadSnooze: true,
       threadForceStop: true,

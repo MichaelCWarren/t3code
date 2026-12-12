@@ -366,6 +366,33 @@ describe('who "I" am, per server', () => {
       ),
     ).toEqual([1]);
   });
+
+  it("follows the server's per-row authored flag when a project has its own login", () => {
+    const byWorkUser = { login: "work-user", name: null, avatarUrl: null };
+    const byMe = { login: "me", name: null, avatarUrl: null };
+    const rows = [
+      entry({ number: 1, author: byWorkUser, viewerAuthored: true }),
+      entry({ number: 2, author: byMe, viewerAuthored: false }),
+      entry({ number: 3, author: byMe }),
+    ];
+    const viewers = { "github.com": "me" };
+
+    const groups = groupPullRequestsByInvolvement(rows, viewers);
+    expect(
+      groups.find((group) => group.key === "authored")?.entries.map((row) => row.number),
+    ).toEqual([1, 3]);
+    expect(
+      groups.find((group) => group.key === "others")?.entries.map((row) => row.number),
+    ).toEqual([2]);
+    expect(
+      filterPullRequestsByInvolvement(rows, viewers, "authored").map((row) => row.number),
+    ).toEqual([1, 3]);
+    expect(
+      rows
+        .filter((row) => matchesPullRequestFilters(row, { author: "@me" }, "me"))
+        .map((row) => row.number),
+    ).toEqual([1, 3]);
+  });
 });
 
 describe("the priority groups against a paginated feed", () => {

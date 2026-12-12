@@ -257,8 +257,8 @@ export class GitHubRequestPolicy extends Context.Service<
       ) => Effect.Effect<GitHubAnswer<A>, E, R>,
     ) => Effect.Effect<A, E | GitHubApiError, R>;
     /**
-     * The credential requests to `host` use: a token saved in Settings, else the app sign-in,
-     * else `GH_TOKEN` or `gh`. `personal` skips the app, for repositories it cannot reach.
+     * The credential requests to `host` use: the gh login the project picks, else a token saved
+     * in Settings, else the app sign-in, else `GH_TOKEN` or `gh`. `personal` skips the app, for repositories it cannot reach.
      */
     readonly credential: (
       host: string,
@@ -353,6 +353,16 @@ export const make = Effect.gen(function* () {
         token: pinned.token,
         fingerprint: pinned.credentialFingerprint,
         ...originOf(pinned),
+        fromApp: false,
+      } satisfies ChosenCredential;
+    }
+    const project = yield* credentials.project(host);
+    if (Option.isSome(project)) {
+      return {
+        token: project.value.token,
+        fingerprint: project.value.fingerprint,
+        source: project.value.source,
+        ...(project.value.account === undefined ? {} : { account: project.value.account }),
         fromApp: false,
       } satisfies ChosenCredential;
     }

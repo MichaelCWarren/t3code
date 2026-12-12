@@ -1,6 +1,7 @@
 import type { SourceControlMediaRequest } from "@t3tools/source-control-core/server/driver";
 import * as Clock from "effect/Clock";
 import * as Effect from "effect/Effect";
+import * as Option from "effect/Option";
 import * as Redacted from "effect/Redacted";
 import {
   FetchHttpClient,
@@ -71,8 +72,16 @@ export const make = Effect.gen(function* () {
   const signedUrls = new Map<string, { readonly at: number; readonly url: string }>();
 
   // Both media hosts are served by github.com's account, which is the host `gh` stores it under.
-  // Read on every fetch, so media loads as soon as the user signs in.
-  const credential = Effect.suspend(() => credentials.get("github.com")).pipe(
+  // The project's login comes first, and when it is named but not signed in nothing is sent, so
+  // no other account's token goes out. Read on every fetch, so media loads as soon as the user
+  // signs in.
+  const credential = Effect.suspend(() => credentials.project("github.com")).pipe(
+    Effect.flatMap(
+      Option.match({
+        onNone: () => credentials.get("github.com"),
+        onSome: Effect.succeed,
+      }),
+    ),
     Effect.orElseSucceed(() => null),
   );
 

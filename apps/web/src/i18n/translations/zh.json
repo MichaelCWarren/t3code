@@ -21925,5 +21925,49 @@
   "50a571d341413bfd": "runtime container devcontainer docker host auto t3.json 运行时 容器 主机 自动",
   "36d85d11f5bec0b9": "runtime container devcontainer docker compose exec run in path map mounts panels git hooks 运行时 运行位置 路径映射 面板 主机命令",
   "82282535384a68b7": "preset new devcontainer docker compose container 预设 新建",
-  "a1076c9e3ccf8290": "此环境不支持运行时。请更新其上的 T3 Code。"
+  "a1076c9e3ccf8290": "此环境不支持运行时。请更新其上的 T3 Code。",
+  "19130e40b85bb7a5": "GitHub 账户",
+  "46985f905caec9a1": [
+    "全局选择 (",
+    {
+      "t": "RedactedLogin",
+      "i": 1
+    },
+    ")"
+  ],
+  "adaa18d9d45cd8a8": "全局选择",
+  "599ca8e56dd797e9": [
+    "此项目在 ",
+    {
+      "i": 2,
+      "v": "v"
+    },
+    " 上使用的 ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " 登录。它优先于已保存的令牌、应用登录和 ",
+    {
+      "i": 3,
+      "v": "v"
+    },
+    "。"
+  ],
+  "b3bd64fcbe165d89": [
+    "此登录未在这台机器上登录 ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    "，因此在登录或选择其他登录之前，此项目的 ",
+    {
+      "i": 2,
+      "v": "v"
+    },
+    " 请求会失败。"
+  ],
+  "6199b7cd604a8549": "使用全局选择",
+  "744c4ea36fb108ec": ["活跃的 ", ["cli"], " 账户"],
+  "5d6028665b68c54f": "gh 登录 账户 个人 工作 组织 每个项目 github 主机"
 }

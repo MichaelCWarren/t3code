@@ -25,7 +25,10 @@ const makeSsoFixture = (uploadUrl: string) => {
       source: "gh" as const,
     }));
   const layer = Layer.mergeAll(
-    Layer.mock(GitHubCredentials.GitHubCredentials)({ get: credential }),
+    Layer.mock(GitHubCredentials.GitHubCredentials)({
+      project: () => Effect.succeedNone,
+      get: credential,
+    }),
     Layer.mock(GitHubRest.GitHubRest)({
       rest: (input) =>
         Effect.sync(() => {
@@ -95,6 +98,7 @@ describe("GitHubMediaFetch", () => {
         Layer.merge(
           Layer.mock(GitHubRest.GitHubRest)({}),
           Layer.mock(GitHubCredentials.GitHubCredentials)({
+            project: () => Effect.succeedNone,
             get: (host) =>
               ++lookups === 1
                 ? Effect.fail(new GitHubCredentials.GitHubNotSignedInError({ host }))
@@ -143,6 +147,7 @@ describe("GitHubMediaFetch", () => {
         Layer.merge(
           Layer.mock(GitHubRest.GitHubRest)({}),
           Layer.mock(GitHubCredentials.GitHubCredentials)({
+            project: () => Effect.succeedNone,
             get: (host) =>
               Effect.succeed({
                 host,
@@ -299,6 +304,7 @@ describe("GitHubMediaFetch", () => {
           Layer.merge(
             Layer.mock(GitHubRest.GitHubRest)({}),
             Layer.mock(GitHubCredentials.GitHubCredentials)({
+              project: () => Effect.succeedNone,
               get: (host) =>
                 Effect.succeed({
                   host,
@@ -354,4 +360,74 @@ describe("GitHubMediaFetch", () => {
       );
     },
   );
+
+  describe("project login", () => {
+    const run = (project: GitHubCredentials.GitHubCredentials["Service"]["project"]) => {
+      const seen = { lookups: 0, authorizations: [] as Array<string | undefined> };
+      return Effect.gen(function* () {
+        const fetchMedia = yield* GitHubMediaFetch.make;
+        yield* fetchMedia({
+          url: "https://raw.githubusercontent.com/owner/repo/main/shot.png",
+          headers: {},
+        });
+        return seen;
+      }).pipe(
+        Effect.provide(
+          Layer.merge(
+            Layer.mock(GitHubRest.GitHubRest)({}),
+            Layer.mock(GitHubCredentials.GitHubCredentials)({
+              project,
+              get: (host) =>
+                Effect.sync(() => {
+                  seen.lookups++;
+                  return {
+                    host,
+                    token: Redacted.make("global"),
+                    source: "gh" as const,
+                    fingerprint: "global",
+                  };
+                }),
+            }),
+          ),
+        ),
+        Effect.provideService(
+          HttpClient.HttpClient,
+          HttpClient.make((request) => {
+            seen.authorizations.push(request.headers.authorization);
+            return Effect.succeed(
+              HttpClientResponse.fromWeb(request, new Response(null, { status: 200 })),
+            );
+          }),
+        ),
+        Effect.scoped,
+      );
+    };
+
+    it.effect("fetches media with the project's login and never reads the global one", () =>
+      Effect.gen(function* () {
+        const seen = yield* run((host) =>
+          Effect.succeedSome({
+            host,
+            token: Redacted.make("project"),
+            source: "project" as const,
+            fingerprint: "project",
+          }),
+        );
+        expect(seen.authorizations).toEqual(["Bearer project"]);
+        expect(seen.lookups).toBe(0);
+      }),
+    );
+
+    it.effect("sends no credential when the project's login is not signed in", () =>
+      Effect.gen(function* () {
+        const seen = yield* run((host) =>
+          Effect.fail(
+            new GitHubCredentials.GitHubNotSignedInError({ host, account: "work", project: true }),
+          ),
+        );
+        expect(seen.authorizations).toEqual([undefined]);
+        expect(seen.lookups).toBe(0);
+      }),
+    );
+  });
 });

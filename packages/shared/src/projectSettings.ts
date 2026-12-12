@@ -289,6 +289,34 @@ export function clearProjectSettingsOverrides(
   return Object.keys(next).length === 0 ? null : next;
 }
 
+export function resolveProjectSourceControlAccount(
+  settings: ServerSettings,
+  projectId: ProjectId | null,
+  host: string,
+): string | undefined {
+  // The global key exists only because project-scoped keys need one; the login is set per project.
+  const accounts =
+    projectId === null
+      ? undefined
+      : settings.projectSettingsOverrides[projectId]?.sourceControlAccounts;
+  const key = host.trim().toLowerCase();
+  return accounts !== undefined && Object.hasOwn(accounts, key) ? accounts[key] : undefined;
+}
+
+export function sourceControlAccountsSignature(
+  settings: Pick<ServerSettings, "projectSettingsOverrides">,
+): string {
+  return JSON.stringify(
+    Object.entries(settings.projectSettingsOverrides)
+      .flatMap(([projectId, overrides]) =>
+        overrides.sourceControlAccounts === undefined
+          ? []
+          : [[projectId, Object.entries(overrides.sourceControlAccounts).sort()] as const],
+      )
+      .sort(([left], [right]) => left.localeCompare(right)),
+  );
+}
+
 export function resolveWorktreeCleanup(
   settings: ServerSettings,
   projectId: ProjectId | null,

@@ -10,6 +10,7 @@ import * as Exit from "effect/Exit";
 import * as Fiber from "effect/Fiber";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
+import * as Queue from "effect/Queue";
 import * as Stream from "effect/Stream";
 import * as TestClock from "effect/testing/TestClock";
 import type {
@@ -29,6 +30,7 @@ import * as RepositoryIdentityResolver from "../project/RepositoryIdentityResolv
 import * as SourceControlProviderRegistry from "../sourceControl/SourceControlProviderRegistry.ts";
 import type { SourceControlProvider } from "@t3tools/source-control-core/server/SourceControlProvider";
 import { isSshRemoteUrl } from "@t3tools/shared/sourceControl";
+import * as SourceControlHost from "@t3tools/source-control-core/server/SourceControlHost";
 import * as SourceControlRateLimit from "@t3tools/source-control-core/server/SourceControlRateLimit";
 import { fakePullRequestProvider } from "@t3tools/source-control-testing/fakeSourceControlDriver";
 import {
@@ -201,6 +203,8 @@ const sshAliasHost = {
 
 function makeService(input: {
   readonly settings?: ServerSettings;
+  readonly readSettings?: () => ServerSettings;
+  readonly settingsChanges?: Stream.Stream<ServerSettings>;
   readonly projects: ReadonlyArray<OrchestrationProjectShell>;
   readonly providers: ReadonlyArray<PullRequestProviderApi>;
   readonly resolveHandle?: SourceControlProviderRegistry.SourceControlProviderRegistry["Service"]["resolveHandle"];
@@ -216,7 +220,10 @@ function makeService(input: {
       Layer.mergeAll(
         NodeCrypto.layer,
         Layer.mock(ServerSettingsService.ServerSettingsService)({
-          getSettings: Effect.succeed(input.settings ?? DEFAULT_SERVER_SETTINGS),
+          getSettings: Effect.sync(
+            () => input.readSettings?.() ?? input.settings ?? DEFAULT_SERVER_SETTINGS,
+          ),
+          subscribeChanges: Effect.succeed(input.settingsChanges ?? Stream.never),
         }),
         Layer.succeed(
           PullRequestProviderRegistry.PullRequestProviderRegistry,
@@ -3995,4 +4002,414 @@ it.effect(
       assert.strictEqual((yield* service.summary(refP2)).title, "Fresh v3");
       assert.strictEqual(summaryReads, readsBeforeV3 + 1);
     }),
+);
+
+function withLogins(
+  accounts: Readonly<Record<string, Readonly<Record<string, string>>>>,
+  overrides: Partial<ServerSettings> = {},
+): ServerSettings {
+  return {
+    ...DEFAULT_SERVER_SETTINGS,
+    ...overrides,
+    projectSettingsOverrides: Object.fromEntries(
+      Object.entries(accounts).map(([projectId, sourceControlAccounts]) => [
+        projectId,
+        { sourceControlAccounts },
+      ]),
+    ),
+  };
+}
+
+const githubKind = SourceControlProviderKind.make("github");
+
+const accountProjects = () => [
+  project({ id: "p1", title: "work", workspaceRoot: "/a", repository: "acme/a" }),
+  project({ id: "p2", title: "home", workspaceRoot: "/b", repository: "acme/b" }),
+];
+
+it.effect("reads a host with one search per login", () =>
+  Effect.gen(function* () {
+    const asked: Array<{ project: string | null; repositories: ReadonlyArray<string> }> = [];
+    const service = yield* makeService({
+      settings: withLogins({ p1: { "github.com": "work" } }),
+      projects: [
+        ...accountProjects(),
+        project({ id: "p3", title: "more", workspaceRoot: "/c", repository: "acme/c" }),
+      ],
+      providers: [
+        fakePullRequestProvider(githubKind, {
+          listChangeRequestsAcross: (input) =>
+            Effect.gen(function* () {
+              asked.push({
+                project: yield* SourceControlHost.Project,
+                repositories: input.repositories,
+              });
+              return { items: [], truncated: false };
+            }),
+        }),
+      ],
+    });
+
+    yield* service.list({ state: "open" });
+
+    assert.deepStrictEqual(
+      asked.toSorted((left, right) => String(left.project).localeCompare(String(right.project))),
+      [
+        { project: null, repositories: ["acme/b", "acme/c"] },
+        { project: "p1", repositories: ["acme/a"] },
+      ],
+    );
+  }),
+);
+
+it.effect("reads each project as the viewer of its own login", () =>
+  Effect.gen(function* () {
+    const viewers: Record<string, string> = {};
+    const authoredBy = (login: string, number: number) => ({
+      ...changeRequest(number, "2026-07-02T00:00:00Z"),
+      author: { login, name: null, avatarUrl: null },
+    });
+    const service = yield* makeService({
+      settings: withLogins({ p1: { "github.com": "work" } }),
+      projects: accountProjects(),
+      providers: [
+        fakePullRequestProvider(githubKind, {
+          getViewer: () =>
+            SourceControlHost.Project.pipe(
+              Effect.map((projectId) => (projectId === "p1" ? "work-user" : "me")),
+            ),
+          listChangeRequests: ({ viewer }) =>
+            SourceControlHost.Project.pipe(
+              Effect.map((projectId) => {
+                viewers[String(projectId)] = viewer;
+                const items =
+                  projectId === "p1"
+                    ? [authoredBy("work-user", 1), authoredBy("me", 2)]
+                    : [authoredBy("me", 3)];
+                return { items, truncated: false, continues: false };
+              }),
+            ),
+        }),
+      ],
+    });
+
+    const result = yield* service.list({ state: "open" });
+
+    assert.deepStrictEqual(viewers, { p1: "work-user", null: "me" });
+    assert.deepStrictEqual(result.viewers, { "github.com": "me" });
+    assert.lengthOf(
+      result.providers.filter(({ host }) => host === "github.com"),
+      1,
+    );
+    const flagFor = (projectId: string, login: string) =>
+      result.entries.find(
+        (entry) => entry.projectId === projectId && entry.author?.login === login,
+      );
+    assert.strictEqual(flagFor("p1", "work-user")?.viewerAuthored, true);
+    assert.strictEqual(flagFor("p1", "me")?.viewerAuthored, false);
+    const homeRow = flagFor("p2", "me");
+    assert.isDefined(homeRow);
+    assert.isFalse("viewerAuthored" in (homeRow ?? {}));
+  }),
+);
+
+it.effect("pauses reads after a rate limit only for the login that hit it", () =>
+  Effect.gen(function* () {
+    const calls: Record<string, number> = { p1: 0, null: 0 };
+    const service = yield* makeService({
+      settings: withLogins({ p1: { "github.com": "work" } }),
+      projects: accountProjects(),
+      providers: [
+        fakePullRequestProvider(githubKind, {
+          listChangeRequests: () =>
+            Effect.gen(function* () {
+              const projectId = String(yield* SourceControlHost.Project);
+              calls[projectId] = (calls[projectId] ?? 0) + 1;
+              if (projectId === "p1") {
+                return yield* new PullRequestProviderError({
+                  provider: githubKind,
+                  operation: "listChangeRequests",
+                  reason: "rate-limited",
+                  detail: "GitHub API rate limit exceeded.",
+                });
+              }
+              return { items: [], truncated: false, continues: false };
+            }),
+        }),
+      ],
+    });
+
+    yield* service.list({ state: "open", involvement: "all" });
+    yield* service.list({ state: "open", involvement: "authored" });
+
+    assert.deepStrictEqual(calls, { p1: 1, null: 2 });
+  }),
+);
+
+it.effect("reads the projects of a host whose other login is not signed in", () =>
+  Effect.gen(function* () {
+    const detail = "Not signed in to gh as work.";
+    const service = yield* makeService({
+      settings: withLogins({ p1: { "github.com": "work" } }),
+      projects: accountProjects(),
+      providers: [
+        fakePullRequestProvider(githubKind, {
+          getViewer: () =>
+            SourceControlHost.Project.pipe(
+              Effect.flatMap((projectId) =>
+                projectId === "p1"
+                  ? Effect.fail(
+                      new PullRequestProviderError({
+                        provider: githubKind,
+                        operation: "getViewer",
+                        reason: "unauthenticated",
+                        detail,
+                      }),
+                    )
+                  : Effect.succeed("me"),
+              ),
+            ),
+          listChangeRequests: () =>
+            Effect.succeed({
+              items: [changeRequest(5, "2026-07-02T00:00:00Z")],
+              truncated: false,
+              continues: false,
+            }),
+        }),
+      ],
+    });
+
+    const result = yield* service.list({ state: "open" });
+
+    assert.deepStrictEqual(
+      result.entries.map(({ projectId, number }) => [projectId, number]),
+      [["p2", 5]],
+    );
+    assert.lengthOf(result.errors, 1);
+    assert.strictEqual(result.errors[0]?.projectId, "p1");
+    assert.isTrue(result.errors[0]?.message.endsWith(detail));
+  }),
+);
+
+it.effect("reads stats once per login on a host", () =>
+  Effect.gen(function* () {
+    const asked: Array<string | null> = [];
+    const service = yield* makeService({
+      settings: withLogins({ p1: { "github.com": "work" } }),
+      projects: accountProjects(),
+      providers: [
+        fakePullRequestProvider(githubKind, {
+          listChangeRequestStats: () =>
+            SourceControlHost.Project.pipe(
+              Effect.map((projectId) => {
+                asked.push(projectId);
+                return [];
+              }),
+            ),
+        }),
+      ],
+    });
+
+    yield* service.listStats({
+      refs: [
+        { projectId: "p1" as ProjectId, repository: "acme/a", number: 1 },
+        { projectId: "p2" as ProjectId, repository: "acme/b", number: 2 },
+      ],
+    });
+
+    assert.deepStrictEqual(asked.toSorted(), [null, "p1"]);
+  }),
+);
+
+it.effect("runs routing under the project and the host identity under none", () =>
+  Effect.gen(function* () {
+    const seen: Array<string | null> = [];
+    const service = yield* makeService({
+      settings: withLogins({ p1: { "github.com": "work" } }),
+      projects: [project({ id: "p1", title: "web", workspaceRoot: "/a", repository: "acme/web" })],
+      providers: [
+        fakePullRequestProvider(githubKind, {
+          getRoutingIdentity: () =>
+            SourceControlHost.Project.pipe(
+              Effect.map((projectId) => {
+                seen.push(projectId);
+                return { accountId: "1", viewer: "octocat" };
+              }),
+            ),
+        }),
+      ],
+    });
+
+    yield* service.routing({ projectId: "p1" as ProjectId, repository: "acme/web", number: 1 });
+    yield* service.routingIdentity({ host: "github.com" });
+
+    assert.deepStrictEqual(seen, ["p1", null]);
+  }),
+);
+
+it.effect("drops the caches only when a project's logins change", () =>
+  Effect.gen(function* () {
+    let current = withLogins({ p1: { "github.com": "work" } });
+    const changes = yield* Queue.unbounded<ServerSettings>();
+    const processed = yield* Queue.unbounded<void>();
+    let listCalls = 0;
+    const service = yield* makeService({
+      readSettings: () => current,
+      settingsChanges: Stream.fromEffectRepeat(Queue.take(changes)).pipe(
+        Stream.tap(() => Queue.offer(processed, undefined)),
+      ),
+      projects: accountProjects().slice(0, 1),
+      providers: [
+        fakePullRequestProvider(githubKind, {
+          listChangeRequests: () =>
+            Effect.sync(() => {
+              listCalls += 1;
+              return { items: [], truncated: false, continues: false };
+            }),
+        }),
+      ],
+    });
+    const push = (settings: ServerSettings) =>
+      Queue.offer(changes, settings).pipe(
+        // The next element is pulled only after the previous one is handled.
+        Effect.andThen(Queue.offer(changes, settings)),
+        Effect.andThen(Queue.take(processed)),
+        Effect.andThen(Queue.take(processed)),
+      );
+    yield* service.invalidate({}, { notifyReaders: true });
+    const refreshes = yield* startRefreshCollector(service.subscribeRefreshEvents, 1);
+
+    yield* service.list({ state: "open" });
+    assert.strictEqual(listCalls, 1);
+
+    current = withLogins({ p1: { "github.com": "other" } });
+    yield* push(current);
+    yield* Fiber.join(refreshes);
+    yield* service.list({ state: "open" });
+    assert.strictEqual(listCalls, 2);
+
+    current = withLogins({ p1: { "github.com": "other" } }, { removeAgentCreditsOnMerge: true });
+    yield* push(current);
+    yield* service.list({ state: "open" });
+    assert.strictEqual(listCalls, 2);
+  }),
+);
+
+it.effect("reads a repository two projects share as the one that names a login", () =>
+  Effect.gen(function* () {
+    const asked: Array<string | null> = [];
+    const service = yield* makeService({
+      settings: withLogins({ p2: { "github.com": "work" } }),
+      projects: [
+        project({ id: "p1", title: "home", workspaceRoot: "/a", repository: "acme/shared" }),
+        project({ id: "p2", title: "work", workspaceRoot: "/b", repository: "acme/shared" }),
+      ],
+      providers: [
+        fakePullRequestProvider(githubKind, {
+          listChangeRequests: () =>
+            SourceControlHost.Project.pipe(
+              Effect.map((projectId) => {
+                asked.push(projectId);
+                return {
+                  items: [changeRequest(1, "2026-07-02T00:00:00Z")],
+                  truncated: false,
+                  continues: false,
+                };
+              }),
+            ),
+        }),
+      ],
+    });
+
+    const result = yield* service.list({ state: "open" });
+
+    assert.deepStrictEqual(asked, ["p2"]);
+    assert.deepStrictEqual(
+      result.entries.map(({ projectId }) => projectId),
+      ["p2"],
+    );
+  }),
+);
+
+it.effect("counts a host as configured when any of its logins reads", () =>
+  Effect.gen(function* () {
+    const service = yield* makeService({
+      settings: withLogins({ p1: { "github.com": "gone" }, p2: { "github.com": "work" } }),
+      projects: accountProjects(),
+      providers: [
+        fakePullRequestProvider(githubKind, {
+          getViewer: () =>
+            SourceControlHost.Project.pipe(
+              Effect.flatMap((projectId) =>
+                projectId === "p1"
+                  ? Effect.fail(
+                      new PullRequestProviderError({
+                        provider: githubKind,
+                        operation: "getViewer",
+                        reason: "unauthenticated",
+                        detail: "Not signed in to gh as gone.",
+                      }),
+                    )
+                  : Effect.succeed("work-user"),
+              ),
+            ),
+        }),
+      ],
+    });
+
+    const result = yield* service.list({ state: "open" });
+
+    assert.deepStrictEqual(result.viewers, { "github.com": "work-user" });
+    const github = result.providers.find(({ host }) => host === "github.com");
+    assert.strictEqual(github?.configured, true);
+    assert.strictEqual(github?.detail, null);
+  }),
+);
+
+it.effect("tells each unreadable project its own login's error", () =>
+  Effect.gen(function* () {
+    const signedOut =
+      "No GitHub credential for github.com: run `gh auth login --hostname github.com`.";
+    const service = yield* makeService({
+      settings: withLogins({ p1: { "github.com": "work" } }),
+      projects: [
+        ...accountProjects(),
+        project({ id: "p3", title: "more", workspaceRoot: "/c", repository: "acme/c" }),
+      ],
+      providers: [
+        fakePullRequestProvider(githubKind, {
+          getViewer: () =>
+            SourceControlHost.Project.pipe(
+              Effect.flatMap((projectId) =>
+                projectId === null
+                  ? Effect.fail(
+                      new PullRequestProviderError({
+                        provider: githubKind,
+                        operation: "getViewer",
+                        reason: "unauthenticated",
+                        detail: signedOut,
+                      }),
+                    )
+                  : Effect.succeed("work-user"),
+              ),
+            ),
+        }),
+      ],
+    });
+
+    const result = yield* service.list({ state: "open" });
+
+    assert.deepStrictEqual(result.viewers, { "github.com": "work-user" });
+    assert.strictEqual(
+      result.providers.find(({ host }) => host === "github.com")?.configured,
+      true,
+    );
+    assert.deepStrictEqual(
+      result.errors.map(({ projectId, message }) => [projectId, message]).toSorted(),
+      [
+        ["p2", `acme/b could not be read. ${signedOut}`],
+        ["p3", `acme/c could not be read. ${signedOut}`],
+      ],
+    );
+  }),
 );

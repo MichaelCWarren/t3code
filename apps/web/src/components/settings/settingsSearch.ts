@@ -1372,6 +1372,13 @@ const SETTINGS_SEARCH_ITEMS = [
     searchTerms: [msg("pull request merge squash rebase last selected")],
   },
   {
+    id: "project-source-control-account",
+    title: msg("GitHub account"),
+    to: "/settings/source-control",
+    scope: "project",
+    searchTerms: [msg("gh login account personal work organization per project github host")],
+  },
+  {
     id: "issue-trackers",
     title: msg("Issue trackers"),
     to: "/settings/source-control",

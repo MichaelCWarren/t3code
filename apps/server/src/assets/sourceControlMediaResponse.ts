@@ -4,7 +4,13 @@ import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 import { HttpServerResponse } from "effect/http";
 
+import { ProjectId } from "@t3tools/contracts";
+import { resolveProjectSourceControlAccount } from "@t3tools/shared/projectSettings";
+import * as SourceControlHost from "@t3tools/source-control-core/server/SourceControlHost";
+
+import * as ProjectStore from "../orchestration-v2/ProjectStore.ts";
 import * as RepositoryIdentityResolver from "../project/RepositoryIdentityResolver.ts";
+import * as ServerSettings from "../serverSettings.ts";
 import * as BuiltInDrivers from "../sourceControl/builtInDrivers.ts";
 import { sourceControlDefinitions } from "../sourceControl/sourceControlDefinitions.ts";
 
@@ -57,6 +63,60 @@ function upstreamFreshSeconds(
   return Number.isFinite(age) && age >= 0 ? Number(maxAge) - age - elapsedSeconds : 0;
 }
 
+/**
+ * The project an image is fetched as: the one project whose repository is the image's. With two,
+ * their logins could differ, so the global credential serves it.
+ * shortcut: matches the PR's repository, not one named inside the media URL; revisit if PR bodies
+ * embedding other repositories' private files fail to load.
+ */
+const projectForRepository = Effect.fnUntraced(function* (
+  host: string | null,
+  repository: string | undefined,
+) {
+  if (host === null || repository === undefined) return null;
+  const settings = yield* (yield* ServerSettings.ServerSettingsService).getSettings.pipe(
+    Effect.orElseSucceed(() => null),
+  );
+  const named =
+    settings !== null &&
+    Object.keys(settings.projectSettingsOverrides).some(
+      (projectId) =>
+        resolveProjectSourceControlAccount(settings, ProjectId.make(projectId), host) !== undefined,
+    );
+  if (!named) return null;
+  const identities = yield* RepositoryIdentityResolver.RepositoryIdentityResolver;
+  const wanted = sourceControlDefinitions.canonicalRepositoryKey(
+    `${host}/${repository}`.toLowerCase(),
+  );
+  const shells = yield* (yield* ProjectStore.ProjectStoreV2)
+    .listShells()
+    .pipe(Effect.orElseSucceed(() => []));
+  const matching = new Set<ProjectId>();
+  yield* Effect.forEach(
+    shells,
+    (shell) =>
+      Effect.forEach(
+        [shell.workspaceRoot, ...(shell.trackedFolders ?? []).map((f) => f.path)],
+        (path) =>
+          identities.resolve(path).pipe(
+            Effect.map((identity) => {
+              if (
+                identity !== null &&
+                sourceControlDefinitions.canonicalRepositoryKey(
+                  identity.canonicalKey.toLowerCase(),
+                ) === wanted
+              ) {
+                matching.add(shell.id);
+              }
+            }),
+          ),
+        { concurrency: 4 },
+      ),
+    { concurrency: 4, discard: true },
+  );
+  return matching.size === 1 ? ([...matching][0] ?? null) : null;
+});
+
 export const sourceControlMediaResponse = Effect.fn(
   "SourceControlMediaResponse.sourceControlMediaResponse",
 )(function* (
@@ -94,11 +154,12 @@ export const sourceControlMediaResponse = Effect.fn(
       repository = `${identity.owner}/${identity.name}`;
     }
   }
+  const projectId = yield* projectForRepository(media.definition.publicHost, repository);
   const response = yield* fetchMedia({
     url: asset.url,
     headers: forwarded,
     ...(repository === undefined ? {} : { repository }),
-  });
+  }).pipe(Effect.provideService(SourceControlHost.Project, projectId));
   if (response === null) return HttpServerResponse.empty({ status: 502, headers });
   // It carries none of the upstream entity headers: a `content-length` with no body behind it
   // holds the connection open until the browser gives up on it.

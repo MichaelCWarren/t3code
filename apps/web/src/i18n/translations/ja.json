@@ -22482,5 +22482,49 @@
   "50a571d341413bfd": "runtime container devcontainer docker host auto t3.json ランタイム コンテナ ホスト 自動",
   "36d85d11f5bec0b9": "runtime container devcontainer docker compose exec run in path map mounts panels git hooks ランタイム 実行場所 パスマップ パネル ホストコマンド",
   "82282535384a68b7": "preset new devcontainer docker compose container プリセット 新規",
-  "a1076c9e3ccf8290": "この環境はランタイムをサポートしていません。そこで T3 Code を更新してください。"
+  "a1076c9e3ccf8290": "この環境はランタイムをサポートしていません。そこで T3 Code を更新してください。",
+  "19130e40b85bb7a5": "GitHub アカウント",
+  "46985f905caec9a1": [
+    "グローバル設定 (",
+    {
+      "t": "RedactedLogin",
+      "i": 1
+    },
+    ")"
+  ],
+  "adaa18d9d45cd8a8": "グローバル設定",
+  "599ca8e56dd797e9": [
+    "このプロジェクトが ",
+    {
+      "i": 2,
+      "v": "v"
+    },
+    " で使う ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " ログインです。保存済みトークン、アプリのサインイン、",
+    {
+      "i": 3,
+      "v": "v"
+    },
+    " より優先されます。"
+  ],
+  "b3bd64fcbe165d89": [
+    "このログインはこのマシンの ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " にサインインしていないため、サインインするか別のログインを選ぶまで、このプロジェクトの ",
+    {
+      "i": 2,
+      "v": "v"
+    },
+    " リクエストは失敗します。"
+  ],
+  "6199b7cd604a8549": "グローバル設定を使う",
+  "744c4ea36fb108ec": ["アクティブな ", ["cli"], " アカウント"],
+  "5d6028665b68c54f": "gh ログイン アカウント 個人 仕事 組織 プロジェクトごと github ホスト"
 }

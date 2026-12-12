@@ -70,6 +70,21 @@ it.effect.each([
   }),
 );
 
+it.effect("leaves a custom-host remote unanswered when the project's account cannot be read", () =>
+  Effect.gen(function* () {
+    const unreadable = new GitHubCredentials.GitHubProjectAccountUnreadableError({
+      host: "code.example.test",
+      cause: new Error("read-file"),
+    });
+    const discovery = yield* makeDiscovery(() => Effect.fail(unreadable));
+    if (discovery.type !== "managed-cli") return assert.fail("expected a managed CLI");
+    const refined = yield* discovery
+      .refineUnknownRemote({ cwd: "/repo", context: unknownContext("https://code.example.test") })
+      .pipe(Effect.flip);
+    assert.strictEqual(refined, unreadable);
+  }),
+);
+
 it.effect.each([
   ["github-work", "git@github-work:team/project.git"],
   ["github.com-work", "git@github.com-work:team/project.git"],

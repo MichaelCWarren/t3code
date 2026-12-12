@@ -30,14 +30,11 @@ export const IssueTrackerAccount = Context.Reference<IssueTrackerAccountId | nul
   { defaultValue: () => null },
 );
 
-/** The tracker with every call made as one account, so no call site can forget to name it. */
-export function asIssueTrackerAccount(
+/** The tracker with every call run through `as`, so no call site can forget to. */
+export function provideToEveryCall(
   api: IssueTrackerApi,
-  accountId: IssueTrackerAccountId | null,
+  as: <A, E, R>(effect: Effect.Effect<A, E, R>) => Effect.Effect<A, E, R>,
 ): IssueTrackerApi {
-  if (accountId === null) return api;
-  const as = <A, E, R>(effect: Effect.Effect<A, E, R>) =>
-    Effect.provideService(effect, IssueTrackerAccount, accountId);
   const {
     getIssueLink,
     create,
@@ -69,4 +66,15 @@ export function asIssueTrackerAccount(
   return Object.fromEntries(
     Object.entries(wrapped).filter(([, value]) => value !== undefined),
   ) as unknown as IssueTrackerApi;
+}
+
+/** The tracker with every call made as one account, so no call site can forget to name it. */
+export function asIssueTrackerAccount(
+  api: IssueTrackerApi,
+  accountId: IssueTrackerAccountId | null,
+): IssueTrackerApi {
+  if (accountId === null) return api;
+  return provideToEveryCall(api, (effect) =>
+    Effect.provideService(effect, IssueTrackerAccount, accountId),
+  );
 }

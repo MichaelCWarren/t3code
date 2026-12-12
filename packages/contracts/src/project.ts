@@ -217,6 +217,13 @@ export const ProjectCreatePayload = Schema.Struct({
 });
 export type ProjectCreatePayload = typeof ProjectCreatePayload.Type;
 
+export const SourceControlAccountHost = TrimmedNonEmptyString.pipe(
+  Schema.decodeTo(Schema.String, SchemaTransformation.toLowerCase()),
+);
+
+export const SourceControlAccounts = Schema.Record(SourceControlAccountHost, TrimmedNonEmptyString);
+export type SourceControlAccounts = typeof SourceControlAccounts.Type;
+
 export const ProjectUpdatePayload = Schema.Struct({
   title: Schema.optional(TrimmedNonEmptyString),
   workspaceRoot: Schema.optional(TrimmedNonEmptyString),
@@ -235,6 +242,12 @@ export const ProjectUpdatePayload = Schema.Struct({
   archived: Schema.optional(
     Schema.Boolean.annotate({
       description: "Threads and files are kept.",
+    }),
+  ),
+  sourceControlAccounts: Schema.optional(
+    Schema.Record(SourceControlAccountHost, Schema.NullOr(TrimmedNonEmptyString)).annotate({
+      description:
+        'gh login per GitHub hostname for this project, e.g. {"github.com": "octocat"}. null removes a host; omitted hosts stay unchanged.',
     }),
   ),
 });

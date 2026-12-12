@@ -3,7 +3,9 @@ import {
   ProjectId,
   ProviderDriverKind,
   ProviderInstanceId,
+  ServerSettings,
 } from "@t3tools/contracts";
+import { Schema } from "effect";
 import { describe, expect, it } from "vite-plus/test";
 import { createModelSelection } from "./model.ts";
 import {
@@ -11,8 +13,10 @@ import {
   hasProjectSettingsOverrides,
   resolveNewThreadEnvMode,
   resolveProjectSettings,
+  resolveProjectSourceControlAccount,
   resolveSendEnvMode,
   resolveWorktreeCleanup,
+  sourceControlAccountsSignature,
 } from "./projectSettings.ts";
 import { applyServerSettingsPatch } from "./serverSettings.ts";
 
@@ -363,5 +367,59 @@ describe("resolveWorktreeCleanup", () => {
       resolveWorktreeCleanup(applyServerSettingsPatch(edited, { worktreeCleanup: null }), null)
         .worktreeAfterDays,
     ).toBe(8);
+  });
+});
+
+describe("resolveProjectSourceControlAccount", () => {
+  it("reads a project's login by normalized host and ignores unusable maps", () => {
+    const decode = Schema.decodeUnknownSync(ServerSettings);
+    const settings = decode({
+      projectSettingsOverrides: {
+        [projectId]: { sourceControlAccounts: { " GitHub.com ": "work-login" } },
+      },
+    });
+    expect(resolveProjectSourceControlAccount(settings, projectId, "github.com")).toBe(
+      "work-login",
+    );
+    expect(resolveProjectSourceControlAccount(settings, projectId, "GITHUB.COM")).toBe(
+      "work-login",
+    );
+    expect(resolveProjectSourceControlAccount(settings, otherProjectId, "github.com")).toBe(
+      undefined,
+    );
+    expect(resolveProjectSourceControlAccount(settings, null, "github.com")).toBe(undefined);
+    expect(resolveProjectSourceControlAccount(settings, projectId, "ghe.example.com")).toBe(
+      undefined,
+    );
+    expect(resolveProjectSourceControlAccount(settings, projectId, "constructor")).toBe(undefined);
+
+    const globalOnly = decode({ sourceControlAccounts: { "github.com": "global-login" } });
+    expect(resolveProjectSourceControlAccount(globalOnly, projectId, "github.com")).toBe(undefined);
+
+    const blankLogin = decode({
+      projectSettingsOverrides: {
+        [projectId]: { sourceControlAccounts: { "github.com": "  " } },
+      },
+    });
+    expect(blankLogin.projectSettingsOverrides[projectId]?.sourceControlAccounts).toBeUndefined();
+  });
+});
+
+describe("sourceControlAccountsSignature", () => {
+  it("does not depend on the order of projects or hosts", () => {
+    const decode = Schema.decodeUnknownSync(ServerSettings);
+    const first = decode({
+      projectSettingsOverrides: {
+        [projectId]: { sourceControlAccounts: { "github.com": "a", "ghe.example.com": "b" } },
+        [otherProjectId]: { sourceControlAccounts: { "github.com": "c" } },
+      },
+    });
+    const reordered = decode({
+      projectSettingsOverrides: {
+        [otherProjectId]: { sourceControlAccounts: { "github.com": "c" } },
+        [projectId]: { sourceControlAccounts: { "ghe.example.com": "b", "github.com": "a" } },
+      },
+    });
+    expect(sourceControlAccountsSignature(reordered)).toBe(sourceControlAccountsSignature(first));
   });
 });

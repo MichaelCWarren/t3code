@@ -1,6 +1,8 @@
 import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
+import type { ProjectId } from "@t3tools/contracts";
 import { scriptPunctuationAfterAscii } from "@t3tools/shared/markdownLinks";
+import * as SourceControlHost from "@t3tools/source-control-core/server/SourceControlHost";
 import * as SourceControlProviderRegistry from "../sourceControl/SourceControlProviderRegistry.ts";
 
 const encodeSubject = Schema.encodeEffect(
@@ -10,8 +12,10 @@ const encodeSubject = Schema.encodeEffect(
 export const resolveThreadTitleLinks = Effect.fn("resolveThreadTitleLinks")(function* (input: {
   message: string;
   cwd: string;
+  projectId?: ProjectId | null | undefined;
 }) {
   const providers = yield* SourceControlProviderRegistry.SourceControlProviderRegistry;
+  const inProject = Effect.provideService(SourceControlHost.Project, input.projectId ?? null);
   const seen = new Set<string>();
   const links = new Map<
     string,
@@ -31,9 +35,10 @@ export const resolveThreadTitleLinks = Effect.fn("resolveThreadTitleLinks")(func
       if (seen.has(url.href)) continue;
       seen.add(url.href);
       // Resolving loads the host's driver on first use, which must not hold up or fail the title.
-      const lookup = yield* providers
-        .resolveLink({ cwd: input.cwd, url })
-        .pipe(Effect.catchCause(() => Effect.undefined));
+      const lookup = yield* providers.resolveLink({ cwd: input.cwd, url }).pipe(
+        inProject,
+        Effect.catchCause(() => Effect.undefined),
+      );
       if (!lookup) continue;
       links.set(url.href, lookup);
       if (links.size === 2) break;
@@ -43,6 +48,7 @@ export const resolveThreadTitleLinks = Effect.fn("resolveThreadTitleLinks")(func
     links,
     ([url, lookup]) =>
       lookup.pipe(
+        inProject,
         Effect.flatMap((subject) =>
           encodeSubject({
             title: subject.title.slice(0, 300).replace(/\p{Surrogate}$/u, ""),

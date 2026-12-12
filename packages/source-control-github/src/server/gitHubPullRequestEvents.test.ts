@@ -7,6 +7,9 @@ import * as Stream from "effect/Stream";
 import * as TestClock from "effect/testing/TestClock";
 import { HttpClient, HttpClientResponse } from "effect/http";
 
+import { ProjectId } from "@t3tools/contracts";
+import * as SourceControlHost from "@t3tools/source-control-core/server/SourceControlHost";
+
 import * as GitHubPullRequestEvents from "./gitHubPullRequestEvents.ts";
 import { GitHubApiNotFoundError, GitHubApiResponseError } from "./GitHubRequestPolicy.ts";
 import * as GitHubRest from "./GitHubRest.ts";
@@ -192,5 +195,46 @@ it.effect("leaves users without the app sign-in, other hosts, and refusals to po
     assert.equal(missing.posts.length, 1, "a pull request it cannot see is not asked again");
     assert.equal(yield* Stream.runCount(missingEvents({ ...target, number: 16 })), 0);
     assert.equal(missing.posts.length, 2, "other pull requests on the host still subscribe");
+  }),
+);
+
+it.effect("runs the stream outside the caller's project", () =>
+  Effect.gen(function* () {
+    const fake = fakeRest(subscription);
+    const seen: Array<ProjectId | null> = [];
+    const rest = GitHubRest.GitHubRest.of({
+      ...fake.rest,
+      rest: (input) =>
+        Effect.gen(function* () {
+          seen.push(yield* SourceControlHost.Project);
+          return yield* fake.rest.rest(input);
+        }),
+      credential: (host, options) =>
+        Effect.gen(function* () {
+          seen.push(yield* SourceControlHost.Project);
+          return yield* fake.rest.credential(host, options);
+        }),
+    });
+    const httpClient = HttpClient.make((request) =>
+      Effect.succeed(
+        HttpClientResponse.fromWeb(
+          request,
+          new Response(
+            sse(["github.stream.end", '{"outcome":"subscription_ended","reason":"expired"}']),
+          ),
+        ),
+      ),
+    );
+    const events = yield* eventsOf(rest, httpClient);
+    yield* events(target).pipe(
+      Stream.take(1),
+      Stream.runDrain,
+      Effect.provideService(SourceControlHost.Project, ProjectId.make("p1")),
+    );
+    assert.isAbove(seen.length, 0);
+    assert.deepEqual(
+      seen.filter((project) => project !== null),
+      [],
+    );
   }),
 );

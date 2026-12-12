@@ -735,6 +735,45 @@ it.layer(layerTest)("ProjectService", (it) => {
     }),
   );
 
+  it.effect("merges a project's source control accounts per host", () =>
+    Effect.gen(function* () {
+      const service = yield* ProjectService.ProjectService;
+      const settings = yield* ServerSettings.ServerSettingsService;
+      const projectId = ProjectId.make("project:source-control-accounts");
+      yield* settings.updateSettings({
+        projectSettingsOverrides: {
+          [projectId]: {
+            defaultThreadEnvMode: "worktree",
+            sourceControlAccounts: { "github.com": "personal", "ghe.example.com": "ent" },
+          },
+        },
+      });
+      yield* service.create({
+        commandId: CommandId.make("command:source-control-accounts:create"),
+        projectId,
+        title: "Accounts",
+        workspaceRoot: "/work/source-control-accounts",
+      });
+      yield* service.update({
+        commandId: CommandId.make("command:source-control-accounts:update"),
+        projectId,
+        sourceControlAccounts: { "github.com": "work", "ghe.example.com": null },
+      });
+      assert.deepEqual((yield* settings.getSettings).projectSettingsOverrides[projectId], {
+        defaultThreadEnvMode: "worktree",
+        sourceControlAccounts: { "github.com": "work" },
+      });
+      yield* service.update({
+        commandId: CommandId.make("command:source-control-accounts:clear"),
+        projectId,
+        sourceControlAccounts: { "github.com": null },
+      });
+      assert.deepEqual((yield* settings.getSettings).projectSettingsOverrides[projectId], {
+        defaultThreadEnvMode: "worktree",
+      });
+    }),
+  );
+
   it.effect("rejects a workspace another active project holds", () =>
     Effect.gen(function* () {
       const service = yield* ProjectService.ProjectService;

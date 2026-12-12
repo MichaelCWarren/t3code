@@ -157,6 +157,7 @@ function transport(httpClient: HttpClient.HttpClient) {
         SourceControlRateLimit.layer,
         Layer.mock(GitHubCredentials.GitHubCredentials)({
           saved: () => Effect.succeedNone,
+          project: () => Effect.succeedNone,
           get: (host) =>
             Effect.succeed({
               host,

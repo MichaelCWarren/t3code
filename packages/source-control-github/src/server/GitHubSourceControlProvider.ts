@@ -451,6 +451,7 @@ function fromGitHubApiError(
       return failure(error.message.trim() || "GitHub request failed.", error, "unreachable");
     case "GitHubCliFailedError":
     case "GitHubCliTimeoutError":
+    case "GitHubProjectAccountUnreadableError":
     case "GitHubAppSessionError":
       return failure(error.message.trim() || "GitHub request failed.", error);
   }

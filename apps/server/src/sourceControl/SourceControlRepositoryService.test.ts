@@ -1,4 +1,4 @@
-import { SourceControlProviderKind } from "@t3tools/contracts";
+import { ProjectId, SourceControlProviderKind } from "@t3tools/contracts";
 import * as NodePath from "@effect/platform-node/NodePath";
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
@@ -17,6 +17,8 @@ import {
 } from "@t3tools/contracts";
 
 import * as ServerConfig from "../config.ts";
+import { ProjectStoreV2 } from "../orchestration-v2/ProjectStore.ts";
+import * as SourceControlHost from "@t3tools/source-control-core/server/SourceControlHost";
 import * as GitVcsDriver from "../vcs/GitVcsDriver.ts";
 import type * as SourceControlProvider from "@t3tools/source-control-core/server/SourceControlProvider";
 import * as SourceControlProviderRegistry from "./SourceControlProviderRegistry.ts";
@@ -64,8 +66,14 @@ function layer(input: {
   readonly provider?: SourceControlProvider.SourceControlProvider["Service"];
   readonly git?: Partial<GitVcsDriver.GitVcsDriver["Service"]>;
   readonly fileSystem?: FileSystem.FileSystem;
+  readonly projectRoots?: ReadonlyArray<{ projectId: ProjectId; workspaceRoot: string }>;
 }) {
   const layerService = SourceControlRepositoryService.layer.pipe(
+    Layer.provide(
+      Layer.mock(ProjectStoreV2)({
+        list: () => Effect.succeed((input.projectRoots ?? []) as never),
+      }),
+    ),
     Layer.provide(
       Layer.mock(SourceControlProviderRegistry.SourceControlProviderRegistry)({
         resolveLink: () => Effect.undefined,
@@ -625,6 +633,39 @@ it.effect("publishes to the remote name returned by ensureRemote", () => {
     ),
   );
 });
+
+it.effect("creates the repository as the project that owns the folder", () =>
+  Effect.gen(function* () {
+    const fs = yield* FileSystem.FileSystem;
+    const path = yield* Path.Path;
+    const workspaceRoot = yield* fs.makeTempDirectoryScoped({ prefix: "t3-publish-project-" });
+    yield* fs.makeDirectory(path.join(workspaceRoot, ".git"));
+    const seen: Array<ProjectId | null> = [];
+    yield* Effect.gen(function* () {
+      const service = yield* SourceControlRepositoryService.SourceControlRepositoryService;
+      yield* service.publishRepository({
+        cwd: workspaceRoot,
+        provider: SourceControlProviderKind.make("github"),
+        repository: "octocat/t3code",
+        visibility: "private",
+      });
+    }).pipe(
+      Effect.provide(
+        layer({
+          projectRoots: [{ projectId: ProjectId.make("work"), workspaceRoot }],
+          provider: makeProvider({
+            createRepository: () =>
+              Effect.map(SourceControlHost.Project, (projectId) => {
+                seen.push(projectId);
+                return CLONE_URLS;
+              }),
+          }),
+        }),
+      ),
+    );
+    assert.deepStrictEqual(seen, [ProjectId.make("work")]);
+  }).pipe(Effect.provide(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))),
+);
 
 function failingPush(reason?: GitCommandError["reason"]) {
   return {

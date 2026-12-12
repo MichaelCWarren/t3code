@@ -17,6 +17,7 @@ import {
   type TrackerIssueDetail,
 } from "@t3tools/source-control-core/server/IssueTracker";
 import { IssueTrackerAccount } from "@t3tools/source-control-core/server/IssueTrackerHost";
+import * as SourceControlHost from "@t3tools/source-control-core/server/SourceControlHost";
 
 import { PersistenceSqlError } from "../persistence/Errors.ts";
 import * as IssueTrackerBindings from "../persistence/IssueTrackerBindings.ts";
@@ -24,6 +25,7 @@ import { normalizeGitRemoteUrl } from "@t3tools/shared/git";
 
 import * as ProjectService from "../project/ProjectService.ts";
 import * as RepositoryIdentityResolver from "../project/RepositoryIdentityResolver.ts";
+import * as ServerSettings from "../serverSettings.ts";
 import * as IssueService from "./IssueService.ts";
 import * as IssueTrackerRegistry from "./IssueTrackerRegistry.ts";
 
@@ -158,6 +160,7 @@ function makeService(input: {
   readonly projects: ReadonlyArray<OrchestrationProjectShell>;
   readonly trackers: ReadonlyArray<IssueTrackerApi>;
   readonly bindings?: Record<string, IssueTrackerProjectBinding>;
+  readonly settings?: Parameters<typeof ServerSettings.ServerSettingsService.layerTest>[0];
   readonly readBindings?: ReturnType<
     IssueTrackerBindings.IssueTrackerBindingsRepository["Service"]["list"]
   >;
@@ -193,6 +196,7 @@ function makeService(input: {
             Layer.mock(RepositoryIdentityResolver.RepositoryIdentityResolver)({
               resolve: () => Effect.succeed(null),
             }),
+            ServerSettings.ServerSettingsService.layerTest(input.settings),
           ),
         ),
       ),
@@ -379,6 +383,102 @@ describe("IssueService", () => {
       yield* service.detail({ ...ref, refresh: true });
       yield* service.detail(ref);
       expect(reads).toBe(4);
+    }),
+  );
+
+  it.effect("reads each git-host project as its own login", () =>
+    Effect.gen(function* () {
+      const viewerReads: Array<ProjectId | null> = [];
+      const listed: Array<{ scope: string; viewer: string | undefined }> = [];
+      const detailed: Array<ProjectId | null> = [];
+      const service = yield* makeService({
+        projects: [
+          project({ id: "work", repository: "acme/work" }),
+          project({ id: "home", repository: "acme/home" }),
+        ],
+        settings: {
+          projectSettingsOverrides: {
+            ["work" as ProjectId]: { sourceControlAccounts: { "github.com": "work-login" } },
+          },
+        },
+        trackers: [
+          fakeTracker({
+            getViewer: () =>
+              Effect.gen(function* () {
+                const projectId = yield* SourceControlHost.Project;
+                viewerReads.push(projectId);
+                return projectId === "work" ? "work-login" : "home-login";
+              }),
+            listIssues: (input) =>
+              Effect.sync(() => {
+                listed.push({
+                  scope: input.scope,
+                  viewer: "viewer" in input ? input.viewer : undefined,
+                });
+                return { items: [], nextCursor: null };
+              }),
+            getIssue: (input) =>
+              Effect.gen(function* () {
+                detailed.push(yield* SourceControlHost.Project);
+                return issue(input.key);
+              }),
+          }),
+        ],
+      });
+
+      yield* service.list({ state: "open", involvement: "assigned" });
+      expect(new Set(viewerReads)).toEqual(new Set([null, "work"]));
+      expect(listed.sort((a, b) => a.scope.localeCompare(b.scope))).toEqual([
+        { scope: "acme/home", viewer: "home-login" },
+        { scope: "acme/work", viewer: "work-login" },
+      ]);
+
+      yield* service.detail({
+        projectId: "work" as ProjectId,
+        tracker: GITHUB,
+        scope: "acme/work",
+        key: "7",
+      });
+      expect(detailed).toEqual(["work"]);
+    }),
+  );
+
+  it.effect("does not let an outer project leak into a project without a login", () =>
+    Effect.gen(function* () {
+      const seen: Array<ProjectId | null> = [];
+      const service = yield* makeService({
+        projects: [project({ id: "home", repository: "acme/home" })],
+        settings: {
+          projectSettingsOverrides: {
+            ["outer" as ProjectId]: { sourceControlAccounts: { "github.com": "outer-login" } },
+          },
+        },
+        trackers: [
+          fakeTracker({
+            getViewer: () =>
+              SourceControlHost.Project.pipe(
+                Effect.map((projectId) => {
+                  seen.push(projectId);
+                  return "home-login";
+                }),
+              ),
+            getIssue: (input) =>
+              Effect.gen(function* () {
+                seen.push(yield* SourceControlHost.Project);
+                return issue(input.key);
+              }),
+          }),
+        ],
+      });
+      const underOuter = Effect.provideService(SourceControlHost.Project, "outer" as ProjectId);
+
+      yield* service.list({ state: "open", involvement: "assigned" }).pipe(underOuter);
+      yield* service
+        .detail({ projectId: "home" as ProjectId, tracker: GITHUB, scope: "acme/home", key: "9" })
+        .pipe(underOuter);
+
+      expect(seen.length).toBeGreaterThanOrEqual(2);
+      expect(new Set(seen)).toEqual(new Set([null]));
     }),
   );
 

@@ -269,6 +269,17 @@ function pullRequestListEntryRepositoryKey(
   );
 }
 
+export const isMeAuthorFilter = (author: string) => /^@?me$/i.test(author.trim());
+
+export function isPullRequestAuthoredByViewer(
+  entry: Pick<PullRequestListEntry, "viewerAuthored" | "author">,
+  viewer: string | null | undefined,
+): boolean {
+  if (entry.viewerAuthored !== undefined) return entry.viewerAuthored;
+  const viewerLogin = viewer?.trim().toLowerCase();
+  return !!viewerLogin && entry.author?.login.trim().toLowerCase() === viewerLogin;
+}
+
 export function filterPullRequestList<
   Entry extends PullRequestListEntry & { environmentId?: string },
 >(
@@ -284,6 +295,7 @@ export function filterPullRequestList<
   const parsed = parsePullRequestQuery(query);
   const words = parsed.text.normalize("NFC").toLowerCase().split(/\s+/).filter(Boolean);
   const filters = combinePullRequestFilters(controls.filters, parsed.filters);
+  const authorIsMe = filters.author !== undefined && isMeAuthorFilter(filters.author);
   const filtered = entries.filter((entry) => {
     if (controls.state !== "all" && entry.state !== controls.state) return false;
     if (controls.projectId && entry.projectId !== controls.projectId) return false;
@@ -292,16 +304,17 @@ export function filterPullRequestList<
     const viewerKey = entry.environmentId ? `${entry.environmentId} ${entry.host}` : entry.host;
     const viewer = viewers[viewerKey];
     if (controls.involvement === "reviewing" && !entry.viewerReviewRequested) return false;
-    if (
-      controls.involvement === "authored" &&
-      (!viewer || normalize(entry.author?.login ?? "") !== normalize(viewer))
-    )
+    if (controls.involvement === "authored" && !isPullRequestAuthoredByViewer(entry, viewer))
       return false;
     if ((filters.draft === "only" && !entry.isDraft) || (filters.draft === "hide" && entry.isDraft))
       return false;
     if (filters.author) {
-      const author = resolvePullRequestAuthorFilter(filters.author, viewer);
-      if (normalize(entry.author?.login ?? "") !== normalize(author)) return false;
+      if (authorIsMe && entry.viewerAuthored !== undefined) {
+        if (!entry.viewerAuthored) return false;
+      } else {
+        const author = resolvePullRequestAuthorFilter(filters.author, viewer);
+        if (normalize(entry.author?.login ?? "") !== normalize(author)) return false;
+      }
     }
     if (filters.review && entry.reviewDecision && entry.reviewDecision !== filters.review)
       return false;
@@ -321,14 +334,14 @@ export function filterPullRequestList<
     return true;
   });
   const viewerScoped =
-    controls.involvement === "authored" ||
-    controls.involvement === "reviewing" ||
-    (filters.author !== undefined && /^@?me$/i.test(filters.author.trim()));
+    controls.involvement === "authored" || controls.involvement === "reviewing" || authorIsMe;
   const reachable = (entry: Entry) =>
     !connectedEnvironmentIds ||
     (entry.environmentId !== undefined && connectedEnvironmentIds.has(entry.environmentId));
   const unique = new Map<string, Entry>();
   for (const entry of filtered) {
+    // shortcut: an offline environment's cached rows match by host viewer, not project login,
+    // upgrade if offline servers keep stale authored rows for projects with their own login.
     if (coveredRepositories && !reachable(entry)) {
       const coveredViewers = coveredRepositories.get(pullRequestListEntryRepositoryKey(entry));
       if (coveredViewers !== undefined) {

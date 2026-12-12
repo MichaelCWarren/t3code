@@ -129,6 +129,66 @@ describe("settingInheritanceLayers", () => {
   });
 });
 
+describe("settingInheritanceLayers project source control account", () => {
+  it("falls back to the global host pin, then to the active gh account", () => {
+    const pinned = {
+      ...DEFAULT_SERVER_SETTINGS,
+      sourceControlHosts: {
+        github: { hosts: { "github.com": { enabled: true, account: "personal" } } },
+      },
+    } as typeof DEFAULT_SERVER_SETTINGS;
+    const withProjectLogin = {
+      ...DEFAULT_SERVER_SETTINGS,
+      projectSettingsOverrides: {
+        [projectId]: { sourceControlAccounts: { "github.com": "work" } },
+      },
+    };
+    const cases = [
+      [
+        pinned,
+        [
+          ["project", "Inherits", false],
+          ["environment", "personal", true, "personal"],
+          ["built-in", "Active gh account", false],
+        ],
+      ],
+      [
+        DEFAULT_SERVER_SETTINGS,
+        [
+          ["project", "Inherits", false],
+          ["environment", "Inherits", false],
+          ["built-in", "Active gh account", true],
+        ],
+      ],
+      [withProjectLogin, [["project", "work", true, "work"]]],
+    ] as const;
+
+    for (const [settings, expected] of cases) {
+      const layers = settingInheritanceLayers(
+        {
+          environmentId,
+          label: "Laptop",
+          projectId,
+          ...resolveProjectSettings(settings, projectId),
+        },
+        settings,
+        "sourceControlAccounts",
+        undefined,
+        "github.com",
+      );
+      expect(
+        layers
+          .slice(0, expected.length)
+          .map((layer) =>
+            [layer.key, layer.value, layer.effective, layer.account].filter(
+              (entry) => entry !== undefined,
+            ),
+          ),
+      ).toEqual(expected);
+    }
+  });
+});
+
 describe("settingInheritanceLayers agent feedback", () => {
   it("labels agent feedback modes as the Labs picker does", () => {
     const settings = { ...DEFAULT_SERVER_SETTINGS, agentFeedback: { mode: "on-request" as const } };
