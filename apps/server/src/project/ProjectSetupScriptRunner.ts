@@ -593,11 +593,19 @@ export const make = Effect.gen(function* () {
           { closeOnInterrupt: true },
         )
         .pipe(
+<<<<<<< HEAD
           Effect.flatMap((snapshot) =>
             terminalManager.getShell({ threadId: input.threadId, terminalId }).pipe(
               Effect.catchTags({ TerminalNotRunningError: () => Effect.succeed(null) }),
               Effect.map((shell) => ({ shell, pid: snapshot.pid, error: snapshot.error })),
             ),
+=======
+          Effect.zipWith(
+            terminalManager
+              .getShell({ threadId: input.threadId, terminalId })
+              .pipe(Effect.catchTags({ TerminalNotRunningError: () => Effect.succeed(null) })),
+            (snapshot, shell) => ({ shell, pid: snapshot.pid }),
+>>>>>>> refs/upstream-tags/v0.1.16-nightly.20261211.6081^{commit}
           ),
           Effect.mapError(
             (cause) =>

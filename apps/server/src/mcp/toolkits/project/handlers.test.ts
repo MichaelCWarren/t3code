@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off - a directory junction needs no privilege on Windows.
+// oxlint-disable effecttsgo/node-builtin-import -- a directory junction needs no privilege on Windows.
 import * as NodeFSP from "node:fs/promises";
 import * as ProviderRegistry from "../../../provider/ProviderRegistry.ts";
 import { expect, it } from "@effect/vitest";
@@ -54,6 +54,7 @@ const clientLaunchHarness = (input: {
   /** Where Settings saves a project's model; the legacy project field stays null. */
   readonly overrideModel?: ModelSelection;
   readonly overrideScripts?: readonly ProjectScript[];
+  readonly defaultAutoPull?: boolean;
   readonly launched: Array<ThreadLaunch.ThreadLaunchInput>;
   readonly workspaceRoot?: string;
   readonly checkWorktreeBase?: ThreadLaunch.ThreadLaunchService["Service"]["checkWorktreeBase"];
@@ -81,6 +82,7 @@ const clientLaunchHarness = (input: {
     }),
     ServerSettings.layerTest({
       fallbackModelSelection: input.fallbackModel ?? null,
+      ...(input.defaultAutoPull === undefined ? {} : { defaultAutoPull: input.defaultAutoPull }),
       ...(input.defaultRuntimeMode === undefined
         ? {}
         : { defaultRuntimeMode: input.defaultRuntimeMode }),
@@ -1127,6 +1129,7 @@ it.effect("an agent cannot delete the built-in scratch project, even with force"
   }),
 );
 
+<<<<<<< HEAD
 it.effect("an agent cannot add, edit or drop a script that runs on the host", () =>
   Effect.gen(function* () {
     const release = {
@@ -1150,10 +1153,19 @@ it.effect("an agent cannot add, edit or drop a script that runs on the host", ()
       launched: [],
       overrideModel: { instanceId: ProviderInstanceId.make("claudeAgent"), model: "claude-opus" },
       overrideScripts: [release, test],
+=======
+it.effect("a project read reports the automatic pull that Settings applies", () =>
+  Effect.gen(function* () {
+    const harness = clientLaunchHarness({
+      runtimeModeCeiling: "full-access",
+      defaultAutoPull: true,
+      launched: [],
+>>>>>>> refs/upstream-tags/v0.1.16-nightly.20261211.6081^{commit}
     });
     const dependencies = Layer.merge(
       harness.dependencies,
       Layer.mock(Project.ProjectService)({
+<<<<<<< HEAD
         getById: (id) =>
           Effect.succeedSome({ ...deletedProject(id), deletedAt: null } as ProjectRecord),
         update: (input) =>
@@ -1161,6 +1173,14 @@ it.effect("an agent cannot add, edit or drop a script that runs on the host", ()
             updates.push(input.scripts);
             return { ...deletedProject(input.projectId), deletedAt: null } as ProjectRecord;
           }),
+=======
+        // The record keeps its legacy `autoPull: false`; Settings decides whether pulls run.
+        getById: (id) =>
+          Effect.succeedSome({
+            ...deletedProject(id),
+            deletedAt: null,
+          } as unknown as ProjectRecord),
+>>>>>>> refs/upstream-tags/v0.1.16-nightly.20261211.6081^{commit}
       }),
     );
     const toolkit = yield* ProjectToolkit.pipe(
@@ -1168,6 +1188,7 @@ it.effect("an agent cannot add, edit or drop a script that runs on the host", ()
         McpToolAccess.HandlersLayer.layer(ProjectHandlers.layer).pipe(Layer.provide(dependencies)),
       ),
     );
+<<<<<<< HEAD
     const update = (scripts: ReadonlyArray<Record<string, string | boolean>>) =>
       toolkit
         .handle("t3_project_update", { projectId: harness.projectId, scripts })
@@ -1189,5 +1210,13 @@ it.effect("an agent cannot add, edit or drop a script that runs on the host", ()
     const renamed = { ...test, name: "Unit tests" };
     yield* update([release, renamed]);
     expect(updates).toEqual([[release, renamed]]);
+=======
+
+    const result = yield* toolkit
+      .handle("t3_project_read", { projectId: harness.projectId })
+      .pipe(Stream.unwrap, Stream.runCollect, Effect.provide(dependencies));
+
+    expect(result.at(-1)?.result).toMatchObject({ id: harness.projectId, autoPull: true });
+>>>>>>> refs/upstream-tags/v0.1.16-nightly.20261211.6081^{commit}
   }),
 );

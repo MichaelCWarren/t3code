@@ -1,5 +1,9 @@
 {
   "claudeSystemAppendBytes": 6272,
   "codexAdditionalContextBytes": 7862,
+<<<<<<< HEAD
   "mcpToolListJsonBytes": 65434
+=======
+  "mcpToolListJsonBytes": 64168
+>>>>>>> refs/upstream-tags/v0.1.16-nightly.20261211.6081^{commit}
 }
