@@ -32,6 +32,8 @@ const withDatabase = <A, E, R>(
 ) => effect.pipe(Effect.provide(NodeSqliteClient.layer({ filename: databasePath })));
 
 const LATEST = Math.max(...migrationManifest.map(([id]) => id));
+// Old fork builds recorded RuntimeStartApprovals at 134, on top of upstream's 133.
+const FORK_LEDGER_BASE = 133;
 const VOLUME_MOUNT = "/mnt/t3-state";
 const SESSION_ID = "provider-session:provider-instance:codex:shared";
 
@@ -838,7 +840,7 @@ it.layer(Layer.merge(NodeServices.layer, NodeCrypto.layer))("import-container-th
         { label: "mac-unknown", sourceUpTo: LATEST, macUpTo: LATEST, macExtraRow: true },
         {
           label: "fork-ledger-row",
-          sourceUpTo: LATEST - 1,
+          sourceUpTo: FORK_LEDGER_BASE,
           macUpTo: LATEST,
           volumeForkRow: true,
         },
@@ -859,7 +861,7 @@ it.layer(Layer.merge(NodeServices.layer, NodeCrypto.layer))("import-container-th
                         PRIMARY KEY (project_id, runtime_id)
                       )`;
                     yield* sql`INSERT INTO effect_sql_migrations (migration_id, name)
-                        VALUES (134, 'RuntimeStartApprovals')`;
+                        VALUES (${FORK_LEDGER_BASE + 1}, 'RuntimeStartApprovals')`;
                   })
               : undefined,
         });
@@ -901,8 +903,11 @@ it.layer(Layer.merge(NodeServices.layer, NodeCrypto.layer))("import-container-th
             assert.equal(outcome._tag, "Success", testCase.label);
             if (outcome._tag !== "Success") break;
             assert.equal(outcome.success.plan.schema.sourceMigratedForward, true);
-            assert.equal(outcome.success.plan.schema.sourceMigrationsApplied.length, 1);
-            assert.equal(outcome.success.plan.schema.sourceRecordedLatest, LATEST - 1);
+            assert.equal(
+              outcome.success.plan.schema.sourceMigrationsApplied.length,
+              LATEST - FORK_LEDGER_BASE,
+            );
+            assert.equal(outcome.success.plan.schema.sourceRecordedLatest, FORK_LEDGER_BASE);
             break;
           }
           case "equal": {

@@ -13,6 +13,7 @@ import { SERVICE_LAUNCHER_PROTOCOL } from "../cloud/serviceProtocol.ts";
 import { BUILD_MIGRATION_HEAD, databaseMigrationHead } from "./databaseMigrationHead.ts";
 import { hasPendingMigrations, migrationManifest, runMigrations } from "./Migrations.ts";
 import { forkMigrationManifest, reconcileForkMigrationLedger } from "./MigrationsFork.ts";
+import RuntimeStartApprovals from "./MigrationsFork/001_RuntimeStartApprovals.ts";
 
 const history = (table: string) =>
   Effect.gen(function* () {
@@ -24,6 +25,20 @@ const history = (table: string) =>
   });
 
 const memoryDatabase = NodeSqliteClient.layer({ filename: ":memory:" });
+
+// Fork builds before the move recorded RuntimeStartApprovals at 134, on top of upstream's 133.
+const MOVED_ID = 134;
+
+const oldForkDatabase = (createdAt: string) =>
+  Effect.gen(function* () {
+    const sql = yield* SqlClient.SqlClient;
+    yield* runMigrations({ toMigrationInclusive: MOVED_ID - 1 });
+    yield* RuntimeStartApprovals;
+    yield* sql`
+      INSERT INTO effect_sql_migrations (migration_id, created_at, name)
+      VALUES (${MOVED_ID}, ${createdAt}, 'RuntimeStartApprovals')
+    `;
+  });
 
 it.effect("registers every fork migration file", () =>
   Effect.gen(function* () {
@@ -66,13 +81,7 @@ it.effect("migrates a fresh database into both ledgers", () =>
 it.effect("moves a fork database's recorded 134 into the fork ledger", () =>
   Effect.gen(function* () {
     const sql = yield* SqlClient.SqlClient;
-    yield* runMigrations();
-    yield* sql`DROP TABLE fork_sql_migrations`;
-    yield* sql`DELETE FROM effect_sql_migrations WHERE migration_id = 134`;
-    yield* sql`
-      INSERT INTO effect_sql_migrations (migration_id, created_at, name)
-      VALUES (134, '2026-01-02 03:04:05', 'RuntimeStartApprovals')
-    `;
+    yield* oldForkDatabase("2026-01-02 03:04:05");
     yield* sql`
       INSERT INTO runtime_start_approvals (project_id, runtime_id, approved_at)
       VALUES ('project-1', 'runtime-1', '2026-01-02')
@@ -96,10 +105,16 @@ it.effect("moves a fork database's recorded 134 into the fork ledger", () =>
 it.effect("tolerates both ledgers holding the moved migration", () =>
   Effect.gen(function* () {
     const sql = yield* SqlClient.SqlClient;
-    yield* runMigrations();
-    yield* sql`DELETE FROM effect_sql_migrations WHERE migration_id = 134`;
+    yield* oldForkDatabase("2026-01-02 03:04:05");
     yield* sql`
-      INSERT INTO effect_sql_migrations (migration_id, name) VALUES (134, 'RuntimeStartApprovals')
+      CREATE TABLE fork_sql_migrations (
+        migration_id INTEGER PRIMARY KEY NOT NULL,
+        created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+        name VARCHAR(255) NOT NULL
+      )
+    `;
+    yield* sql`
+      INSERT INTO fork_sql_migrations (migration_id, name) VALUES (1, 'RuntimeStartApprovals')
     `;
 
     yield* runMigrations();
@@ -120,7 +135,10 @@ it.effect("leaves another migration recorded at 134 alone", () =>
     assert.deepStrictEqual(yield* reconcileForkMigrationLedger(), []);
 
     const rows = yield* history("effect_sql_migrations");
-    assert.deepStrictEqual(rows.at(-1), [134, "SomeUpstreamMigration"]);
+    assert.deepStrictEqual(
+      rows.find(([id]) => id === MOVED_ID),
+      [MOVED_ID, "SomeUpstreamMigration"],
+    );
   }).pipe(Effect.provide(memoryDatabase)),
 );
 
@@ -136,8 +154,8 @@ it.layer(NodeServices.layer)("fork ledger mirror", (it) => {
       const db = new NodeSqlite.DatabaseSync(databasePath);
       db.exec("CREATE TABLE effect_sql_migrations (migration_id INTEGER PRIMARY KEY, name TEXT)");
       const insert = db.prepare("INSERT INTO effect_sql_migrations VALUES (?, ?)");
-      for (const [id, name] of migrationManifest) if (id !== 134) insert.run(id, name);
-      insert.run(134, "RuntimeStartApprovals");
+      for (const [id, name] of migrationManifest) if (id < MOVED_ID) insert.run(id, name);
+      insert.run(MOVED_ID, "RuntimeStartApprovals");
       const preflight = () =>
         runServicePreflight({ databasePath, launcherProtocol: SERVICE_LAUNCHER_PROTOCOL });
 
