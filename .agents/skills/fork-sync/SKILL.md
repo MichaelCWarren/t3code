@@ -43,7 +43,7 @@ the fork's own changes since the upstream tag `main` already holds.
 ## Fix a failing check
 
 Work in `.worktrees/fork-sync`. Reproduce the failing step with the command the script printed,
-scoped to the failing package or files (`vp test run <files>`, `vp run typecheck`).
+scoped to the failing package or files (`vp test run <files>`, `vp run check <paths>`).
 
 - Fix the fork's code rather than upstream's.
 - A test that fails once and passes on a rerun is flaky. Rerun the script once. If the same failure

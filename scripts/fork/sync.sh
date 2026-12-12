@@ -95,8 +95,7 @@ if [ "$skip_checks" = false ]; then
   check "Installing Electron" vp run --filter @t3tools/desktop ensure:electron
   check "Checking unused code" vp run knip:check
   check "Checking i18n catalogs" vp run i18n:check
-  check "Lint and format" vp check
-  check "Typecheck" vp run typecheck
+  check "Lint, format and typecheck" vp run check
   check "Building the desktop pipeline" vp run build:desktop
   check "Verifying the preload bundle" node apps/desktop/scripts/verify-preload-bundle.mjs
   check "Installing Chromium for web tests" node apps/web/node_modules/playwright/cli.js install --only-shell chromium
