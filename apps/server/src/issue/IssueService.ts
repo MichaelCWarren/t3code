@@ -304,14 +304,10 @@ const make = Effect.gen(function* () {
       ? Effect.succeed(project.repositoryIdentity)
       : repositoryIdentities.resolve(project.workspaceRoot)
     ).pipe(
-      Effect.flatMap((repositoryIdentity) =>
-        resolveStandaloneBindings(binding).pipe(
-          Effect.map((standalone) => [
-            ...standalone,
-            ...resolveGitHostBindings({ ...project, repositoryIdentity }, settings),
-          ]),
-        ),
-      ),
+      Effect.zipWith(resolveStandaloneBindings(binding), (repositoryIdentity, standalone) => [
+        ...standalone,
+        ...resolveGitHostBindings({ ...project, repositoryIdentity }, settings),
+      ]),
     );
 
   const listProjects = (filter: {
