@@ -1,4 +1,4 @@
-import { SourceControlProviderKind } from "@t3tools/contracts";
+import { ProjectId, SourceControlProviderKind } from "@t3tools/contracts";
 import { expect, it } from "@effect/vitest";
 import * as Effect from "effect/Effect";
 import * as Fiber from "effect/Fiber";
@@ -6,6 +6,7 @@ import * as Schema from "effect/Schema";
 import * as Layer from "effect/Layer";
 import * as TestClock from "effect/testing/TestClock";
 import { SourceControlProviderError } from "@t3tools/contracts";
+import * as SourceControlHost from "@t3tools/source-control-core/server/SourceControlHost";
 import { resolveThreadTitleLinks } from "./ThreadTitleLinks.ts";
 import * as SourceControlProviderRegistry from "../sourceControl/SourceControlProviderRegistry.ts";
 
@@ -96,4 +97,29 @@ it.effect("keeps lookup and driver failures out of generation and skips unlinked
       }),
     ),
   ),
+);
+
+it.effect("resolves and reads links as the thread's project", () =>
+  Effect.gen(function* () {
+    const seen: Array<ProjectId | null> = [];
+    yield* resolveThreadTitleLinks({
+      cwd: "/tmp/project",
+      message: "https://forge.test/change/1",
+      projectId: ProjectId.make("work"),
+    }).pipe(
+      Effect.provide(
+        layerRegistry({
+          resolveLink: () =>
+            Effect.gen(function* () {
+              seen.push(yield* SourceControlHost.Project);
+              return Effect.gen(function* () {
+                seen.push(yield* SourceControlHost.Project);
+                return { title: "Change", body: "" };
+              });
+            }),
+        }),
+      ),
+    );
+    expect(seen).toEqual(["work", "work"]);
+  }),
 );

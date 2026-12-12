@@ -22,6 +22,10 @@ import type {
   ThreadPullRequestSnapshot,
 } from "@t3tools/contracts";
 
+import {
+  isMeAuthorFilter,
+  isPullRequestAuthoredByViewer,
+} from "@t3tools/client-runtime/pull-request-list";
 import { isStalePullRequestReply } from "@t3tools/client-runtime/pull-request-reply";
 import { toSortableTimestamp } from "@t3tools/client-runtime/state/thread-sort";
 import { foldPullRequestCompletionSearch } from "@t3tools/shared/pullRequestComposerTrigger";
@@ -289,8 +293,7 @@ export function pullRequestEntryViewer(
 }
 
 function isAuthoredByViewer(entry: ScopedEntry, viewers: PullRequestViewers): boolean {
-  const viewer = pullRequestEntryViewer(entry, viewers);
-  return viewer !== null && normalize(entry.author?.login) === viewer;
+  return isPullRequestAuthoredByViewer(entry, pullRequestEntryViewer(entry, viewers));
 }
 
 export function matchesPullRequestQuery(entry: PullRequestListEntry, query: string): boolean {
@@ -339,6 +342,15 @@ export function matchesPullRequestFilters(
 ): boolean {
   const labels = entry.labels.map((label) => label.name.trim().toLowerCase());
   const holds = (label: string) => labels.includes(label.trim().toLowerCase());
+  const authorHolds = (author: string) => {
+    if (entry.viewerAuthored !== undefined && isMeAuthorFilter(author)) {
+      return entry.viewerAuthored;
+    }
+    return (
+      entry.author?.login.toLowerCase() ===
+      resolvePullRequestAuthorFilter(author, viewer).toLowerCase()
+    );
+  };
   return (
     (filters.draft === undefined || entry.isDraft === (filters.draft === "only")) &&
     (filters.review === undefined ||
@@ -350,9 +362,7 @@ export function matchesPullRequestFilters(
       entry.checksState === filters.checks) &&
     (filters.labels === undefined || filters.labels.every((group) => group.some(holds))) &&
     (filters.excludedLabels === undefined || !filters.excludedLabels.some(holds)) &&
-    (filters.author === undefined ||
-      entry.author?.login.toLowerCase() ===
-        resolvePullRequestAuthorFilter(filters.author, viewer).toLowerCase())
+    (filters.author === undefined || authorHolds(filters.author))
   );
 }
 

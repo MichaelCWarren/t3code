@@ -21,7 +21,9 @@ import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as PlatformError from "effect/PlatformError";
 import * as Result from "effect/Result";
+import * as PubSub from "effect/PubSub";
 import * as Scope from "effect/Scope";
+import * as Stream from "effect/Stream";
 import * as TestClock from "effect/testing/TestClock";
 import * as Clock from "effect/Clock";
 import { ChildProcessSpawner } from "effect/process";
@@ -44,6 +46,7 @@ import {
   ProviderDriverKind,
   ProviderInstanceId,
   RunId,
+  type ServerSettings as ServerSettingsValue,
   SourceControlProviderError as SourceControlProviderFailure,
   TextGenerationError,
   ThreadId,
@@ -73,6 +76,7 @@ import * as SqlitePersistence from "../persistence/Sqlite.ts";
 import * as ProjectSetupScriptRunner from "../project/ProjectSetupScriptRunner.ts";
 import * as ProviderRegistry from "../provider/ProviderRegistry.ts";
 import * as ServerSettings from "../serverSettings.ts";
+import * as SourceControlHost from "@t3tools/source-control-core/server/SourceControlHost";
 import * as GitManager from "./GitManager.ts";
 
 /** A change request the fake host reports. Omitted fields read as an open, undated request. */
@@ -647,6 +651,8 @@ function makeManager(input?: {
   textGeneration?: Partial<FakeGitTextGeneration>;
   providers?: ReadonlyArray<ServerProvider>;
   serverSettings?: Parameters<typeof ServerSettings.layerTest>[0];
+  /** Replaces the settings change stream, which the test layer leaves empty. */
+  settingsChanges?: PubSub.PubSub<ServerSettingsValue>;
   setupScriptRunner?: ProjectSetupScriptRunner.ProjectSetupScriptRunner["Service"];
   gitConfigReads?: string[];
   gitCommands?: string[];
@@ -669,7 +675,20 @@ function makeManager(input?: {
     prefix: "t3-git-manager-test-",
   });
 
-  const layerServerSettings = ServerSettings.ServerSettingsService.layerTest(input?.serverSettings);
+  const settingsChanges = input?.settingsChanges;
+  const layerServerSettings = ServerSettings.ServerSettingsService.layerTest(
+    input?.serverSettings,
+  ).pipe((layer) =>
+    settingsChanges === undefined
+      ? layer
+      : Layer.effect(
+          ServerSettings.ServerSettingsService,
+          Effect.map(Effect.service(ServerSettings.ServerSettingsService), (service) => ({
+            ...service,
+            streamChanges: Stream.fromPubSub(settingsChanges),
+          })),
+        ).pipe(Layer.provide(layer)),
+  );
 
   const gitCommands = input?.gitCommands;
   const gitSpawnGate = input?.gitSpawnGate;
@@ -846,6 +865,160 @@ it.layer(layerGitManagerTest)("GitManager", (it) => {
         state: "open",
         updatedAt: null,
       });
+    }),
+  );
+
+  const seedProject = (projectId: ProjectId, workspaceRoot: string, sequence: number) =>
+    Effect.gen(function* () {
+      const projects = yield* ProjectStore.ProjectStoreV2;
+      const at = "2026-03-24T00:00:00.000Z";
+      yield* projects.apply({
+        sequence,
+        eventId: EventId.make(`event-${projectId}`),
+        aggregateKind: "project",
+        aggregateId: projectId,
+        occurredAt: at,
+        commandId: null,
+        causationEventId: null,
+        correlationId: null,
+        metadata: {},
+        type: "project.created",
+        payload: {
+          projectId,
+          title: projectId,
+          workspaceRoot,
+          defaultModelSelection: null,
+          scripts: [],
+          createdAt: at,
+          updatedAt: at,
+        },
+      });
+    });
+
+  const projectsRecordingProvider = () => {
+    const { service } = createFakeSourceControlProvider();
+    const listedAs: Array<ProjectId | null> = [];
+    const provider: SourceControlProvider["Service"] = {
+      ...service,
+      listChangeRequests: (input) =>
+        Effect.gen(function* () {
+          listedAs.push(yield* SourceControlHost.Project);
+          return [];
+        }).pipe(Effect.andThen(service.listChangeRequests(input))),
+    };
+    return { provider, listedAs };
+  };
+
+  it.effect("branch panel PR lookup on a thread worktree runs as the owning project", () =>
+    Effect.gen(function* () {
+      const repoDir = yield* makeTempDir("t3code-git-manager-");
+      const worktreeParent = yield* makeTempDir("t3code-git-manager-worktree-");
+      const worktreeDir = NodePath.join(worktreeParent, "thread");
+      yield* initRepo(repoDir);
+      yield* runGit(repoDir, ["checkout", "-b", "feature/thread"]);
+      const remoteDir = yield* createBareRemote();
+      yield* runGit(repoDir, ["remote", "add", "origin", remoteDir]);
+      yield* runGit(repoDir, ["push", "-u", "origin", "feature/thread"]);
+      yield* runGit(repoDir, ["checkout", "-"]);
+      yield* runGit(repoDir, ["worktree", "add", worktreeDir, "feature/thread"]);
+      const projectId = ProjectId.make("project-owner");
+      const { provider, listedAs } = projectsRecordingProvider();
+      const { manager } = yield* makeManager({
+        sourceControlProvider: provider,
+        serverSettings: {
+          projectSettingsOverrides: {
+            [projectId]: { sourceControlAccounts: { "github.com": "work" } },
+          },
+        },
+        seed: seedProject(projectId, repoDir, 1),
+      });
+
+      yield* manager.status({ cwd: worktreeDir });
+
+      expect(listedAs).toEqual([projectId]);
+    }),
+  );
+
+  it.effect("an explicit projectId wins over the cwd's project", () =>
+    Effect.gen(function* () {
+      const repoDir = yield* makeTempDir("t3code-git-manager-");
+      yield* initRepo(repoDir);
+      yield* runGit(repoDir, ["checkout", "-b", "feature/explicit"]);
+      NodeFS.writeFileSync(NodePath.join(repoDir, "explicit.txt"), "explicit\n");
+      yield* runGit(repoDir, ["add", "explicit.txt"]);
+      yield* runGit(repoDir, ["commit", "-m", "Explicit"]);
+      const remoteDir = yield* createBareRemote();
+      yield* runGit(repoDir, ["remote", "add", "origin", remoteDir]);
+      const owner = ProjectId.make("project-owner");
+      const other = ProjectId.make("project-other");
+      const accounts = { sourceControlAccounts: { "github.com": "work" } };
+      const { provider, listedAs } = projectsRecordingProvider();
+      const { manager } = yield* makeManager({
+        sourceControlProvider: provider,
+        serverSettings: { projectSettingsOverrides: { [owner]: accounts, [other]: accounts } },
+        seed: seedProject(owner, repoDir, 1),
+      });
+
+      yield* runStackedAction(manager, { cwd: repoDir, action: "create_pr" });
+      expect(listedAs.length).toBeGreaterThan(0);
+      expect(new Set(listedAs)).toEqual(new Set([owner]));
+
+      listedAs.length = 0;
+      yield* manager.runStackedAction({
+        actionId: "explicit-project",
+        cwd: repoDir,
+        action: "create_pr",
+        projectId: other,
+      });
+      expect(listedAs.length).toBeGreaterThan(0);
+      expect(new Set(listedAs)).toEqual(new Set([other]));
+    }),
+  );
+
+  it.effect("a project login change re-reads the PR; an unrelated settings change does not", () =>
+    Effect.gen(function* () {
+      const repoDir = yield* makeTempDir("t3code-git-manager-");
+      yield* initRepo(repoDir);
+      yield* runGit(repoDir, ["checkout", "-b", "feature/relogin"]);
+      const remoteDir = yield* createBareRemote();
+      yield* runGit(repoDir, ["remote", "add", "origin", remoteDir]);
+      yield* runGit(repoDir, ["push", "-u", "origin", "feature/relogin"]);
+      const projectId = ProjectId.make("project-owner");
+      const changes = yield* PubSub.unbounded<ServerSettingsValue>();
+      const { manager, providerCalls } = yield* makeManager({
+        settingsChanges: changes,
+        seed: seedProject(projectId, repoDir, 1),
+      });
+      const withSettings = (overrides: Partial<ServerSettingsValue>, login: string) => ({
+        ...DEFAULT_SERVER_SETTINGS,
+        ...overrides,
+        projectSettingsOverrides: {
+          [projectId]: { sourceControlAccounts: { "github.com": login } },
+        },
+      });
+      const lookups = () => listed(providerCalls).length;
+      // Past the short status cache, so only the PR lookup cache can still answer.
+      const statusAgain = TestClock.adjust("2 seconds").pipe(
+        Effect.andThen(manager.status({ cwd: repoDir })),
+      );
+      const publish = (settings: ServerSettingsValue) =>
+        PubSub.publish(changes, settings).pipe(
+          Effect.andThen(Effect.replicateEffect(Effect.yieldNow, 20, { discard: true })),
+        );
+
+      yield* Effect.replicateEffect(Effect.yieldNow, 20, { discard: true });
+      yield* publish(withSettings({}, "work"));
+      yield* manager.status({ cwd: repoDir });
+      const afterFirst = lookups();
+      expect(afterFirst).toBeGreaterThan(0);
+
+      yield* publish(withSettings({ fastWorktreeCheckout: true }, "work"));
+      yield* statusAgain;
+      expect(lookups()).toBe(afterFirst);
+
+      yield* publish(withSettings({}, "home"));
+      yield* statusAgain;
+      expect(lookups()).toBeGreaterThan(afterFirst);
     }),
   );
 

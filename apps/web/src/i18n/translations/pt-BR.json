@@ -23518,5 +23518,49 @@
   "50a571d341413bfd": "runtime container devcontainer docker host auto t3.json ambiente de execução contêiner",
   "36d85d11f5bec0b9": "runtime container devcontainer docker compose exec run in path map mounts panels git hooks executar em mapa de caminhos painéis comandos do host",
   "82282535384a68b7": "preset new devcontainer docker compose container predefinição novo",
-  "a1076c9e3ccf8290": "Este ambiente não é compatível com runtimes. Atualize o T3 Code nele."
+  "a1076c9e3ccf8290": "Este ambiente não é compatível com runtimes. Atualize o T3 Code nele.",
+  "19130e40b85bb7a5": "Conta do GitHub",
+  "46985f905caec9a1": [
+    "Escolha global (",
+    {
+      "t": "RedactedLogin",
+      "i": 1
+    },
+    ")"
+  ],
+  "adaa18d9d45cd8a8": "Escolha global",
+  "599ca8e56dd797e9": [
+    "O login do ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " que este projeto usa em ",
+    {
+      "i": 2,
+      "v": "v"
+    },
+    ". Tem prioridade sobre um token salvo, o login do app e ",
+    {
+      "i": 3,
+      "v": "v"
+    },
+    "."
+  ],
+  "b3bd64fcbe165d89": [
+    "Este login não está conectado ao ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " nesta máquina, então as solicitações do ",
+    {
+      "i": 2,
+      "v": "v"
+    },
+    " para este projeto falham até que ele seja conectado ou outro seja escolhido."
+  ],
+  "6199b7cd604a8549": "Usar a escolha global",
+  "744c4ea36fb108ec": ["Conta ", ["cli"], " ativa"],
+  "5d6028665b68c54f": "gh login conta pessoal trabalho organização por projeto github host"
 }

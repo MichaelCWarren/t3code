@@ -128,6 +128,8 @@ export const ExecutionEnvironmentCapabilities = Schema.Struct({
   secretSourceCheck: Schema.optionalKey(Schema.Boolean),
   /** Serves `runtimes` and `runIn` settings, `server.checkProjectRuntime` and `server.detectProjectRuntime`. */
   projectRuntimeSettings: Schema.optionalKey(Schema.Boolean),
+  /** Older servers keep the `sourceControlAccounts` key but ignore it, so clients hide the picker where this is absent. */
+  projectSourceControlAccounts: Schema.optionalKey(Schema.Boolean),
   projectWorktreeCleanup: Schema.optionalKey(Schema.Boolean),
   settledWorktreeCleanup: Schema.optionalKey(Schema.Boolean),
   worktreesDirectory: Schema.optionalKey(Schema.Boolean),

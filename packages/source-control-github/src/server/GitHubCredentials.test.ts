@@ -3,12 +3,19 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "@effect/vitest"
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
+import * as Option from "effect/Option";
 import * as Redacted from "effect/Redacted";
 import { HttpClient } from "effect/http";
 import { ChildProcessSpawner } from "effect/process";
 
-import { DEFAULT_SERVER_SETTINGS, SecretProviderId, SecretProviderKind } from "@t3tools/contracts";
-import type * as SourceControlHost from "@t3tools/source-control-core/server/SourceControlHost";
+import {
+  DEFAULT_SERVER_SETTINGS,
+  ProjectId,
+  SecretProviderId,
+  SecretProviderKind,
+  ServerSettingsError,
+} from "@t3tools/contracts";
+import * as SourceControlHost from "@t3tools/source-control-core/server/SourceControlHost";
 import { applyServerSettingsPatch } from "@t3tools/shared/serverSettings";
 import * as TestSourceControlHost from "@t3tools/source-control-testing/TestSourceControlHost";
 import * as GitHubCredentials from "./GitHubCredentials.ts";
@@ -22,6 +29,8 @@ const TOKEN_VARIABLES = [
 
 const ENTERPRISE_TOKEN_VARIABLES = ["GH_ENTERPRISE_TOKEN", "GITHUB_ENTERPRISE_TOKEN"] as const;
 
+const PROJECT = ProjectId.make("project-1");
+
 const hostSettings = (
   hosts: Record<string, { readonly account?: string; readonly enabled?: boolean }>,
 ) =>
@@ -34,6 +43,8 @@ function harness(
   signedOut: ReadonlyArray<string> = [],
   tokens: Record<string, string> = {},
   activeLogin: string | null = "personal",
+  projectAccounts: Record<string, string> = {},
+  settingsReadFails = false,
 ) {
   const calls: Array<ReadonlyArray<string>> = [];
   const run: SourceControlHost.SourceControlHost["Service"]["process"]["run"] = (input) =>
@@ -86,11 +97,25 @@ function harness(
         stderrTruncated: false,
       };
     });
-  const layer = GitHubCredentials.layer.pipe(
+  const credentialsLayer = settingsReadFails
+    ? GitHubCredentials.layer.pipe(
+        Layer.updateService(SourceControlHost.SourceControlHost, (host) => ({
+          ...host,
+          settings: {
+            ...host.settings,
+            get: Effect.fail(
+              new ServerSettingsError({ settingsPath: "settings.json", operation: "read-file" }),
+            ),
+          },
+        })),
+      )
+    : GitHubCredentials.layer;
+  const layer = credentialsLayer.pipe(
     Layer.provideMerge(
       TestSourceControlHost.layer({
         settings: applyServerSettingsPatch(DEFAULT_SERVER_SETTINGS, {
           sourceControlHosts: { github: { hosts: hostSettings(hosts), tokens } },
+          projectSettingsOverrides: { [PROJECT]: { sourceControlAccounts: projectAccounts } },
         }),
         process: { run },
       }),
@@ -257,5 +282,91 @@ describe("GitHubCredentials", () => {
       }
       expect(calls).toEqual([]);
     }).pipe(Effect.provide(layer));
+  });
+
+  describe("project", () => {
+    const inProject = Effect.provideService(SourceControlHost.Project, PROJECT);
+
+    it.effect(
+      "hands over the project's login, ignoring the environment and the active login",
+      () => {
+        vi.stubEnv("GH_TOKEN", "from-env");
+        const { layer, calls } = harness({}, [], {}, "personal", { "github.com": "work" });
+        return Effect.gen(function* () {
+          const credentials = yield* GitHubCredentials.GitHubCredentials;
+          expect(Option.isNone(yield* credentials.project("GitHub.com"))).toBe(true);
+          expect(calls).toEqual([]);
+
+          const credential = Option.getOrThrow(
+            yield* credentials.project("GitHub.com").pipe(inProject),
+          );
+          expect(Redacted.value(credential.token)).toBe("token-for-work");
+          expect(credential.source).toBe("project");
+          expect(credential.account).toBe("work");
+          expect(calls).toEqual([["auth", "token", "--hostname", "github.com", "--user", "work"]]);
+        }).pipe(Effect.provide(layer));
+      },
+    );
+
+    it.effect("fails for a login gh does not know, without falling back to another account", () => {
+      const { layer, calls } = harness({}, ["gone"], {}, "personal", { "github.com": "gone" });
+      return Effect.gen(function* () {
+        const credentials = yield* GitHubCredentials.GitHubCredentials;
+        const error = yield* Effect.flip(credentials.project("github.com").pipe(inProject));
+        expect(error).toMatchObject({ _tag: "GitHubNotSignedInError", account: "gone" });
+        expect(error.message).toContain("gone");
+        expect(error.message).toContain("this project");
+        expect(calls).toEqual([["auth", "token", "--hostname", "github.com", "--user", "gone"]]);
+      }).pipe(Effect.provide(layer));
+    });
+
+    it.effect("fails when the project's settings cannot be read, without falling back", () => {
+      vi.stubEnv("GH_TOKEN", "from-env");
+      const { layer, calls } = harness({}, [], {}, "personal", {}, true);
+      return Effect.gen(function* () {
+        const credentials = yield* GitHubCredentials.GitHubCredentials;
+        const error = yield* Effect.flip(credentials.project("github.com").pipe(inProject));
+        expect(error).toMatchObject({
+          _tag: "GitHubProjectAccountUnreadableError",
+          host: "github.com",
+        });
+        expect(error.message).toContain("this project");
+        expect(calls).toEqual([]);
+      }).pipe(Effect.provide(layer));
+    });
+
+    it.effect("refuses a login that is not a login before it reaches gh", () => {
+      const { layer, calls } = harness({}, [], {}, "personal", { "github.com": "--help" });
+      return Effect.gen(function* () {
+        const credentials = yield* GitHubCredentials.GitHubCredentials;
+        const error = yield* Effect.flip(credentials.project("github.com").pipe(inProject));
+        expect(error._tag).toBe("GitHubNotSignedInError");
+        expect(calls).toEqual([]);
+      }).pipe(Effect.provide(layer));
+    });
+
+    it.effect("asks gh again after invalidate drops the project's cached token", () => {
+      const { layer, calls } = harness({}, [], {}, "personal", { "github.com": "work" });
+      return Effect.gen(function* () {
+        const credentials = yield* GitHubCredentials.GitHubCredentials;
+        yield* credentials.project("github.com").pipe(inProject);
+        yield* credentials.project("github.com").pipe(inProject);
+        expect(calls).toHaveLength(1);
+        yield* credentials.invalidate("github.com").pipe(inProject);
+        yield* credentials.project("github.com").pipe(inProject);
+        expect(calls).toHaveLength(2);
+      }).pipe(Effect.provide(layer));
+    });
+
+    it("names the project's login in the access hint, never the token", () => {
+      const hint = GitHubCredentials.credentialAccessHint({
+        host: "github.com",
+        source: "project",
+        account: "work",
+      });
+      expect(hint).toContain("work");
+      expect(hint).toContain("this project");
+      expect(hint).toContain("Settings → Source control & issues");
+    });
   });
 });

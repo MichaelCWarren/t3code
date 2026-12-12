@@ -311,7 +311,11 @@ export function planScopedSettingsPatch(
   scope: ResolvedSettingsScope,
   environments: readonly ScopedSettingsEnvironment[],
   patch: ScopedSettingsPatch,
-  options?: { readonly deviceOnly?: boolean },
+  options?: {
+    readonly deviceOnly?: boolean;
+    /** The host a `sourceControlAccounts` patch edits; leaving it out of the patch clears it. */
+    readonly accountHost?: string | undefined;
+  },
 ) {
   const isProjectScope = scope.kind === "project" || scope.kind === "checkout";
   const refusesClientKeys = isProjectScope && options?.deviceOnly !== true;
@@ -364,6 +368,19 @@ export function planScopedSettingsPatch(
                   !isNullableProjectSettingsOverride(key as ProjectScopedServerSettingKey)
                 ) {
                   delete next[key];
+                  continue;
+                }
+                if (key === "sourceControlAccounts") {
+                  const accounts = {
+                    ...Object.fromEntries(
+                      Object.entries(current.sourceControlAccounts ?? {}).filter(
+                        ([host]) => host !== options?.accountHost,
+                      ),
+                    ),
+                    ...serverPatch.sourceControlAccounts,
+                  };
+                  if (Object.keys(accounts).length === 0) delete next[key];
+                  else next[key] = accounts;
                   continue;
                 }
                 const base: unknown = effective[key as keyof ServerSettings];

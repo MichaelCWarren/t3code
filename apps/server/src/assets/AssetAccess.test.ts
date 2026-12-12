@@ -8,6 +8,7 @@ import {
   AssetCreateUrlInput,
   AssetCreateUrlResult,
   AssetPreviewTypeValidationError,
+  ProjectId,
   SOURCE_CONTROL_MEDIA_ASSET,
   ThreadId,
   TurnItemId,
@@ -32,6 +33,8 @@ import * as WorkspacePreviewRevisions from "./WorkspacePreviewRevisions.ts";
 import * as ServerSecretStore from "../auth/ServerSecretStore.ts";
 import * as ServerConfig from "../config.ts";
 import * as Orchestrator from "../orchestration-v2/Orchestrator.ts";
+import * as ProjectStore from "../orchestration-v2/ProjectStore.ts";
+import * as ServerSettings from "../serverSettings.ts";
 import * as ProjectFaviconResolver from "../project/ProjectFaviconResolver.ts";
 import * as T3ProjectFileLoader from "../project/T3ProjectFileLoader.ts";
 import * as WorkspacePaths from "../workspace/WorkspacePaths.ts";
@@ -41,6 +44,7 @@ import * as NativeAppIconResolver from "./NativeAppIconResolver.ts";
 import * as RepositoryIdentityResolver from "../project/RepositoryIdentityResolver.ts";
 import { symlinksSupported } from "@t3tools/shared/testing/symlinks";
 import * as FeatureFlags from "@t3tools/shared/FeatureFlags";
+import * as SourceControlHost from "@t3tools/source-control-core/server/SourceControlHost";
 import * as SourceControlRateLimit from "@t3tools/source-control-core/server/SourceControlRateLimit";
 import * as GitHubDriver from "@t3tools/source-control-github/server/driver";
 import * as TanStackSourceDriver from "@t3tools/source-control-tanstack-source/server/driver";
@@ -155,6 +159,8 @@ const layerTest = Layer.mergeAll(
       ),
   }),
   layerConfig,
+  ServerSettings.ServerSettingsService.layerTest(),
+  Layer.mock(ProjectStore.ProjectStoreV2)({}),
   WorkspacePaths.layer,
   ProjectFaviconResolver.layer.pipe(
     Layer.provide(WorkspacePaths.layer),
@@ -1587,6 +1593,108 @@ describe("AssetAccess", () => {
       yield* sourceControlMediaResponse({ ...asset, repository: "enterprise/private" }, {});
       expect(fetched.at(-1)?.repository).toBe("enterprise/private");
     }).pipe(Effect.provide(Layer.mergeAll(layerTest, layerDrivers, layerIdentities)));
+  });
+
+  describe("PR images use the project login only when one project matches", () => {
+    const work = ProjectId.make("project-work");
+    const other = ProjectId.make("project-other");
+    const media = sourceControlDefinitions.mediaUrl(
+      "https://github.com/owner/repo/blob/main/docs/shot.png",
+    )!;
+    const asset = {
+      kind: "source-control-media" as const,
+      url: media.fetchUrl,
+      cwd: "/elsewhere",
+      repository: "Owner/Repo",
+      expiresAt: Number.MAX_SAFE_INTEGER,
+    };
+    const run = (input: {
+      readonly accounts: Record<string, string> | undefined;
+      readonly roots: Record<string, string>;
+    }) => {
+      const recorded: Array<ProjectId | null> = [];
+      let listed = 0;
+      const layer = Layer.mergeAll(
+        Layer.succeed(
+          BuiltInDrivers.SourceControlDrivers,
+          BuiltInDrivers.fromInstances([
+            fakeSourceControlDriverInstance(media.definition.kind, {
+              pullRequests: null,
+              fetchMedia: (request) =>
+                Effect.gen(function* () {
+                  recorded.push(yield* SourceControlHost.Project);
+                  return HttpClientResponse.fromWeb(
+                    HttpClientRequest.get(request.url),
+                    new Response("bytes", { status: 200 }),
+                  );
+                }),
+            }),
+          ]),
+        ),
+        ServerSettings.ServerSettingsService.layerTest({
+          projectSettingsOverrides:
+            input.accounts === undefined
+              ? {}
+              : { [work]: { sourceControlAccounts: input.accounts } },
+        }),
+        Layer.mock(ProjectStore.ProjectStoreV2)({
+          listShells: () =>
+            Effect.sync(() => {
+              listed++;
+              return Object.entries(input.roots).map(([id, workspaceRoot]) => ({
+                id: ProjectId.make(id),
+                workspaceRoot,
+                trackedFolders: [],
+              })) as never;
+            }),
+        }),
+        Layer.mock(RepositoryIdentityResolver.RepositoryIdentityResolver)({
+          resolve: (path) =>
+            Effect.succeed({
+              canonicalKey: `github.com/${path.slice(1)}`,
+              locator: { source: "git-remote", remoteName: "origin", remoteUrl: "" },
+              provider: media.definition.kind,
+              owner: "owner",
+              name: "repo",
+            }),
+        }),
+      );
+      return Effect.gen(function* () {
+        yield* sourceControlMediaResponse(asset, {});
+        return { recorded, listed };
+      }).pipe(Effect.provide(Layer.provideMerge(layer, layerTest)));
+    };
+
+    it.effect("runs as the one project whose repository the image belongs to", () =>
+      Effect.gen(function* () {
+        const result = yield* run({
+          accounts: { "github.com": "work" },
+          roots: { [work]: "/Owner/Repo", [other]: "/owner/else" },
+        });
+        expect(result.recorded).toEqual([work]);
+      }),
+    );
+
+    it.effect("runs as no project when two projects share the repository", () =>
+      Effect.gen(function* () {
+        const result = yield* run({
+          accounts: { "github.com": "work" },
+          roots: { [work]: "/owner/repo", [other]: "/OWNER/repo" },
+        });
+        expect(result.recorded).toEqual([null]);
+      }),
+    );
+
+    it.effect("lists no projects when none names a login for the host", () =>
+      Effect.gen(function* () {
+        const result = yield* run({
+          accounts: { "gitlab.com": "work" },
+          roots: { [work]: "/owner/repo" },
+        });
+        expect(result.recorded).toEqual([null]);
+        expect(result.listed).toBe(0);
+      }),
+    );
   });
 
   it.effect("refuses media no host keeps behind a credential, without echoing the URL", () =>

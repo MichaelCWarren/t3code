@@ -22311,5 +22311,49 @@
   "50a571d341413bfd": "runtime container devcontainer docker host auto t3.json 런타임 컨테이너 호스트 자동",
   "36d85d11f5bec0b9": "runtime container devcontainer docker compose exec run in path map mounts panels git hooks 런타임 실행 위치 경로 매핑 패널 호스트 명령",
   "82282535384a68b7": "preset new devcontainer docker compose container 프리셋 새로 만들기",
-  "a1076c9e3ccf8290": "이 환경은 런타임을 지원하지 않습니다. 해당 환경의 T3 Code를 업데이트하세요."
+  "a1076c9e3ccf8290": "이 환경은 런타임을 지원하지 않습니다. 해당 환경의 T3 Code를 업데이트하세요.",
+  "19130e40b85bb7a5": "GitHub 계정",
+  "46985f905caec9a1": [
+    "전역 선택 (",
+    {
+      "t": "RedactedLogin",
+      "i": 1
+    },
+    ")"
+  ],
+  "adaa18d9d45cd8a8": "전역 선택",
+  "599ca8e56dd797e9": [
+    "이 프로젝트가 ",
+    {
+      "i": 2,
+      "v": "v"
+    },
+    " 에서 사용하는 ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " 로그인입니다. 저장된 토큰, 앱 로그인, ",
+    {
+      "i": 3,
+      "v": "v"
+    },
+    " 보다 우선합니다."
+  ],
+  "b3bd64fcbe165d89": [
+    "이 로그인은 이 컴퓨터의 ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " 에 로그인되어 있지 않아, 로그인하거나 다른 계정을 고를 때까지 이 프로젝트의 ",
+    {
+      "i": 2,
+      "v": "v"
+    },
+    " 요청이 실패합니다."
+  ],
+  "6199b7cd604a8549": "전역 선택 사용",
+  "744c4ea36fb108ec": ["활성 ", ["cli"], " 계정"],
+  "5d6028665b68c54f": "gh 로그인 계정 개인 업무 조직 프로젝트별 github 호스트"
 }

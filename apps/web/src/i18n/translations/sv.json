@@ -23351,5 +23351,49 @@
   "50a571d341413bfd": "runtime container devcontainer docker host auto t3.json körmiljö värd",
   "36d85d11f5bec0b9": "runtime container devcontainer docker compose exec run in path map mounts panels git hooks kör i sökvägsmappning paneler värdkommandon",
   "82282535384a68b7": "preset new devcontainer docker compose container förinställning ny",
-  "a1076c9e3ccf8290": "Den här miljön stöder inte runtimes. Uppdatera T3 Code på den."
+  "a1076c9e3ccf8290": "Den här miljön stöder inte runtimes. Uppdatera T3 Code på den.",
+  "19130e40b85bb7a5": "GitHub-konto",
+  "46985f905caec9a1": [
+    "Globalt val (",
+    {
+      "t": "RedactedLogin",
+      "i": 1
+    },
+    ")"
+  ],
+  "adaa18d9d45cd8a8": "Globalt val",
+  "599ca8e56dd797e9": [
+    "Inloggningen för ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " som det här projektet använder på ",
+    {
+      "i": 2,
+      "v": "v"
+    },
+    ". Den går före en sparad token, appinloggningen och ",
+    {
+      "i": 3,
+      "v": "v"
+    },
+    "."
+  ],
+  "b3bd64fcbe165d89": [
+    "Den här inloggningen är inte inloggad i ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " på den här datorn, så ",
+    {
+      "i": 2,
+      "v": "v"
+    },
+    "-förfrågningar för projektet misslyckas tills den loggas in eller en annan väljs."
+  ],
+  "6199b7cd604a8549": "Använd globalt val",
+  "744c4ea36fb108ec": ["Aktivt ", ["cli"], " -konto"],
+  "5d6028665b68c54f": "gh inloggning konto personligt arbete organisation per projekt github värd"
 }

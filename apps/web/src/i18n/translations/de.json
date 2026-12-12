@@ -23585,5 +23585,49 @@
   "50a571d341413bfd": "runtime container devcontainer docker host auto t3.json laufzeit umgebung",
   "36d85d11f5bec0b9": "runtime container devcontainer docker compose exec run in path map mounts panels git hooks laufzeit ausführen pfadzuordnung host befehle",
   "82282535384a68b7": "preset new devcontainer docker compose container vorlage neu",
-  "a1076c9e3ccf8290": "Diese Umgebung unterstützt keine Runtimes. Aktualisiere T3 Code darauf."
+  "a1076c9e3ccf8290": "Diese Umgebung unterstützt keine Runtimes. Aktualisiere T3 Code darauf.",
+  "19130e40b85bb7a5": "GitHub-Konto",
+  "46985f905caec9a1": [
+    "Globale Auswahl (",
+    {
+      "t": "RedactedLogin",
+      "i": 1
+    },
+    ")"
+  ],
+  "adaa18d9d45cd8a8": "Globale Auswahl",
+  "599ca8e56dd797e9": [
+    "Das ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    "-Login, das dieses Projekt auf ",
+    {
+      "i": 2,
+      "v": "v"
+    },
+    " verwendet. Es hat Vorrang vor einem gespeicherten Token, der App-Anmeldung und ",
+    {
+      "i": 3,
+      "v": "v"
+    },
+    "."
+  ],
+  "b3bd64fcbe165d89": [
+    "Dieses Login ist auf diesem Rechner nicht bei ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " angemeldet. ",
+    {
+      "i": 2,
+      "v": "v"
+    },
+    "-Anfragen für dieses Projekt schlagen fehl, bis es angemeldet oder ein anderes gewählt ist."
+  ],
+  "6199b7cd604a8549": "Globale Auswahl verwenden",
+  "744c4ea36fb108ec": ["Aktives ", ["cli"], " Konto"],
+  "5d6028665b68c54f": "gh login konto persönlich arbeit organisation pro projekt github host"
 }

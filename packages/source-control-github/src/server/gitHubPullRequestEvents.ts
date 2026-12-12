@@ -10,6 +10,7 @@ import * as Stream from "effect/Stream";
 import * as Sse from "effect/encoding/Sse";
 import { HttpClient, HttpClientRequest } from "effect/http";
 
+import * as SourceControlHost from "@t3tools/source-control-core/server/SourceControlHost";
 import * as GitHubRest from "./GitHubRest.ts";
 
 /** Readers fetch the pull request on every event, so check suites' conclusions go unused. */
@@ -280,6 +281,9 @@ export const make = Effect.gen(function* () {
         Effect.map((app) => (Option.isSome(app) ? subscribed() : Stream.empty)),
         Effect.orElseSucceed(() => Stream.empty),
       ),
+    ).pipe(
+      // The subscription belongs to the app sign-in, so a project's personal token must not reach it.
+      Stream.provideService(SourceControlHost.Project, null),
     );
   };
 });

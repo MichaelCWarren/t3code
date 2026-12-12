@@ -1,5 +1,6 @@
 import type {
   GitCommandError,
+  ProjectId,
   ServerSettings,
   ServerSettingsError,
   ServerSettingsPatch,
@@ -10,8 +11,24 @@ import type {
   VcsSwitchRefResult,
 } from "@t3tools/contracts";
 import * as Context from "effect/Context";
-import type * as Effect from "effect/Effect";
+import * as Effect from "effect/Effect";
 import type * as ChildProcessSpawner from "effect/process/ChildProcessSpawner";
+
+/** The project a source control call runs for, which drivers read per-project settings from, and null outside a project. */
+export const Project = Context.Reference<ProjectId | null>(
+  "@t3tools/source-control-core/server/SourceControlHost/Project",
+  { defaultValue: () => null },
+);
+
+/**
+ * Always sets the project, so an outer one cannot leak in. A project without a login reads as the
+ * global account, so it runs as none: naming it would only split GraphQL batches.
+ */
+export const provideProject = <A, E, R>(
+  effect: Effect.Effect<A, E, R>,
+  projectId: ProjectId | null,
+  login: string | null,
+) => Effect.provideService(effect, Project, login === null ? null : projectId);
 
 export interface SourceControlProcessInput {
   readonly operation: string;

@@ -596,13 +596,18 @@ export const make = Effect.gen(function* () {
     projectId: ProjectId,
     input: Pick<
       ProjectUpdateInput,
-      "scripts" | "defaultModelSelection" | "defaultThreadEnvMode" | "autoPull"
+      | "scripts"
+      | "defaultModelSelection"
+      | "defaultThreadEnvMode"
+      | "autoPull"
+      | "sourceControlAccounts"
     >,
   ) =>
     input.scripts === undefined &&
     input.defaultModelSelection === undefined &&
     input.defaultThreadEnvMode === undefined &&
-    input.autoPull === undefined
+    input.autoPull === undefined &&
+    input.sourceControlAccounts === undefined
       ? Effect.void
       : serverSettings.getSettings.pipe(
           // A patch replaces the project's whole entry, so its other overrides are carried over.
@@ -621,6 +626,16 @@ export const make = Effect.gen(function* () {
             // A cleared project default inherits the machine's setting again.
             if (input.defaultModelSelection === null) delete entry.defaultModelSelection;
             if (input.defaultThreadEnvMode === null) delete entry.defaultThreadEnvMode;
+            if (input.sourceControlAccounts !== undefined) {
+              const accounts: Record<string, string> = { ...entry.sourceControlAccounts };
+              for (const [host, login] of Object.entries(input.sourceControlAccounts)) {
+                if (login === null) delete accounts[host];
+                else accounts[host] = login;
+              }
+              // An empty map is never stored, so it means "inherit".
+              if (Object.keys(accounts).length === 0) delete entry.sourceControlAccounts;
+              else entry.sourceControlAccounts = accounts;
+            }
             return serverSettings.updateSettings({
               projectSettingsOverrides: { [projectId]: entry },
             });

@@ -337,6 +337,117 @@ describe("scoped settings writes", () => {
     });
   });
 
+  it("edits one host of a single project's accounts map", () => {
+    const withAccounts = (sourceControlAccounts: Record<string, string>) =>
+      environment("Server", {
+        settings: {
+          projectSettingsOverrides: {
+            [projectId]: { sourceControlAccounts, defaultAutoPull: true },
+          },
+        },
+      });
+    const overrideAfter = (
+      accounts: Record<string, string>,
+      patch: ServerSettingsPatch,
+      accountHost: string,
+    ) =>
+      planScopedSettingsPatch(checkout, [withAccounts(accounts)], patch, { accountHost })
+        .serverWrites[0]?.patch.projectSettingsOverrides?.[projectId];
+    const both = { "github.com": "work", "ghe.acme.test": "me" };
+
+    expect(
+      overrideAfter(both, { sourceControlAccounts: { "github.com": "personal" } }, "github.com"),
+    ).toEqual({
+      sourceControlAccounts: { "github.com": "personal", "ghe.acme.test": "me" },
+      defaultAutoPull: true,
+    });
+    expect(overrideAfter(both, { sourceControlAccounts: {} }, "github.com")).toEqual({
+      sourceControlAccounts: { "ghe.acme.test": "me" },
+      defaultAutoPull: true,
+    });
+    const cleared = overrideAfter(
+      { "github.com": "work" },
+      { sourceControlAccounts: {} },
+      "github.com",
+    );
+    expect(cleared).toEqual({ defaultAutoPull: true });
+    expect(cleared).not.toHaveProperty("sourceControlAccounts");
+  });
+
+  const projectAccountsAfter = (
+    serverAccounts: Record<string, string> | undefined,
+    laptopAccounts: Record<string, string> | undefined,
+    patch: ServerSettingsPatch,
+    accountHost: string,
+  ) => {
+    const withAccounts = (
+      id: string,
+      memberId: ProjectId,
+      sourceControlAccounts: Record<string, string> | undefined,
+    ) =>
+      environment(id, {
+        settings: {
+          projectSettingsOverrides:
+            sourceControlAccounts === undefined ? {} : { [memberId]: { sourceControlAccounts } },
+        },
+      });
+    return planScopedSettingsPatch(
+      project,
+      [
+        withAccounts("Server", projectId, serverAccounts),
+        withAccounts("Laptop", laptopProjectId, laptopAccounts),
+      ],
+      patch,
+      { accountHost },
+    ).serverWrites.map((write) => Object.values(write.patch.projectSettingsOverrides ?? {})[0]);
+  };
+
+  it("changes only the edited host in each project's accounts map", () => {
+    const p1 = { "github.com": "alice", "ghe.corp": "bob" };
+    const p2 = { "ghe.corp": "carol" };
+
+    expect(
+      projectAccountsAfter(
+        p1,
+        p2,
+        { sourceControlAccounts: { "github.com": "dave" } },
+        "github.com",
+      ),
+    ).toEqual([
+      { sourceControlAccounts: { "github.com": "dave", "ghe.corp": "bob" } },
+      { sourceControlAccounts: { "github.com": "dave", "ghe.corp": "carol" } },
+    ]);
+    expect(projectAccountsAfter(p1, p2, { sourceControlAccounts: {} }, "ghe.corp")).toEqual([
+      { sourceControlAccounts: { "github.com": "alice" } },
+      {},
+    ]);
+  });
+
+  it("clears a mixed host in every project when picking the global choice", () => {
+    expect(
+      projectAccountsAfter(
+        { "ghe.corp": "bob" },
+        { "github.com": "work" },
+        { sourceControlAccounts: {} },
+        "github.com",
+      ),
+    ).toEqual([{ sourceControlAccounts: { "ghe.corp": "bob" } }, {}]);
+  });
+
+  it("sets a mixed host in every project when picking the first project's login", () => {
+    expect(
+      projectAccountsAfter(
+        { "github.com": "alice" },
+        { "github.com": "work" },
+        { sourceControlAccounts: { "github.com": "alice" } },
+        "github.com",
+      ),
+    ).toEqual([
+      { sourceControlAccounts: { "github.com": "alice" } },
+      { sourceControlAccounts: { "github.com": "alice" } },
+    ]);
+  });
+
   it("keeps each project's other cleanup rules when changing one rule across machines", () => {
     const machine = environment("Laptop", {
       settings: {

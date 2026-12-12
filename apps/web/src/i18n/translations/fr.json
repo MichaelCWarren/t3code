@@ -23626,5 +23626,49 @@
   "50a571d341413bfd": "runtime container devcontainer docker host auto t3.json environnement d’exécution hôte",
   "36d85d11f5bec0b9": "runtime container devcontainer docker compose exec run in path map mounts panels git hooks exécuter dans correspondance de chemins panneaux commandes hôte",
   "82282535384a68b7": "preset new devcontainer docker compose container préréglage nouveau",
-  "a1076c9e3ccf8290": "Cet environnement ne prend pas en charge les runtimes. Mettez à jour T3 Code dessus."
+  "a1076c9e3ccf8290": "Cet environnement ne prend pas en charge les runtimes. Mettez à jour T3 Code dessus.",
+  "19130e40b85bb7a5": "Compte GitHub",
+  "46985f905caec9a1": [
+    "Choix global (",
+    {
+      "t": "RedactedLogin",
+      "i": 1
+    },
+    ")"
+  ],
+  "adaa18d9d45cd8a8": "Choix global",
+  "599ca8e56dd797e9": [
+    "L'identifiant ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " que ce projet utilise sur ",
+    {
+      "i": 2,
+      "v": "v"
+    },
+    ". Il passe avant un jeton enregistré, la connexion de l'app et ",
+    {
+      "i": 3,
+      "v": "v"
+    },
+    "."
+  ],
+  "b3bd64fcbe165d89": [
+    "Cet identifiant n'est pas connecté à ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " sur cette machine : les requêtes ",
+    {
+      "i": 2,
+      "v": "v"
+    },
+    " pour ce projet échouent tant qu'il n'est pas connecté ou qu'un autre n'est pas choisi."
+  ],
+  "6199b7cd604a8549": "Utiliser le choix global",
+  "744c4ea36fb108ec": ["Compte ", ["cli"], " actif"],
+  "5d6028665b68c54f": "gh identifiant compte personnel travail organisation par projet github hôte"
 }

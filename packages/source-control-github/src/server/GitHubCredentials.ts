@@ -13,6 +13,7 @@ import * as Redacted from "effect/Redacted";
 import * as Schema from "effect/Schema";
 
 import * as HostProcess from "@t3tools/shared/HostProcess";
+import { resolveProjectSourceControlAccount } from "@t3tools/shared/projectSettings";
 
 import * as SourceControlHost from "@t3tools/source-control-core/server/SourceControlHost";
 import { readSourceControlHostSettings } from "@t3tools/source-control-core/shared/definition";
@@ -34,7 +35,7 @@ export const GH_PROCESS_CONCURRENCY = { key: "gh", limit: 4 } as const;
 const TOKEN_TTL = Duration.minutes(5);
 const MISSING_TTL = Duration.seconds(10);
 
-export const GitHubCredentialSource = Schema.Literals(["settings", "app", "env", "gh"]);
+export const GitHubCredentialSource = Schema.Literals(["settings", "app", "env", "gh", "project"]);
 export type GitHubCredentialSource = typeof GitHubCredentialSource.Type;
 
 export interface GitHubCredential {
@@ -75,9 +76,11 @@ export function credentialAccessHint(input: {
     case "settings":
       return `T3 Code used the token saved in Settings for ${host}${as}. If another account can see it, replace the token in ${SETTINGS}.`;
     case "env":
-      return `T3 Code used the server's environment token for ${host}${as}, which outranks the account picked in ${SETTINGS}. If another account can see it, change or unset that token.`;
+      return `T3 Code used the server's environment token for ${host}${as}, which outranks the account picked in ${SETTINGS}, but not an account picked for this project. If another account can see it, change or unset that token.`;
     case "app":
       return `T3 Code used its ${GitHubClient.APP_SIGN_IN.appName} sign-in for ${host}${as}, which reaches only repositories where the app is installed. Change how T3 Code signs in under ${SETTINGS}.`;
+    case "project":
+      return `T3 Code used ${account === undefined ? "the gh account this project picks" : `the gh account ${account}, which this project picks`} for ${host}. If another account can see it, pick that account for this project in ${SETTINGS}, in the project's settings.`;
     case undefined:
       return `If another GitHub account can see it, pick that account in ${SETTINGS}.`;
   }
@@ -94,9 +97,16 @@ export class GitHubCliMissingError extends Schema.TaggedError<GitHubCliMissingEr
 
 export class GitHubNotSignedInError extends Schema.TaggedError<GitHubNotSignedInError>()(
   "GitHubNotSignedInError",
-  { host: Schema.String, account: Schema.optional(Schema.String) },
+  {
+    host: Schema.String,
+    account: Schema.optional(Schema.String),
+    project: Schema.optional(Schema.Boolean),
+  },
 ) {
   override get message(): string {
+    if (this.project === true) {
+      return `No GitHub credential for ${this.account} on ${this.host}, the account this project uses: run \`gh auth login --hostname ${this.host}\` for that account, or pick another for this project in Settings → Source control & issues.`;
+    }
     return this.account === undefined
       ? `No GitHub credential for ${this.host}: run \`gh auth login --hostname ${this.host}\`.`
       : `No GitHub credential for ${this.account} on ${this.host}: run \`gh auth login --hostname ${this.host}\` for that account or pick another in Settings → Source control & issues.`;
@@ -130,12 +140,22 @@ export class GitHubCliTimeoutError extends Schema.TaggedError<GitHubCliTimeoutEr
   }
 }
 
+export class GitHubProjectAccountUnreadableError extends Schema.TaggedError<GitHubProjectAccountUnreadableError>()(
+  "GitHubProjectAccountUnreadableError",
+  { host: Schema.String, cause: Schema.Defect() },
+) {
+  override get message(): string {
+    return `Could not read which GitHub account this project uses for ${this.host} from its settings. Try again.`;
+  }
+}
+
 export type GitHubCredentialUnavailableError =
   | GitHubCliMissingError
   | GitHubNotSignedInError
   | GitHubHostDisabledError
   | GitHubCliFailedError
   | GitHubCliTimeoutError
+  | GitHubProjectAccountUnreadableError
   | SettingsSecretUnresolvedError;
 
 export class GitHubCredentials extends Context.Service<
@@ -144,13 +164,17 @@ export class GitHubCredentials extends Context.Service<
     readonly get: (
       host: string,
     ) => Effect.Effect<GitHubCredential, GitHubCredentialUnavailableError>;
-    /** The token saved in Settings for `host`, which outranks every other source. */
+    /** The token saved in Settings for `host`, which outranks every source but the project's gh login. */
     readonly saved: (
       host: string,
     ) => Effect.Effect<
       Option.Option<GitHubCredential>,
       GitHubHostDisabledError | GitHubNotSignedInError | SettingsSecretUnresolvedError
     >;
+    /** The token of the gh login the current project picks for `host`; none when it picks none. */
+    readonly project: (
+      host: string,
+    ) => Effect.Effect<Option.Option<GitHubCredential>, GitHubCredentialUnavailableError>;
     readonly fingerprint: (host: string, token: string) => Effect.Effect<string>;
     readonly invalidate: (host: string) => Effect.Effect<void>;
   }
@@ -332,9 +356,9 @@ export const make = Effect.gen(function* () {
     } satisfies GitHubCredential;
   });
 
-  const cache = yield* Cache.makeWith(lookup, {
+  const cacheOptions = {
     capacity: 32,
-    timeToLive: (exit) =>
+    timeToLive: (exit: Exit.Exit<unknown, GitHubCredentialUnavailableError>) =>
       Exit.isSuccess(exit)
         ? TOKEN_TTL
         : Exit.findErrorOption(exit).pipe(
@@ -345,6 +369,39 @@ export const make = Effect.gen(function* () {
             )
           ? Duration.zero
           : MISSING_TTL,
+  };
+
+  const cache = yield* Cache.makeWith(lookup, cacheOptions);
+
+  const projectLookup = Effect.fn("GitHubCredentials.projectLookup")(function* (key: string) {
+    const [host = key, login = ""] = key.split("\u0000");
+    // Never the env token or the active login: a project that names an account gets that account or an error.
+    const token = yield* fromGh(host, login).pipe(
+      Effect.mapError((error) =>
+        error._tag === "GitHubNotSignedInError"
+          ? new GitHubNotSignedInError({ host, account: login, project: true })
+          : error,
+      ),
+    );
+    return {
+      host,
+      token: Redacted.make(token),
+      source: "project",
+      account: login,
+      fingerprint: yield* fingerprintOf(host, token),
+    } satisfies GitHubCredential;
+  });
+
+  const projectCache = yield* Cache.makeWith(projectLookup, cacheOptions);
+
+  const projectLogin = Effect.fn("GitHubCredentials.projectLogin")(function* (host: string) {
+    const projectId = yield* SourceControlHost.Project;
+    if (projectId === null) return undefined;
+    return yield* sourceControlHost.settings.get.pipe(
+      Effect.map((settings) => resolveProjectSourceControlAccount(settings, projectId, host)),
+      // Reading no login would hand the request to another account.
+      Effect.mapError((cause) => new GitHubProjectAccountUnreadableError({ host, cause })),
+    );
   });
 
   const saved = Effect.fn("GitHubCredentials.saved")(function* (rawHost: string) {
@@ -363,6 +420,20 @@ export const make = Effect.gen(function* () {
     });
   });
 
+  const project = Effect.fn("GitHubCredentials.project")(function* (rawHost: string) {
+    const host = normalizeHost(rawHost);
+    const login = yield* projectLogin(host);
+    if (login === undefined) return Option.none<GitHubCredential>();
+    if (!isGitHubHost(host)) return yield* new GitHubNotSignedInError({ host });
+    if ((yield* hostChoice(host))?.enabled === false) {
+      return yield* new GitHubHostDisabledError({ host });
+    }
+    if (!LOGIN.test(login)) {
+      return yield* new GitHubNotSignedInError({ host, account: login, project: true });
+    }
+    return Option.some(yield* Cache.get(projectCache, cacheKey(host, login)));
+  });
+
   return GitHubCredentials.of({
     get: Effect.fn("GitHubCredentials.get")(function* (rawHost) {
       const host = normalizeHost(rawHost);
@@ -371,11 +442,23 @@ export const make = Effect.gen(function* () {
       return yield* Cache.get(cache, cacheKey(host, (yield* hostChoice(host))?.account));
     }),
     saved,
+    project,
     fingerprint: fingerprintOf,
     invalidate: Effect.fn("GitHubCredentials.invalidate")(function (rawHost) {
       const host = normalizeHost(rawHost);
-      return hostChoice(host).pipe(
-        Effect.flatMap((choice) => Cache.invalidate(cache, cacheKey(host, choice?.account))),
+      return Effect.all([
+        hostChoice(host),
+        projectLogin(host).pipe(Effect.orElseSucceed(() => undefined)),
+      ]).pipe(
+        Effect.flatMap(([choice, login]) =>
+          Effect.all([
+            Cache.invalidate(cache, cacheKey(host, choice?.account)),
+            login === undefined
+              ? Effect.void
+              : Cache.invalidate(projectCache, cacheKey(host, login)),
+          ]),
+        ),
+        Effect.asVoid,
       );
     }),
   });

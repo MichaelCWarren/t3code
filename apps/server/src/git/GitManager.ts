@@ -52,6 +52,7 @@ import {
 import {
   hasProjectSettingsOverrides,
   resolveProjectSettings,
+  sourceControlAccountsSignature,
 } from "@t3tools/shared/projectSettings";
 import {
   mergeGitStatusParts,
@@ -90,6 +91,7 @@ import {
 import * as ProjectionStore from "../orchestration-v2/ProjectionStore.ts";
 import * as ProjectStore from "../orchestration-v2/ProjectStore.ts";
 import * as ProjectSetupScriptRunner from "../project/ProjectSetupScriptRunner.ts";
+import { makeFindOwningProject } from "../project/owningProject.ts";
 import * as PullRequestService from "../pullRequest/PullRequestService.ts";
 import { createdPullRequestKey } from "./linkCreatedPullRequest.ts";
 import * as ProviderRegistry from "../provider/ProviderRegistry.ts";
@@ -100,6 +102,7 @@ import { GitManagerServiceError } from "@t3tools/contracts";
 import * as GitVcsDriver from "../vcs/GitVcsDriver.ts";
 import { isNonRepositoryGitStderr } from "../vcs/GitVcsDriverCore.ts";
 import * as SourceControlProvider from "@t3tools/source-control-core/server/SourceControlProvider";
+import * as SourceControlHost from "@t3tools/source-control-core/server/SourceControlHost";
 import * as SourceControlRateLimit from "@t3tools/source-control-core/server/SourceControlRateLimit";
 import * as SourceControlProviderRegistry from "../sourceControl/SourceControlProviderRegistry.ts";
 import type { ChangeRequest } from "@t3tools/contracts";
@@ -941,14 +944,17 @@ export const make = Effect.gen(function* () {
   const pullRequests = yield* PullRequestService.PullRequestService;
   const threads = yield* ProjectionStore.ProjectionStoreV2;
   const projects = yield* ProjectStore.ProjectStoreV2;
-  const projectSettingsFor = Effect.fnUntraced(function* (input: {
+  const findOwningProject = yield* makeFindOwningProject;
+  interface ProjectLookup {
     readonly cwd: string;
     readonly threadId?: ThreadId | undefined;
     readonly projectId?: ProjectId | undefined;
-  }) {
-    const settings = yield* serverSettingsService.getSettings;
-    if (!hasProjectSettingsOverrides(settings))
-      return { settings, projectId: null as ProjectId | null };
+  }
+  const projectIdFor = Effect.fnUntraced(function* (
+    settings: Effect.Success<typeof serverSettingsService.getSettings>,
+    input: ProjectLookup,
+  ) {
+    if (!hasProjectSettingsOverrides(settings)) return null;
     const threadProjectId =
       input.threadId === undefined
         ? null
@@ -956,14 +962,38 @@ export const make = Effect.gen(function* () {
             Effect.map((thread) => thread?.projectId ?? null),
             Effect.orElseSucceed(() => null),
           );
-    const projectId =
+    return (
       threadProjectId ??
       input.projectId ??
       (yield* projects.findActiveByWorkspaceRoot(input.cwd).pipe(
         Effect.map((project) => Option.getOrNull(project)?.projectId ?? null),
         Effect.orElseSucceed(() => null),
-      ));
+      )) ??
+      (yield* findOwningProject(input.cwd).pipe(
+        Effect.map((owning) => owning?.projectId ?? null),
+        Effect.orElseSucceed(() => null),
+      ))
+    );
+  });
+  const projectSettingsFor = Effect.fnUntraced(function* (input: ProjectLookup) {
+    const settings = yield* serverSettingsService.getSettings;
+    if (!hasProjectSettingsOverrides(settings))
+      return { settings, projectId: null as ProjectId | null };
+    const projectId = yield* projectIdFor(settings, input);
     return { settings: resolveProjectSettings(settings, projectId).settings, projectId };
+  });
+  // The GitHub driver runs a call as the project's gh login when this is set. An outer caller's
+  // project (an explicit projectId, say) stays in force.
+  const withProjectAccount = Effect.fn("GitManager.withProjectAccount")(function* <A, E, R>(
+    effect: Effect.Effect<A, E, R>,
+    input: ProjectLookup,
+  ) {
+    if ((yield* SourceControlHost.Project) !== null) return yield* effect;
+    const projectId = yield* serverSettingsService.getSettings.pipe(
+      Effect.flatMap((settings) => projectIdFor(settings, input)),
+      Effect.orElseSucceed(() => null),
+    );
+    return yield* Effect.provideService(effect, SourceControlHost.Project, projectId);
   });
   const readThreadContext = Effect.fnUntraced(
     function* (threadId: ThreadId | undefined) {
@@ -1768,26 +1798,33 @@ export const make = Effect.gen(function* () {
       };
       return withActivePrLookupGitReads(
         cwd,
-        Effect.gen(function* () {
-          const { headContext, lookup } = yield* resolveLookupHeadContext(cwd, details);
-          if (!lookup) {
-            return { latest: null, headContext };
-          }
-          if (
-            details.localBranchExists &&
-            (details.upstreamRef === null || headContext.remoteName === null) &&
-            (yield* isUnpublishedBranch(cwd, headContext))
-          ) {
-            return { latest: null, headContext };
-          }
-          const shared = yield* prLookupGitReads;
-          if (isActivePrLookupGitReads(shared, cwd)) {
-            shared.queriedProvider = true;
-          }
-          const latest = yield* findLatestPrForHeadContext(cwd, headContext, details.defaultBranch);
-          if (latest !== null) yield* noteLookupState(latest);
-          return { latest, headContext };
-        }),
+        withProjectAccount(
+          Effect.gen(function* () {
+            const { headContext, lookup } = yield* resolveLookupHeadContext(cwd, details);
+            if (!lookup) {
+              return { latest: null, headContext };
+            }
+            if (
+              details.localBranchExists &&
+              (details.upstreamRef === null || headContext.remoteName === null) &&
+              (yield* isUnpublishedBranch(cwd, headContext))
+            ) {
+              return { latest: null, headContext };
+            }
+            const shared = yield* prLookupGitReads;
+            if (isActivePrLookupGitReads(shared, cwd)) {
+              shared.queriedProvider = true;
+            }
+            const latest = yield* findLatestPrForHeadContext(
+              cwd,
+              headContext,
+              details.defaultBranch,
+            );
+            if (latest !== null) yield* noteLookupState(latest);
+            return { latest, headContext };
+          }),
+          { cwd },
+        ),
       );
     },
     {
@@ -1802,6 +1839,14 @@ export const make = Effect.gen(function* () {
         return nextPrLookupFailureTtl(key);
       },
     },
+  );
+  // The lookup cache has no login in its key, so a failure cached under the old login would
+  // outlive the change.
+  yield* serverSettingsService.streamChanges.pipe(
+    Stream.map(sourceControlAccountsSignature),
+    Stream.changes,
+    Stream.runForEach(() => Cache.invalidateAll(prLookupCache)),
+    Effect.forkScoped,
   );
   const getPrLookup = (key: string) => detachStackFrame(Cache.get(prLookupCache, key));
   interface LastKnownPr {
@@ -3557,7 +3602,7 @@ export const make = Effect.gen(function* () {
           ),
         ));
     return { ...result, labelsAdded };
-  });
+  }, withProjectAccount);
 
   /**
    * Makes the pull request a draft, and answers why when it is not one. A host with no draft
@@ -3971,64 +4016,68 @@ export const make = Effect.gen(function* () {
       headSha: pullRequest.headSha ?? null,
       repositoryKey: pullRequestRepositoryKey(pullRequest.url),
     };
-  });
+  }, withProjectAccount);
 
   const checkedOutPullRequestKey = (branch: string) => `branch.${branch}.t3-pull-request`;
 
   const branchPullRequest: GitManager["Service"]["branchPullRequest"] = Effect.fn(
     "branchPullRequest",
-  )(function* ({ cwd, branch }, options) {
-    const cacheCwd = yield* normalizeStatusCacheKey(cwd);
-    const refresh = options?.refresh === true;
-    const freshGitState = refresh || options?.freshGitState === true;
-    const pullRequest = yield* lookupBranchPullRequest(cacheCwd, branch, {
-      refresh,
-      retryFailure: options?.retryFailure,
-      freshGitState,
-      includeHeadRepository: options?.includeHeadRepository,
-    });
-    if (
-      pullRequest === null ||
-      pullRequest.state === "open" ||
-      freshGitState ||
-      options?.confirmTerminal === false
-    ) {
-      return pullRequest;
-    }
-    // A confirmed closed or merged result stays final until the branch or remotes change,
-    // with a periodic fresh lookup so a new PR from a reused branch still shows up.
-    const settledKey = `${cacheCwd}\u0000${branch}`;
-    const now = yield* Clock.currentTimeMillis;
-    const settled = settledPrLookupByBranchKey.get(settledKey);
-    // Read before any fresh lookup, so a change made during it forces another one.
-    const fingerprint = yield* readSettledPrLookupFingerprint(cacheCwd, branch);
-    if (
-      settled !== undefined &&
-      settled.url === pullRequest.url &&
-      settled.fingerprint === fingerprint &&
-      now - settled.confirmedAtMs < Duration.toMillis(SETTLED_PR_LOOKUP_RECHECK_INTERVAL)
-    ) {
-      return pullRequest;
-    }
-    const confirmed = yield* lookupBranchPullRequest(cacheCwd, branch, {
-      refresh: false,
-      freshGitState: true,
-      includeHeadRepository: options?.includeHeadRepository,
-    });
-    settledPrLookupByBranchKey.delete(settledKey);
-    if (confirmed !== null && confirmed.state !== "open") {
-      if (settledPrLookupByBranchKey.size >= PR_LOOKUP_CACHE_CAPACITY) {
-        const oldestKey = settledPrLookupByBranchKey.keys().next().value;
-        if (oldestKey !== undefined) settledPrLookupByBranchKey.delete(oldestKey);
-      }
-      settledPrLookupByBranchKey.set(settledKey, {
-        url: confirmed.url,
-        fingerprint,
-        confirmedAtMs: now,
+  )(
+    function* ({ cwd, branch }, options) {
+      const cacheCwd = yield* normalizeStatusCacheKey(cwd);
+      const refresh = options?.refresh === true;
+      const freshGitState = refresh || options?.freshGitState === true;
+      const pullRequest = yield* lookupBranchPullRequest(cacheCwd, branch, {
+        refresh,
+        retryFailure: options?.retryFailure,
+        freshGitState,
+        includeHeadRepository: options?.includeHeadRepository,
       });
-    }
-    return confirmed;
-  }, branchPrLookups.withPermits(1));
+      if (
+        pullRequest === null ||
+        pullRequest.state === "open" ||
+        freshGitState ||
+        options?.confirmTerminal === false
+      ) {
+        return pullRequest;
+      }
+      // A confirmed closed or merged result stays final until the branch or remotes change,
+      // with a periodic fresh lookup so a new PR from a reused branch still shows up.
+      const settledKey = `${cacheCwd}\u0000${branch}`;
+      const now = yield* Clock.currentTimeMillis;
+      const settled = settledPrLookupByBranchKey.get(settledKey);
+      // Read before any fresh lookup, so a change made during it forces another one.
+      const fingerprint = yield* readSettledPrLookupFingerprint(cacheCwd, branch);
+      if (
+        settled !== undefined &&
+        settled.url === pullRequest.url &&
+        settled.fingerprint === fingerprint &&
+        now - settled.confirmedAtMs < Duration.toMillis(SETTLED_PR_LOOKUP_RECHECK_INTERVAL)
+      ) {
+        return pullRequest;
+      }
+      const confirmed = yield* lookupBranchPullRequest(cacheCwd, branch, {
+        refresh: false,
+        freshGitState: true,
+        includeHeadRepository: options?.includeHeadRepository,
+      });
+      settledPrLookupByBranchKey.delete(settledKey);
+      if (confirmed !== null && confirmed.state !== "open") {
+        if (settledPrLookupByBranchKey.size >= PR_LOOKUP_CACHE_CAPACITY) {
+          const oldestKey = settledPrLookupByBranchKey.keys().next().value;
+          if (oldestKey !== undefined) settledPrLookupByBranchKey.delete(oldestKey);
+        }
+        settledPrLookupByBranchKey.set(settledKey, {
+          url: confirmed.url,
+          fingerprint,
+          confirmedAtMs: now,
+        });
+      }
+      return confirmed;
+    },
+    branchPrLookups.withPermits(1),
+    withProjectAccount,
+  );
 
   const checkedOutPullRequest: GitManager["Service"]["checkedOutPullRequest"] = Effect.fn(
     "checkedOutPullRequest",
@@ -4114,14 +4163,18 @@ export const make = Effect.gen(function* () {
 
   const resolvePullRequest: GitManager["Service"]["resolvePullRequest"] = Effect.fn(
     "resolvePullRequest",
-  )(function* (input) {
-    const reference = normalizePullRequestReference(input.reference);
-    const pullRequest = yield* (yield* changeRequestProvider(input.cwd, reference))
-      .getChangeRequest({ cwd: input.cwd, reference })
-      .pipe(Effect.map((resolved) => toResolvedPullRequest(resolved)));
+  )(
+    function* (input) {
+      const reference = normalizePullRequestReference(input.reference);
+      const pullRequest = yield* (yield* changeRequestProvider(input.cwd, reference))
+        .getChangeRequest({ cwd: input.cwd, reference })
+        .pipe(Effect.map((resolved) => toResolvedPullRequest(resolved)));
 
-    return { pullRequest };
-  }, asUserAction);
+      return { pullRequest };
+    },
+    asUserAction,
+    withProjectAccount,
+  );
 
   const ensureNoTrackedChanges = Effect.fn("ensureNoTrackedChanges")(function* (
     cwd: string,
@@ -4155,465 +4208,472 @@ export const make = Effect.gen(function* () {
 
   const preparePullRequestThread: GitManager["Service"]["preparePullRequestThread"] = Effect.fn(
     "preparePullRequestThread",
-  )(function* (input) {
-    const maybeRunSetupScript = (worktreePath: string) => {
-      if (!input.threadId) {
-        return Effect.void;
-      }
-      return projectSetupScriptRunner
-        .runForThread({
-          threadId: input.threadId,
-          projectCwd: input.cwd,
-          worktreePath,
-        })
-        .pipe(
-          Effect.catch((error) =>
-            Effect.logWarning("GitManager.preparePullRequestThread setup script failed", {
-              threadId: input.threadId,
-              worktreePath,
-              cause: error,
-            }).pipe(Effect.asVoid),
-          ),
-        );
-    };
-    return yield* Effect.gen(function* () {
-      const normalizedReference = normalizePullRequestReference(input.reference);
-      const provider = yield* changeRequestProvider(input.cwd, normalizedReference);
-      const pullRequestSummary = yield* provider.getChangeRequest({
-        cwd: input.cwd,
-        reference: normalizedReference,
-      });
-      const pullRequest = toResolvedPullRequest(pullRequestSummary);
-
-      if (input.mode === "local") {
-        yield* ensureNoTrackedChanges(input.cwd, pullRequest.number);
-        yield* provider.checkoutChangeRequest({
+  )(
+    function* (input) {
+      const maybeRunSetupScript = (worktreePath: string) => {
+        if (!input.threadId) {
+          return Effect.void;
+        }
+        return projectSetupScriptRunner
+          .runForThread({
+            threadId: input.threadId,
+            projectCwd: input.cwd,
+            worktreePath,
+          })
+          .pipe(
+            Effect.catch((error) =>
+              Effect.logWarning("GitManager.preparePullRequestThread setup script failed", {
+                threadId: input.threadId,
+                worktreePath,
+                cause: error,
+              }).pipe(Effect.asVoid),
+            ),
+          );
+      };
+      return yield* Effect.gen(function* () {
+        const normalizedReference = normalizePullRequestReference(input.reference);
+        const provider = yield* changeRequestProvider(input.cwd, normalizedReference);
+        const pullRequestSummary = yield* provider.getChangeRequest({
           cwd: input.cwd,
           reference: normalizedReference,
         });
-        const details = yield* gitCore.statusDetails(input.cwd);
-        const branch = details.branch ?? pullRequest.headBranch;
-        yield* configurePullRequestHeadUpstream(
-          input.cwd,
-          {
-            ...pullRequest,
-            ...toPullRequestHeadRemoteInfo(pullRequestSummary),
-          },
-          branch,
-        );
-        return {
-          pullRequest,
-          branch,
-          worktreePath: null,
-          isOnPullRequestHead: yield* moveToPullRequestHead(input.cwd, pullRequestSummary.headSha),
-        };
-      }
+        const pullRequest = toResolvedPullRequest(pullRequestSummary);
 
-      // Branch worktree paths name the checkout root, which sits above a nested project's cwd.
-      // Comparing against cwd would let the shared checkout pass as another worktree.
-      const rootWorktreePath = yield* gitCore
-        .execute({
-          operation: "GitManager.preparePullRequestThread.worktreeRoot",
-          cwd: input.cwd,
-          args: ["rev-parse", "--show-toplevel"],
-          timeoutMs: 5_000,
-        })
-        .pipe(
-          Effect.flatMap((result) => canonicalizeExistingPath(result.stdout.replace(/\n$/, ""))),
-        );
+        if (input.mode === "local") {
+          yield* ensureNoTrackedChanges(input.cwd, pullRequest.number);
+          yield* provider.checkoutChangeRequest({
+            cwd: input.cwd,
+            reference: normalizedReference,
+          });
+          const details = yield* gitCore.statusDetails(input.cwd);
+          const branch = details.branch ?? pullRequest.headBranch;
+          yield* configurePullRequestHeadUpstream(
+            input.cwd,
+            {
+              ...pullRequest,
+              ...toPullRequestHeadRemoteInfo(pullRequestSummary),
+            },
+            branch,
+          );
+          return {
+            pullRequest,
+            branch,
+            worktreePath: null,
+            isOnPullRequestHead: yield* moveToPullRequestHead(
+              input.cwd,
+              pullRequestSummary.headSha,
+            ),
+          };
+        }
 
-      const pullRequestWithRemoteInfo = {
-        ...pullRequest,
-        ...toPullRequestHeadRemoteInfo(pullRequestSummary),
-      } as const;
-      const localBranches = pullRequestWithRemoteInfo.isCrossRepository
-        ? new Set(
-            (yield* gitCore.execute({
-              operation: "GitManager.preparePullRequestThread.localBranches",
-              cwd: input.cwd,
-              args: ["for-each-ref", "--format=%(refname:lstrip=2)", "refs/heads"],
-              timeoutMs: 5_000,
-            })).stdout
-              .split("\n")
-              .filter((name) => name.length > 0),
-          )
-        : new Set<string>();
-      const localPullRequestBranch = resolvePullRequestWorktreeLocalBranchName(
-        pullRequestWithRemoteInfo,
-        localBranches,
-      );
-
-      // Git refuses to move checked-out branches; advance reused checkouts from inside their worktree.
-      const reuseExistingWorktree = Effect.fn("reuseExistingWorktree")(function* (
-        worktreePath: string,
-      ) {
-        // Capture upstream before its forced fetch so rewritten heads remain distinguishable from local commits.
-        const upstreamCommitBeforeFetch = yield* gitCore
-          .resolveCommit({ cwd: worktreePath, revision: "@{upstream}" })
+        // Branch worktree paths name the checkout root, which sits above a nested project's cwd.
+        // Comparing against cwd would let the shared checkout pass as another worktree.
+        const rootWorktreePath = yield* gitCore
+          .execute({
+            operation: "GitManager.preparePullRequestThread.worktreeRoot",
+            cwd: input.cwd,
+            args: ["rev-parse", "--show-toplevel"],
+            timeoutMs: 5_000,
+          })
           .pipe(
-            Effect.map((resolved) => resolved.commitSha),
-            Effect.orElseSucceed(() => null),
+            Effect.flatMap((result) => canonicalizeExistingPath(result.stdout.replace(/\n$/, ""))),
           );
 
-        // Name the branch found for this worktree; its checkout can switch to another branch meanwhile.
-        yield* configurePullRequestHeadUpstream(
-          worktreePath,
-          pullRequestWithRemoteInfo,
-          localPullRequestBranch,
-        );
-
-        // The pull request's own ref, because it is the only thing that certainly names its
-        // head. The branch's upstream does not: configuring it is best-effort, so a branch cut
-        // from `origin/main` whose head branch has since been deleted still resolves — and
-        // following it would move the checkout onto main and call that the pull request.
-        const refreshed = yield* changeRequestHeadRef(worktreePath, pullRequest).pipe(
-          Effect.flatMap((head) => gitCore.fetchRefCommit({ cwd: worktreePath, ...head })),
-          // A host that publishes no head ref leaves a settled request on its recorded head,
-          // since the source branch can move on after a merge, and an open one on the
-          // remote-tracking branch, taken only where it is the head branch's own rather than
-          // whatever the checkout was cut from. Recorded heads of open requests can lag a push.
-          Effect.catch(() =>
-            Effect.gen(function* () {
-              const recordedHead = pullRequestSummary.headSha;
-              if (pullRequest.state !== "open") {
-                if (recordedHead !== undefined && isCommitSha(recordedHead)) {
-                  return yield* gitCore.resolveCommit({
-                    cwd: worktreePath,
-                    revision: recordedHead,
-                  });
-                }
-                return yield* new GitManagerError({
-                  operation: "preparePullRequestThread",
-                  cwd: worktreePath,
-                  detail: "The settled pull request has no recorded head for this checkout.",
-                });
-              }
-              const expectedBranchRef = `refs/heads/${localPullRequestBranch}`;
-              const upstreamLine = (yield* gitCore.execute({
-                operation: "GitManager.preparePullRequestThread.upstreamRef",
-                cwd: worktreePath,
-                args: [
-                  "for-each-ref",
-                  "--format=%(refname)%00%(upstream)%00%(upstream:remotename)%00%(upstream:remoteref)",
-                  expectedBranchRef,
-                ],
+        const pullRequestWithRemoteInfo = {
+          ...pullRequest,
+          ...toPullRequestHeadRemoteInfo(pullRequestSummary),
+        } as const;
+        const localBranches = pullRequestWithRemoteInfo.isCrossRepository
+          ? new Set(
+              (yield* gitCore.execute({
+                operation: "GitManager.preparePullRequestThread.localBranches",
+                cwd: input.cwd,
+                args: ["for-each-ref", "--format=%(refname:lstrip=2)", "refs/heads"],
                 timeoutMs: 5_000,
               })).stdout
                 .split("\n")
-                .find((line) => line.split("\u0000", 1)[0] === expectedBranchRef);
-              const [, upstream = "", upstreamRemoteName = "", upstreamRemoteRef = ""] =
-                upstreamLine?.split("\u0000") ?? [];
-              if (
-                upstream.length === 0 ||
-                publishedRemoteName(upstreamRemoteName.length > 0 ? upstreamRemoteName : null) ===
-                  null ||
-                upstreamRemoteRef !== `refs/heads/${pullRequest.headBranch}`
-              ) {
-                return yield* new GitManagerError({
-                  operation: "preparePullRequestThread",
-                  cwd: worktreePath,
-                  detail: "The pull request head could not be resolved for this checkout.",
-                });
-              }
-              return yield* gitCore.resolveCommit({
-                cwd: worktreePath,
-                revision: upstream,
-              });
-            }),
-          ),
-          Effect.flatMap((target) =>
-            gitCore.refreshCheckedOutBranch({
-              cwd: worktreePath,
-              branch: localPullRequestBranch,
-              targetCommit: target.commitSha,
-              resetWhenHeadCommit: upstreamCommitBeforeFetch,
-            }),
-          ),
-          Effect.catch((error) =>
-            Effect.logWarning(
-              "GitManager.preparePullRequestThread reused worktree refresh failed",
-              {
-                worktreePath,
-                localBranch: localPullRequestBranch,
-                cause: error,
-              },
-            ).pipe(Effect.as({ moved: false, onTarget: false })),
-          ),
-        );
-
-        // Setup can disrupt other threads using this worktree; rerun only when the checkout moved.
-        if (refreshed.moved) {
-          yield* maybeRunSetupScript(worktreePath);
-        }
-
-        return {
-          pullRequest,
-          branch: localPullRequestBranch,
-          worktreePath,
-          isOnPullRequestHead: refreshed.onTarget,
-        };
-      });
-
-      const findLocalHeadBranch = Effect.fn("findLocalHeadBranch")(function* (cwd: string) {
-        let cursor: number | undefined;
-        do {
-          const result = yield* gitCore.listRefs({
-            cwd,
-            refKind: "local",
-            query: localPullRequestBranch,
-            cursor,
-            refresh: cursor === undefined,
-          });
-          const branch = result.refs.find((ref) => ref.name === localPullRequestBranch);
-          if (branch) {
-            return branch;
-          }
-          cursor = result.nextCursor ?? undefined;
-        } while (cursor !== undefined);
-
-        return null;
-      });
-
-      const settledHeadSha =
-        pullRequest.state !== "open" &&
-        pullRequestSummary.headSha !== undefined &&
-        isCommitSha(pullRequestSummary.headSha)
-          ? pullRequestSummary.headSha
-          : null;
-
-      // Claim the branch before refreshing, but initialize submodules only after selecting its head.
-      const refreshNewWorktree = Effect.fn("refreshNewWorktree")(function* (cwd: string) {
-        const upstreamCommitBeforeFetch = yield* gitCore
-          .resolveCommit({ cwd, revision: "@{upstream}" })
-          .pipe(
-            Effect.map((resolved) => resolved.commitSha),
-            Effect.orElseSucceed(() => null),
-          );
-        yield* configurePullRequestHeadUpstream(
-          cwd,
+                .filter((name) => name.length > 0),
+            )
+          : new Set<string>();
+        const localPullRequestBranch = resolvePullRequestWorktreeLocalBranchName(
           pullRequestWithRemoteInfo,
-          localPullRequestBranch,
+          localBranches,
         );
-        const target = yield* changeRequestHeadRef(cwd, pullRequest).pipe(
-          Effect.flatMap((head) => gitCore.fetchRefCommit({ cwd, ...head })),
-          Effect.filterOrFail(
-            (resolved) =>
-              pullRequestSummary.headSha === undefined ||
-              resolved.commitSha === pullRequestSummary.headSha,
-            () =>
-              new GitManagerError({
-                operation: "preparePullRequestThread",
-                cwd,
-                detail: "The fetched ref does not match the pull request head.",
-              }),
-          ),
-          Effect.catch(() =>
-            gitCore.resolveCommit({ cwd, revision: "@{upstream}" }).pipe(
-              Effect.filterOrFail(
-                (resolved) => resolved.commitSha === pullRequestSummary.headSha,
-                () =>
-                  new GitManagerError({
-                    operation: "preparePullRequestThread",
-                    cwd,
-                    detail: "The configured upstream does not match the pull request head.",
-                  }),
-              ),
-            ),
-          ),
-          // A settled request's recorded head only confirms a checkout already there; never move to it.
-          Effect.catch((error) =>
-            settledHeadSha === null
-              ? Effect.fail(error)
-              : Effect.all([
-                  gitCore.resolveCommit({ cwd, revision: settledHeadSha }),
-                  gitCore.resolveCommit({ cwd, revision: "HEAD" }),
-                ]).pipe(
-                  Effect.filterOrFail(
-                    ([recorded, head]) => recorded.commitSha === head.commitSha,
-                    () => error,
-                  ),
-                  Effect.map(([recorded]) => recorded),
-                ),
-          ),
-        );
-        const { commitSha: headCommit } = yield* gitCore.resolveCommit({ cwd, revision: "HEAD" });
-        // A head that was ever published loses nothing when reset, even if a fetch already moved its upstream.
-        const gitLines = (args: ReadonlyArray<string>) =>
-          gitCore
-            .execute({
-              operation: "GitManager.preparePullRequestThread.publishedHead",
-              cwd,
-              args,
-              allowNonZeroExit: true,
-              timeoutMs: 5_000,
-            })
+
+        // Git refuses to move checked-out branches; advance reused checkouts from inside their worktree.
+        const reuseExistingWorktree = Effect.fn("reuseExistingWorktree")(function* (
+          worktreePath: string,
+        ) {
+          // Capture upstream before its forced fetch so rewritten heads remain distinguishable from local commits.
+          const upstreamCommitBeforeFetch = yield* gitCore
+            .resolveCommit({ cwd: worktreePath, revision: "@{upstream}" })
             .pipe(
-              Effect.map((result) =>
-                result.exitCode === 0 ? result.stdout.split("\n").filter(Boolean) : [],
-              ),
-            );
-        const publishedHead =
-          (yield* gitLines(["for-each-ref", "--contains", headCommit, "refs/remotes"])).length >
-            0 ||
-          (yield* gitLines(["log", "--walk-reflogs", "--format=%H", "@{upstream}"])).includes(
-            headCommit,
-          );
-        return yield* gitCore
-          .refreshCheckedOutBranch({
-            cwd,
-            branch: localPullRequestBranch,
-            targetCommit: target.commitSha,
-            resetWhenHeadCommit: publishedHead ? headCommit : upstreamCommitBeforeFetch,
-          })
-          .pipe(Effect.map((result) => result.onTarget));
-      });
-
-      const createPullRequestWorktree = Effect.fn("createPullRequestWorktree")(function* (
-        onWorktreeClaimed?: (path: string) => Effect.Effect<void>,
-      ) {
-        return yield* gitCore.createWorktree(
-          {
-            cwd: input.cwd,
-            refName: localPullRequestBranch,
-            path: null,
-          },
-          {
-            ...(onWorktreeClaimed ? { progress: { onWorktreeClaimed } } : {}),
-            ...(yield* readWorktreeCreationSettings),
-            submodules: yield* projectSettingsFor(input).pipe(
-              Effect.map(({ settings }) => settings.worktreeSubmodules),
+              Effect.map((resolved) => resolved.commitSha),
               Effect.orElseSucceed(() => null),
-            ),
-          },
-        );
-      });
+            );
 
-      const existingBranchBeforeFetch = yield* findLocalHeadBranch(input.cwd);
-      const existingBranchBeforeFetchPath = existingBranchBeforeFetch?.worktreePath
-        ? yield* canonicalizeExistingPath(existingBranchBeforeFetch.worktreePath)
-        : null;
-      if (
-        existingBranchBeforeFetch?.worktreePath &&
-        existingBranchBeforeFetchPath !== rootWorktreePath
-      ) {
-        return yield* reuseExistingWorktree(existingBranchBeforeFetch.worktreePath);
-      }
-      if (existingBranchBeforeFetchPath === rootWorktreePath) {
-        return yield* new GitManagerError({
-          operation: "preparePullRequestThread",
-          cwd: input.cwd,
-          detail:
-            "This PR branch is already checked out in the main repo. Use Local, or switch the main repo off that branch before creating a worktree thread.",
-        });
-      }
-      // Materializing would force this branch onto the head.
-      if (existingBranchBeforeFetch !== null) {
-        let isOnPullRequestHead = false;
-        const worktree = yield* createPullRequestWorktree((cwd) =>
-          refreshNewWorktree(cwd).pipe(
+          // Name the branch found for this worktree; its checkout can switch to another branch meanwhile.
+          yield* configurePullRequestHeadUpstream(
+            worktreePath,
+            pullRequestWithRemoteInfo,
+            localPullRequestBranch,
+          );
+
+          // The pull request's own ref, because it is the only thing that certainly names its
+          // head. The branch's upstream does not: configuring it is best-effort, so a branch cut
+          // from `origin/main` whose head branch has since been deleted still resolves — and
+          // following it would move the checkout onto main and call that the pull request.
+          const refreshed = yield* changeRequestHeadRef(worktreePath, pullRequest).pipe(
+            Effect.flatMap((head) => gitCore.fetchRefCommit({ cwd: worktreePath, ...head })),
+            // A host that publishes no head ref leaves a settled request on its recorded head,
+            // since the source branch can move on after a merge, and an open one on the
+            // remote-tracking branch, taken only where it is the head branch's own rather than
+            // whatever the checkout was cut from. Recorded heads of open requests can lag a push.
+            Effect.catch(() =>
+              Effect.gen(function* () {
+                const recordedHead = pullRequestSummary.headSha;
+                if (pullRequest.state !== "open") {
+                  if (recordedHead !== undefined && isCommitSha(recordedHead)) {
+                    return yield* gitCore.resolveCommit({
+                      cwd: worktreePath,
+                      revision: recordedHead,
+                    });
+                  }
+                  return yield* new GitManagerError({
+                    operation: "preparePullRequestThread",
+                    cwd: worktreePath,
+                    detail: "The settled pull request has no recorded head for this checkout.",
+                  });
+                }
+                const expectedBranchRef = `refs/heads/${localPullRequestBranch}`;
+                const upstreamLine = (yield* gitCore.execute({
+                  operation: "GitManager.preparePullRequestThread.upstreamRef",
+                  cwd: worktreePath,
+                  args: [
+                    "for-each-ref",
+                    "--format=%(refname)%00%(upstream)%00%(upstream:remotename)%00%(upstream:remoteref)",
+                    expectedBranchRef,
+                  ],
+                  timeoutMs: 5_000,
+                })).stdout
+                  .split("\n")
+                  .find((line) => line.split("\u0000", 1)[0] === expectedBranchRef);
+                const [, upstream = "", upstreamRemoteName = "", upstreamRemoteRef = ""] =
+                  upstreamLine?.split("\u0000") ?? [];
+                if (
+                  upstream.length === 0 ||
+                  publishedRemoteName(upstreamRemoteName.length > 0 ? upstreamRemoteName : null) ===
+                    null ||
+                  upstreamRemoteRef !== `refs/heads/${pullRequest.headBranch}`
+                ) {
+                  return yield* new GitManagerError({
+                    operation: "preparePullRequestThread",
+                    cwd: worktreePath,
+                    detail: "The pull request head could not be resolved for this checkout.",
+                  });
+                }
+                return yield* gitCore.resolveCommit({
+                  cwd: worktreePath,
+                  revision: upstream,
+                });
+              }),
+            ),
+            Effect.flatMap((target) =>
+              gitCore.refreshCheckedOutBranch({
+                cwd: worktreePath,
+                branch: localPullRequestBranch,
+                targetCommit: target.commitSha,
+                resetWhenHeadCommit: upstreamCommitBeforeFetch,
+              }),
+            ),
             Effect.catch((error) =>
               Effect.logWarning(
-                "GitManager.preparePullRequestThread existing branch refresh failed",
+                "GitManager.preparePullRequestThread reused worktree refresh failed",
                 {
+                  worktreePath,
                   localBranch: localPullRequestBranch,
                   cause: error,
                 },
-              ).pipe(Effect.as(false)),
+              ).pipe(Effect.as({ moved: false, onTarget: false })),
             ),
-            Effect.tap((onTarget) =>
-              Effect.sync(() => {
-                isOnPullRequestHead = onTarget;
-              }),
+          );
+
+          // Setup can disrupt other threads using this worktree; rerun only when the checkout moved.
+          if (refreshed.moved) {
+            yield* maybeRunSetupScript(worktreePath);
+          }
+
+          return {
+            pullRequest,
+            branch: localPullRequestBranch,
+            worktreePath,
+            isOnPullRequestHead: refreshed.onTarget,
+          };
+        });
+
+        const findLocalHeadBranch = Effect.fn("findLocalHeadBranch")(function* (cwd: string) {
+          let cursor: number | undefined;
+          do {
+            const result = yield* gitCore.listRefs({
+              cwd,
+              refKind: "local",
+              query: localPullRequestBranch,
+              cursor,
+              refresh: cursor === undefined,
+            });
+            const branch = result.refs.find((ref) => ref.name === localPullRequestBranch);
+            if (branch) {
+              return branch;
+            }
+            cursor = result.nextCursor ?? undefined;
+          } while (cursor !== undefined);
+
+          return null;
+        });
+
+        const settledHeadSha =
+          pullRequest.state !== "open" &&
+          pullRequestSummary.headSha !== undefined &&
+          isCommitSha(pullRequestSummary.headSha)
+            ? pullRequestSummary.headSha
+            : null;
+
+        // Claim the branch before refreshing, but initialize submodules only after selecting its head.
+        const refreshNewWorktree = Effect.fn("refreshNewWorktree")(function* (cwd: string) {
+          const upstreamCommitBeforeFetch = yield* gitCore
+            .resolveCommit({ cwd, revision: "@{upstream}" })
+            .pipe(
+              Effect.map((resolved) => resolved.commitSha),
+              Effect.orElseSucceed(() => null),
+            );
+          yield* configurePullRequestHeadUpstream(
+            cwd,
+            pullRequestWithRemoteInfo,
+            localPullRequestBranch,
+          );
+          const target = yield* changeRequestHeadRef(cwd, pullRequest).pipe(
+            Effect.flatMap((head) => gitCore.fetchRefCommit({ cwd, ...head })),
+            Effect.filterOrFail(
+              (resolved) =>
+                pullRequestSummary.headSha === undefined ||
+                resolved.commitSha === pullRequestSummary.headSha,
+              () =>
+                new GitManagerError({
+                  operation: "preparePullRequestThread",
+                  cwd,
+                  detail: "The fetched ref does not match the pull request head.",
+                }),
             ),
-            Effect.asVoid,
-          ),
+            Effect.catch(() =>
+              gitCore.resolveCommit({ cwd, revision: "@{upstream}" }).pipe(
+                Effect.filterOrFail(
+                  (resolved) => resolved.commitSha === pullRequestSummary.headSha,
+                  () =>
+                    new GitManagerError({
+                      operation: "preparePullRequestThread",
+                      cwd,
+                      detail: "The configured upstream does not match the pull request head.",
+                    }),
+                ),
+              ),
+            ),
+            // A settled request's recorded head only confirms a checkout already there; never move to it.
+            Effect.catch((error) =>
+              settledHeadSha === null
+                ? Effect.fail(error)
+                : Effect.all([
+                    gitCore.resolveCommit({ cwd, revision: settledHeadSha }),
+                    gitCore.resolveCommit({ cwd, revision: "HEAD" }),
+                  ]).pipe(
+                    Effect.filterOrFail(
+                      ([recorded, head]) => recorded.commitSha === head.commitSha,
+                      () => error,
+                    ),
+                    Effect.map(([recorded]) => recorded),
+                  ),
+            ),
+          );
+          const { commitSha: headCommit } = yield* gitCore.resolveCommit({ cwd, revision: "HEAD" });
+          // A head that was ever published loses nothing when reset, even if a fetch already moved its upstream.
+          const gitLines = (args: ReadonlyArray<string>) =>
+            gitCore
+              .execute({
+                operation: "GitManager.preparePullRequestThread.publishedHead",
+                cwd,
+                args,
+                allowNonZeroExit: true,
+                timeoutMs: 5_000,
+              })
+              .pipe(
+                Effect.map((result) =>
+                  result.exitCode === 0 ? result.stdout.split("\n").filter(Boolean) : [],
+                ),
+              );
+          const publishedHead =
+            (yield* gitLines(["for-each-ref", "--contains", headCommit, "refs/remotes"])).length >
+              0 ||
+            (yield* gitLines(["log", "--walk-reflogs", "--format=%H", "@{upstream}"])).includes(
+              headCommit,
+            );
+          return yield* gitCore
+            .refreshCheckedOutBranch({
+              cwd,
+              branch: localPullRequestBranch,
+              targetCommit: target.commitSha,
+              resetWhenHeadCommit: publishedHead ? headCommit : upstreamCommitBeforeFetch,
+            })
+            .pipe(Effect.map((result) => result.onTarget));
+        });
+
+        const createPullRequestWorktree = Effect.fn("createPullRequestWorktree")(function* (
+          onWorktreeClaimed?: (path: string) => Effect.Effect<void>,
+        ) {
+          return yield* gitCore.createWorktree(
+            {
+              cwd: input.cwd,
+              refName: localPullRequestBranch,
+              path: null,
+            },
+            {
+              ...(onWorktreeClaimed ? { progress: { onWorktreeClaimed } } : {}),
+              ...(yield* readWorktreeCreationSettings),
+              submodules: yield* projectSettingsFor(input).pipe(
+                Effect.map(({ settings }) => settings.worktreeSubmodules),
+                Effect.orElseSucceed(() => null),
+              ),
+            },
+          );
+        });
+
+        const existingBranchBeforeFetch = yield* findLocalHeadBranch(input.cwd);
+        const existingBranchBeforeFetchPath = existingBranchBeforeFetch?.worktreePath
+          ? yield* canonicalizeExistingPath(existingBranchBeforeFetch.worktreePath)
+          : null;
+        if (
+          existingBranchBeforeFetch?.worktreePath &&
+          existingBranchBeforeFetchPath !== rootWorktreePath
+        ) {
+          return yield* reuseExistingWorktree(existingBranchBeforeFetch.worktreePath);
+        }
+        if (existingBranchBeforeFetchPath === rootWorktreePath) {
+          return yield* new GitManagerError({
+            operation: "preparePullRequestThread",
+            cwd: input.cwd,
+            detail:
+              "This PR branch is already checked out in the main repo. Use Local, or switch the main repo off that branch before creating a worktree thread.",
+          });
+        }
+        // Materializing would force this branch onto the head.
+        if (existingBranchBeforeFetch !== null) {
+          let isOnPullRequestHead = false;
+          const worktree = yield* createPullRequestWorktree((cwd) =>
+            refreshNewWorktree(cwd).pipe(
+              Effect.catch((error) =>
+                Effect.logWarning(
+                  "GitManager.preparePullRequestThread existing branch refresh failed",
+                  {
+                    localBranch: localPullRequestBranch,
+                    cause: error,
+                  },
+                ).pipe(Effect.as(false)),
+              ),
+              Effect.tap((onTarget) =>
+                Effect.sync(() => {
+                  isOnPullRequestHead = onTarget;
+                }),
+              ),
+              Effect.asVoid,
+            ),
+          );
+          yield* maybeRunSetupScript(worktree.worktree.path);
+          return {
+            pullRequest,
+            branch: worktree.worktree.refName,
+            worktreePath: worktree.worktree.path,
+            isOnPullRequestHead,
+          };
+        }
+
+        const settledHeadCommit =
+          settledHeadSha === null
+            ? null
+            : yield* materializeSettledPullRequestHead(
+                input.cwd,
+                pullRequestWithRemoteInfo,
+                settledHeadSha,
+                localPullRequestBranch,
+              );
+        if (settledHeadCommit === null) {
+          yield* materializePullRequestHeadBranch(
+            input.cwd,
+            pullRequestWithRemoteInfo,
+            localPullRequestBranch,
+          );
+        }
+
+        const existingBranchAfterFetch = yield* findLocalHeadBranch(input.cwd);
+        const existingBranchAfterFetchPath = existingBranchAfterFetch?.worktreePath
+          ? yield* canonicalizeExistingPath(existingBranchAfterFetch.worktreePath)
+          : null;
+        if (
+          existingBranchAfterFetch?.worktreePath &&
+          existingBranchAfterFetchPath !== rootWorktreePath
+        ) {
+          return yield* reuseExistingWorktree(existingBranchAfterFetch.worktreePath);
+        }
+        if (existingBranchAfterFetchPath === rootWorktreePath) {
+          return yield* new GitManagerError({
+            operation: "preparePullRequestThread",
+            cwd: input.cwd,
+            detail:
+              "This PR branch is already checked out in the main repo. Use Local, or switch the main repo off that branch before creating a worktree thread.",
+          });
+        }
+
+        const worktree = yield* createPullRequestWorktree();
+        yield* configurePullRequestHeadUpstream(
+          worktree.worktree.path,
+          pullRequestWithRemoteInfo,
+          worktree.worktree.refName,
         );
         yield* maybeRunSetupScript(worktree.worktree.path);
+
         return {
           pullRequest,
           branch: worktree.worktree.refName,
           worktreePath: worktree.worktree.path,
-          isOnPullRequestHead,
+          // A same-repository pull request's branch carries the head branch's name, which another
+          // checkout of this repository can move between creating it and checking it out.
+          isOnPullRequestHead:
+            settledHeadCommit === null ||
+            (yield* gitCore.resolveCommit({ cwd: worktree.worktree.path, revision: "HEAD" }).pipe(
+              Effect.map((resolved) => resolved.commitSha === settledHeadCommit),
+              Effect.orElseSucceed(() => false),
+            )),
         };
-      }
-
-      const settledHeadCommit =
-        settledHeadSha === null
-          ? null
-          : yield* materializeSettledPullRequestHead(
-              input.cwd,
-              pullRequestWithRemoteInfo,
-              settledHeadSha,
-              localPullRequestBranch,
-            );
-      if (settledHeadCommit === null) {
-        yield* materializePullRequestHeadBranch(
-          input.cwd,
-          pullRequestWithRemoteInfo,
-          localPullRequestBranch,
-        );
-      }
-
-      const existingBranchAfterFetch = yield* findLocalHeadBranch(input.cwd);
-      const existingBranchAfterFetchPath = existingBranchAfterFetch?.worktreePath
-        ? yield* canonicalizeExistingPath(existingBranchAfterFetch.worktreePath)
-        : null;
-      if (
-        existingBranchAfterFetch?.worktreePath &&
-        existingBranchAfterFetchPath !== rootWorktreePath
-      ) {
-        return yield* reuseExistingWorktree(existingBranchAfterFetch.worktreePath);
-      }
-      if (existingBranchAfterFetchPath === rootWorktreePath) {
-        return yield* new GitManagerError({
-          operation: "preparePullRequestThread",
-          cwd: input.cwd,
-          detail:
-            "This PR branch is already checked out in the main repo. Use Local, or switch the main repo off that branch before creating a worktree thread.",
-        });
-      }
-
-      const worktree = yield* createPullRequestWorktree();
-      yield* configurePullRequestHeadUpstream(
-        worktree.worktree.path,
-        pullRequestWithRemoteInfo,
-        worktree.worktree.refName,
-      );
-      yield* maybeRunSetupScript(worktree.worktree.path);
-
-      return {
-        pullRequest,
-        branch: worktree.worktree.refName,
-        worktreePath: worktree.worktree.path,
-        // A same-repository pull request's branch carries the head branch's name, which another
-        // checkout of this repository can move between creating it and checking it out.
-        isOnPullRequestHead:
-          settledHeadCommit === null ||
-          (yield* gitCore.resolveCommit({ cwd: worktree.worktree.path, revision: "HEAD" }).pipe(
-            Effect.map((resolved) => resolved.commitSha === settledHeadCommit),
-            Effect.orElseSucceed(() => false),
-          )),
-      };
-    }).pipe(
-      Effect.tap((result) =>
-        gitCore
-          .writeConfigValue({
-            cwd: input.cwd,
-            key: checkedOutPullRequestKey(result.branch),
-            value: result.pullRequest.url,
-          })
-          .pipe(
-            Effect.catch((cause) =>
-              Effect.logWarning("GitManager.preparePullRequestThread could not mark the branch", {
-                branch: result.branch,
-                cause,
-              }),
+      }).pipe(
+        Effect.tap((result) =>
+          gitCore
+            .writeConfigValue({
+              cwd: input.cwd,
+              key: checkedOutPullRequestKey(result.branch),
+              value: result.pullRequest.url,
+            })
+            .pipe(
+              Effect.catch((cause) =>
+                Effect.logWarning("GitManager.preparePullRequestThread could not mark the branch", {
+                  branch: result.branch,
+                  cause,
+                }),
+              ),
             ),
-          ),
-      ),
-      Effect.ensuring(invalidateStatus(input.cwd)),
-    );
-  }, asUserAction);
+        ),
+        Effect.ensuring(invalidateStatus(input.cwd)),
+      );
+    },
+    asUserAction,
+    withProjectAccount,
+  );
 
   const runFeatureBranchStep = Effect.fn("runFeatureBranchStep")(function* (
     settings: SourceControlTextGenerationSettings,
@@ -4933,6 +4993,7 @@ export const make = Effect.gen(function* () {
       );
     },
     asUserAction,
+    withProjectAccount,
   );
 
   return GitManager.of({

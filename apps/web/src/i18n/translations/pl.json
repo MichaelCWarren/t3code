@@ -25154,5 +25154,49 @@
   "50a571d341413bfd": "runtime container devcontainer docker host auto t3.json środowisko uruchomieniowe kontener",
   "36d85d11f5bec0b9": "runtime container devcontainer docker compose exec run in path map mounts panels git hooks uruchom w mapa ścieżek panele polecenia hosta",
   "82282535384a68b7": "preset new devcontainer docker compose container szablon nowy",
-  "a1076c9e3ccf8290": "To środowisko nie obsługuje runtime. Zaktualizuj na nim T3 Code."
+  "a1076c9e3ccf8290": "To środowisko nie obsługuje runtime. Zaktualizuj na nim T3 Code.",
+  "19130e40b85bb7a5": "Konto GitHub",
+  "46985f905caec9a1": [
+    "Wybór globalny (",
+    {
+      "t": "RedactedLogin",
+      "i": 1
+    },
+    ")"
+  ],
+  "adaa18d9d45cd8a8": "Wybór globalny",
+  "599ca8e56dd797e9": [
+    "Login ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " używany przez ten projekt na ",
+    {
+      "i": 2,
+      "v": "v"
+    },
+    ". Ma pierwszeństwo przed zapisanym tokenem, logowaniem aplikacji i ",
+    {
+      "i": 3,
+      "v": "v"
+    },
+    "."
+  ],
+  "b3bd64fcbe165d89": [
+    "Ten login nie jest zalogowany w ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " na tym komputerze, więc żądania ",
+    {
+      "i": 2,
+      "v": "v"
+    },
+    " dla tego projektu kończą się błędem, dopóki się nie zaloguje lub nie wybierzesz innego."
+  ],
+  "6199b7cd604a8549": "Użyj wyboru globalnego",
+  "744c4ea36fb108ec": ["Aktywne konto ", ["cli"]],
+  "5d6028665b68c54f": "gh login konto osobiste praca organizacja per projekt github host"
 }

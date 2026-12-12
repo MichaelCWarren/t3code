@@ -56,8 +56,8 @@ export class GitHubAppAccess extends Context.Service<
     /** The login the app sign-in acts as. */
     readonly viewer: (host: string) => Effect.Effect<string, GitHubRequestPolicy.GitHubApiError>;
     /**
-     * The credential for work pinned to one repository: the app's only where an installation is
-     * confirmed to cover it, the user's own otherwise when there is one.
+     * The credential for work pinned to one repository: the app's where an installation covers it
+     * or the user's own gh login cannot see it; never in place of a project's login.
      */
     readonly credentialFor: (
       host: string,
@@ -200,14 +200,47 @@ export const make = Effect.gen(function* () {
     },
   );
 
+  /** Whether the user's own credential gets a not-found for `owner/name`. */
+  const personalCannotSee = Effect.fn("GitHubAppAccess.personalCannotSee")(function* (
+    host: string,
+    ownerRepo: string,
+    held: GitHubRequestPolicy.GitHubHeldCredential,
+  ) {
+    return yield* api
+      .rest({
+        host,
+        operation: "probeRepositoryAccess",
+        path: `repos/${ownerRepo}`,
+        allowReserve: true,
+        discardSuccessBody: true,
+      })
+      .pipe(
+        Effect.provideService(GitHubRequestPolicy.PinnedGitHubCredential, {
+          host: host.trim().toLowerCase(),
+          token: held.token,
+          credentialFingerprint: held.fingerprint,
+        }),
+        Effect.as(false),
+        Effect.catchTags({ GitHubApiNotFoundError: () => Effect.succeed(true) }),
+        Effect.orElseSucceed(() => false),
+      );
+  });
+
   const credentialFor: GitHubAppAccess["Service"]["credentialFor"] = Effect.fn(
     "GitHubAppAccess.credentialFor",
   )(function* (host, repository) {
-    // Pinned work cannot be handed on, so only confirmed app access keeps the app credential.
-    if ((yield* coverageFor(host, repository)) === "covered") return yield* api.credential(host);
-    return yield* api
+    const reach = yield* coverageFor(host, repository);
+    // Pinned work cannot be handed on, so the app takes over only before the work starts.
+    if (reach === "covered") return yield* api.credential(host);
+    const held = yield* api
       .credential(host, { personal: true })
       .pipe(Effect.catch(() => api.credential(host)));
+    const ownerRepo = ownerAndName(repository);
+    const personalLogin = held.source === "gh" || held.source === "env";
+    if (reach === "signed-out" || !personalLogin || ownerRepo.split("/").length !== 2) return held;
+    if (!(yield* personalCannotSee(host, ownerRepo, held))) return held;
+    const app = yield* api.appCredential(host).pipe(Effect.orElseSucceed(() => Option.none()));
+    return Option.isSome(app) ? app.value : held;
   });
 
   return GitHubAppAccess.of({ reach, viewer, credentialFor });

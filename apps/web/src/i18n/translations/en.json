@@ -23210,5 +23210,50 @@
   "50a571d341413bfd": "runtime container devcontainer docker host auto t3.json",
   "36d85d11f5bec0b9": "runtime container devcontainer docker compose exec run in path map mounts panels git hooks host commands",
   "82282535384a68b7": "preset new devcontainer docker compose container",
-  "a1076c9e3ccf8290": "This environment does not support runtimes. Update T3 Code on it."
+  "a1076c9e3ccf8290": "This environment does not support runtimes. Update T3 Code on it.",
+  "19130e40b85bb7a5": "GitHub account",
+  "46985f905caec9a1": [
+    "Global choice (",
+    {
+      "t": "RedactedLogin",
+      "i": 1
+    },
+    ")"
+  ],
+  "adaa18d9d45cd8a8": "Global choice",
+  "599ca8e56dd797e9": [
+    "The ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " login this project uses on ",
+    {
+      "i": 2,
+      "v": "v"
+    },
+    ". It goes ahead of a saved token, the app sign-in and ",
+    {
+      "i": 3,
+      "v": "v"
+    },
+    "."
+  ],
+  "b3bd64fcbe165d89": [
+    "This login is not signed in to ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " on this machine, so",
+    " ",
+    {
+      "i": 2,
+      "v": "v"
+    },
+    " requests for this project fail until it is signed in or another is picked."
+  ],
+  "6199b7cd604a8549": "Use global choice",
+  "744c4ea36fb108ec": ["Active ", ["cli"], " account"],
+  "5d6028665b68c54f": "gh login account personal work organization per project github host"
 }

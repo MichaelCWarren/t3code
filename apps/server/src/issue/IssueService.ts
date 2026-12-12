@@ -41,6 +41,7 @@ import {
   type IssueUpdateInput,
   type OrchestrationProjectShell,
   type ProjectId,
+  type ServerSettings as ServerSettingsValue,
 } from "@t3tools/contracts";
 import * as SourceControlRateLimit from "@t3tools/source-control-core/server/SourceControlRateLimit";
 import {
@@ -52,12 +53,18 @@ import {
   type TrackerIssueDetail,
   type TrackerIssueLink,
 } from "@t3tools/source-control-core/server/IssueTracker";
-import { asIssueTrackerAccount } from "@t3tools/source-control-core/server/IssueTrackerHost";
+import * as SourceControlHost from "@t3tools/source-control-core/server/SourceControlHost";
+import {
+  asIssueTrackerAccount,
+  provideToEveryCall,
+} from "@t3tools/source-control-core/server/IssueTrackerHost";
+import { resolveProjectSourceControlAccount } from "@t3tools/shared/projectSettings";
 import { parseUrl } from "@t3tools/shared/url";
 
 import * as IssueTrackerBindings from "../persistence/IssueTrackerBindings.ts";
 import * as ProjectService from "../project/ProjectService.ts";
 import * as RepositoryIdentityResolver from "../project/RepositoryIdentityResolver.ts";
+import * as ServerSettings from "../serverSettings.ts";
 import { sourceControlDefinitions } from "../sourceControl/sourceControlDefinitions.ts";
 import * as IssueTrackerRegistry from "./IssueTrackerRegistry.ts";
 
@@ -83,9 +90,9 @@ class DetailRead implements Equal.Equal {
   }
 }
 
-/** One issue as one tracker account sees it; the host's credential is the server's own. */
+/** One issue as one tracker account, or one project's login on a git host, sees it. */
 function detailCacheKey(project: ProjectTrackerBinding, key: string): string {
-  return [project.tracker, project.host, project.accountId ?? "", project.scope, key]
+  return [project.tracker, project.host, accountLabel(project) ?? "", project.scope, key]
     .map((part) => part.toLowerCase())
     .join(" ");
 }
@@ -112,6 +119,8 @@ interface ProjectTrackerBinding {
   readonly scope: string;
   /** The standalone tracker account the scope is read with; null for git hosts and first accounts. */
   readonly accountId: IssueTrackerAccountId | null;
+  /** The gh login the project names for a git host; null for standalone trackers and unset hosts. */
+  readonly login: string | null;
 }
 
 /** A project the registry has a tracker for, ready to serve reads and writes. */
@@ -126,11 +135,18 @@ interface SupportedProject extends ProjectTrackerBinding {
  */
 function resolveGitHostBindings(
   project: OrchestrationProjectShell,
+  settings: ServerSettingsValue,
 ): ReadonlyArray<ProjectTrackerBinding> {
   return sourceControlDefinitions.issueBindings(project.repositoryIdentity).map((binding) => ({
     ...binding,
     tracker: IssueTrackerKind.make(binding.tracker),
     accountId: null,
+    login:
+      resolveProjectSourceControlAccount(
+        settings,
+        project.id,
+        binding.host.split(":")[0] ?? binding.host,
+      ) ?? null,
   }));
 }
 
@@ -144,16 +160,21 @@ function findStandaloneIssueUrl(trackers: ReadonlyArray<StandaloneIssueTrackerAp
   return null;
 }
 
+/** Who reads the scope: a standalone account, or the project's login on a git host. */
+function accountLabel(project: ProjectTrackerBinding): string | null {
+  return project.accountId ?? project.login;
+}
+
 /** Lower case, so a scope keeps its cursor whichever project's spelling is read. Clients group by the leading host. */
 function listCursorKey(project: ProjectTrackerBinding): string {
   const scope = project.scope.toLowerCase();
-  return project.accountId === null
-    ? `${project.host} ${scope}`
-    : `${project.host} ${project.accountId}/${scope}`;
+  const account = accountLabel(project);
+  return account === null ? `${project.host} ${scope}` : `${project.host} ${account}/${scope}`;
 }
 
 function viewerKey(project: ProjectTrackerBinding): string {
-  return project.accountId === null ? project.host : `${project.host} ${project.accountId}`;
+  const account = accountLabel(project);
+  return account === null ? project.host : `${project.host} ${account}`;
 }
 
 function isTrackerUnusable(error: IssueTrackerError): boolean {
@@ -244,6 +265,7 @@ const make = Effect.gen(function* () {
   const projects = yield* ProjectService.ProjectService;
   const repositoryIdentities = yield* RepositoryIdentityResolver.RepositoryIdentityResolver;
   const bindings = yield* IssueTrackerBindings.IssueTrackerBindingsRepository;
+  const serverSettings = yield* ServerSettings.ServerSettingsService;
   const details = yield* Cache.makeWith((read: DetailRead) => read.lookup, {
     capacity: DETAIL_CACHE_CAPACITY,
     timeToLive: (exit) => (Exit.isSuccess(exit) ? DETAIL_CACHE_TTL : Duration.zero),
@@ -265,6 +287,7 @@ const make = Effect.gen(function* () {
       host,
       scope,
       accountId,
+      login: null,
     }));
   });
 
@@ -275,6 +298,7 @@ const make = Effect.gen(function* () {
   const resolveProjectTracker = (
     project: OrchestrationProjectShell,
     binding: IssueTrackerProjectBinding | undefined,
+    settings: ServerSettingsValue,
   ) =>
     (project.repositoryIdentity != null
       ? Effect.succeed(project.repositoryIdentity)
@@ -284,7 +308,7 @@ const make = Effect.gen(function* () {
         resolveStandaloneBindings(binding).pipe(
           Effect.map((standalone) => [
             ...standalone,
-            ...resolveGitHostBindings({ ...project, repositoryIdentity }),
+            ...resolveGitHostBindings({ ...project, repositoryIdentity }, settings),
           ]),
         ),
       ),
@@ -327,10 +351,20 @@ const make = Effect.gen(function* () {
                 }),
             ),
           );
+          const settings = yield* serverSettings.getSettings.pipe(
+            Effect.mapError(
+              (cause) =>
+                new IssueOperationError({
+                  operation: "listProjects",
+                  detail: "The project's settings could not be read.",
+                  cause,
+                }),
+            ),
+          );
           return yield* Effect.forEach(
             shells,
             (project) =>
-              resolveProjectTracker(project, bound.get(project.id)).pipe(
+              resolveProjectTracker(project, bound.get(project.id), settings).pipe(
                 Effect.map((candidates) =>
                   candidates.map((candidate) => ({ project, ...candidate })),
                 ),
@@ -365,7 +399,16 @@ const make = Effect.gen(function* () {
               else counted.projectIds.add(candidate.project.id);
               continue;
             }
-            supported.push({ ...candidate, api: asIssueTrackerAccount(api, candidate.accountId) });
+            const accountApi = asIssueTrackerAccount(api, candidate.accountId);
+            supported.push({
+              ...candidate,
+              // A git host runs as the project's gh login; a standalone tracker never calls GitHub.
+              api: isStandaloneIssueTracker(api)
+                ? accountApi
+                : provideToEveryCall(accountApi, (effect) =>
+                    SourceControlHost.provideProject(effect, candidate.project.id, candidate.login),
+                  ),
+            });
           }
           return { supported, unimplemented };
         }),
@@ -402,6 +445,7 @@ const make = Effect.gen(function* () {
               api,
               // No binding names an account, so the tracker's first one serves.
               accountId: null,
+              login: null,
               tracker: ref.tracker,
               host: api.standalone.host,
               scope: ref.scope.trim(),

@@ -11,7 +11,7 @@ import { HttpClient, HttpClientResponse } from "effect/http";
 import { ChildProcessSpawner } from "effect/process";
 import * as TestClock from "effect/testing/TestClock";
 
-import { DEFAULT_SERVER_SETTINGS, ServerSettingsError } from "@t3tools/contracts";
+import { DEFAULT_SERVER_SETTINGS, ProjectId, ServerSettingsError } from "@t3tools/contracts";
 import * as SourceControlHost from "@t3tools/source-control-core/server/SourceControlHost";
 import * as SourceControlRateLimit from "@t3tools/source-control-core/server/SourceControlRateLimit";
 import { readSourceControlHostSettings } from "@t3tools/source-control-core/shared/definition";
@@ -22,6 +22,7 @@ import * as TestSourceControlHost from "@t3tools/source-control-testing/TestSour
 import * as GitHubClient from "../shared/definition.ts";
 import * as GitHubAppAccess from "./GitHubAppAccess.ts";
 import * as GitHubAppSignIn from "./GitHubAppSignIn.ts";
+import * as GitHubRequestPolicy from "./GitHubRequestPolicy.ts";
 import * as GitHubRest from "./GitHubRest.ts";
 
 type Reply = { readonly status?: number; readonly body: unknown };
@@ -34,6 +35,7 @@ interface Sent {
 }
 
 const HOUR = 3_600_000;
+const PROJECT = ProjectId.make("project-1");
 
 const session = (overrides: Record<string, unknown> = {}) =>
   JSON.stringify({
@@ -57,6 +59,10 @@ function harness(options: {
   readonly gate?: (sent: Sent) => Effect.Effect<void>;
   /** Defaults to a configured app; null runs without one. */
   readonly clientId?: string | null;
+  /** Answers `gh auth token --user U` with `ghLogins[U]`, or nothing when U is absent. */
+  readonly ghLogins?: Record<string, string>;
+  /** The gh login each host uses for `PROJECT`, by hostname. */
+  readonly projectAccounts?: Record<string, string>;
 }) {
   const requests: Array<Sent> = [];
   const http = HttpClient.make((request) => {
@@ -83,10 +89,15 @@ function harness(options: {
       }),
     );
   });
-  const run: SourceControlHost.SourceControlHost["Service"]["process"]["run"] = () =>
+  const run: SourceControlHost.SourceControlHost["Service"]["process"]["run"] = (input) =>
     Effect.succeed({
       exitCode: ChildProcessSpawner.ExitCode(0),
-      stdout: options.ghSignedIn === false ? "" : "gh-token\n",
+      stdout:
+        input.args.includes("--user") && options.ghLogins !== undefined
+          ? (options.ghLogins[input.args[input.args.indexOf("--user") + 1] ?? ""] ?? "")
+          : options.ghSignedIn === false
+            ? ""
+            : "gh-token\n",
       stderr: "",
       stdoutTruncated: false,
       stderrTruncated: false,
@@ -96,6 +107,13 @@ function harness(options: {
       sourceControlHosts: {
         github: { signIns: options.signIns ?? {}, tokens: options.tokens ?? {} },
       },
+      ...(options.projectAccounts === undefined
+        ? {}
+        : {
+            projectSettingsOverrides: {
+              [PROJECT]: { sourceControlAccounts: options.projectAccounts },
+            },
+          }),
     }),
     process: { run },
   });
@@ -374,6 +392,53 @@ describe("GitHub requests with the app sign-in", () => {
     });
   });
 
+  it.effect("uses the project's gh login before everything but a pinned credential", () => {
+    vi.stubEnv("GH_TOKEN", "from-env");
+    const setup = {
+      signIns: { "github.com": session() },
+      tokens: { "github.com": "saved-pat" },
+      ghLogins: { work: "work-token" },
+      projectAccounts: { "github.com": "work" },
+      handle: answerUser,
+    };
+    const unpinned = harness(setup);
+    const withoutProject = harness(setup);
+    const pinned = harness(setup);
+    const inProject = Effect.provideService(SourceControlHost.Project, PROJECT);
+    return Effect.gen(function* () {
+      yield* readUser.pipe(inProject, Effect.provide(unpinned.layer));
+      yield* readUser.pipe(Effect.provide(withoutProject.layer));
+      yield* readUser.pipe(
+        Effect.provideService(GitHubRequestPolicy.PinnedGitHubCredential, {
+          host: "github.com",
+          token: Redacted.make("pinned"),
+          credentialFingerprint: "pinned",
+        }),
+        inProject,
+        Effect.provide(pinned.layer),
+      );
+      expect(unpinned.requests.map((sent) => sent.token)).toEqual(["work-token"]);
+      expect(withoutProject.requests.map((sent) => sent.token)).toEqual(["saved-pat"]);
+      expect(pinned.requests.map((sent) => sent.token)).toEqual(["pinned"]);
+    });
+  });
+
+  it.effect("fails instead of swapping accounts when the project's login is not signed in", () => {
+    vi.stubEnv("GH_TOKEN", "from-env");
+    const { layer, requests } = harness({
+      signIns: { "github.com": session() },
+      tokens: { "github.com": "saved-pat" },
+      ghLogins: {},
+      projectAccounts: { "github.com": "gone" },
+      handle: answerUser,
+    });
+    return Effect.gen(function* () {
+      const error = yield* Effect.flip(readUser);
+      expect(error).toMatchObject({ _tag: "GitHubNotSignedInError", account: "gone" });
+      expect(requests.filter((sent) => sent.path === "/user")).toEqual([]);
+    }).pipe(Effect.provideService(SourceControlHost.Project, PROJECT), Effect.provide(layer));
+  });
+
   it.effect("asks again with the user's own credential when the app gets not found", () => {
     const { layer, requests } = harness({
       signIns: { "github.com": session() },
@@ -487,7 +552,10 @@ describe("GitHubAppAccess", () => {
   });
 
   it.effect("gives work on a repository the app cannot reach the user's credential", () => {
-    const { layer } = harness({ signIns: { "github.com": session() }, handle: installedOn });
+    const { layer } = harness({
+      signIns: { "github.com": session() },
+      handle: (sent) => (sent.path === "/repos/someone/else" ? { body: {} } : installedOn(sent)),
+    });
     return Effect.gen(function* () {
       const access = yield* GitHubAppAccess.GitHubAppAccess;
       const tokenFor = (repository: string) =>
@@ -497,5 +565,78 @@ describe("GitHubAppAccess", () => {
       expect(yield* tokenFor("pingdotgg/t3code")).toBe("ghu_current");
       expect(yield* tokenFor("someone/else")).toBe("gh-token");
     }).pipe(Effect.provide(layer));
+  });
+
+  it.effect("hands pinned work to the app when the gh login cannot see the repository", () => {
+    const { layer, requests } = harness({
+      signIns: { "github.com": session() },
+      handle: (sent) =>
+        sent.path === "/repos/acme/two" && sent.token === "gh-token"
+          ? { status: 404, body: {} }
+          : installedOn(sent),
+    });
+    return Effect.gen(function* () {
+      const access = yield* GitHubAppAccess.GitHubAppAccess;
+      const held = yield* access.credentialFor("github.com", "acme/two");
+      expect(Redacted.value(held.token)).toBe("ghu_current");
+      expect(held.source).toBe("app");
+      expect(
+        requests.filter((sent) => sent.path === "/repos/acme/two").map((sent) => sent.token),
+      ).toEqual(["gh-token"]);
+    }).pipe(Effect.provide(layer));
+  });
+
+  it.effect("keeps the gh login without asking GitHub when the app is signed out", () => {
+    const { layer, requests } = harness({ handle: installedOn });
+    return Effect.gen(function* () {
+      const access = yield* GitHubAppAccess.GitHubAppAccess;
+      const held = yield* access.credentialFor("github.com", "acme/two");
+      expect(Redacted.value(held.token)).toBe("gh-token");
+      expect(requests).toEqual([]);
+    }).pipe(Effect.provide(layer));
+  });
+
+  it.effect("keeps the gh login when the probe fails for another reason", () => {
+    const { layer } = harness({
+      signIns: { "github.com": session() },
+      handle: (sent) =>
+        sent.path === "/repos/acme/two" ? { status: 502, body: {} } : installedOn(sent),
+    });
+    return Effect.gen(function* () {
+      const access = yield* GitHubAppAccess.GitHubAppAccess;
+      const held = yield* access.credentialFor("github.com", "acme/two");
+      expect(Redacted.value(held.token)).toBe("gh-token");
+    }).pipe(Effect.provide(layer));
+  });
+
+  it.effect("never hands a project's login to the app", () => {
+    const { layer, requests } = harness({
+      signIns: { "github.com": session() },
+      ghLogins: { work: "work-token" },
+      projectAccounts: { "github.com": "work" },
+      handle: installedOn,
+    });
+    return Effect.gen(function* () {
+      const access = yield* GitHubAppAccess.GitHubAppAccess;
+      const held = yield* access.credentialFor("github.com", "acme/two");
+      expect(held.source).toBe("project");
+      expect(Redacted.value(held.token)).toBe("work-token");
+      expect(requests.filter((sent) => sent.path.startsWith("/repos/"))).toEqual([]);
+    }).pipe(Effect.provideService(SourceControlHost.Project, PROJECT), Effect.provide(layer));
+  });
+
+  it.effect("fails for a project login that is not signed in instead of using the app", () => {
+    const { layer, requests } = harness({
+      signIns: { "github.com": session() },
+      ghLogins: {},
+      projectAccounts: { "github.com": "work" },
+      handle: installedOn,
+    });
+    return Effect.gen(function* () {
+      const access = yield* GitHubAppAccess.GitHubAppAccess;
+      const error = yield* Effect.flip(access.credentialFor("github.com", "acme/two"));
+      expect(error).toMatchObject({ _tag: "GitHubNotSignedInError", account: "work" });
+      expect(requests.filter((sent) => sent.path.startsWith("/repos/"))).toEqual([]);
+    }).pipe(Effect.provideService(SourceControlHost.Project, PROJECT), Effect.provide(layer));
   });
 });

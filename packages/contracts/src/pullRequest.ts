@@ -388,6 +388,8 @@ export const PullRequestListEntry = Schema.Struct({
   updatedAt: IsoDateTime,
   observedAt: Schema.optional(Schema.Finite),
   viewerReviewRequested: Schema.Boolean,
+  /** Absent when the project uses the host's viewer; clients then compare `author` with `viewers[host]`. */
+  viewerAuthored: Schema.optional(Schema.Boolean),
   labels: Schema.Array(PullRequestLabel),
   reviewDecision: Schema.optional(PullRequestReviewDecision),
   checksState: Schema.optional(PullRequestChecksState),

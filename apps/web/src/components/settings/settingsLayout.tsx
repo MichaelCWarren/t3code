@@ -329,6 +329,7 @@ export function SettingsRow({
   settingKeys = EMPTY_SETTING_KEYS,
   managedPaths = EMPTY_MANAGED_PATHS,
   settingField,
+  accountsRevealed,
   mixed: mixedOverride,
   managed,
   children,
@@ -349,6 +350,8 @@ export function SettingsRow({
   managedPaths?: readonly string[];
   /** The fields of an object setting this row edits, shown in the value source popover. */
   settingField?: SettingField;
+  /** Whether source control logins in the value source popover show unredacted. */
+  accountsRevealed?: boolean;
   mixed?: boolean;
   /** Why an administrator's policy turns this row's control off, from the contract's denial helpers. */
   managed?: string | undefined;
@@ -544,6 +547,7 @@ export function SettingsRow({
         keys={settingKeys}
         field={settingField}
         overridingProjects={overridingProjects}
+        accountsRevealed={accountsRevealed}
         {...(canWriteSettings
           ? {
               onClearOverrides: (entries: readonly ProjectOverrideEntry[]) =>

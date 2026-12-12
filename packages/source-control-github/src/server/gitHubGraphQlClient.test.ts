@@ -1,13 +1,16 @@
 import { describe, expect, it } from "@effect/vitest";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
+import * as Option from "effect/Option";
 import * as Redacted from "effect/Redacted";
 import * as TestClock from "effect/testing/TestClock";
 import * as Tracer from "effect/Tracer";
 import { HttpClient, HttpClientResponse, type HttpClientRequest } from "effect/http";
 import { GraphQLClient, GraphQLResolver } from "effect/graphql";
+import * as SourceControlHost from "@t3tools/source-control-core/server/SourceControlHost";
 import * as SourceControlRateLimit from "@t3tools/source-control-core/server/SourceControlRateLimit";
 
+import { ProjectId } from "@t3tools/contracts";
 import * as GitHubRest from "./GitHubRest.ts";
 import * as GitHubCredentials from "./GitHubCredentials.ts";
 import * as GitHubGraphQlClient from "./gitHubGraphQlClient.ts";
@@ -40,6 +43,18 @@ function harness(
           fingerprint: `${host}:secret`,
         }),
       saved: () => Effect.succeedNone,
+      project: () =>
+        Effect.gen(function* () {
+          const id = yield* SourceControlHost.Project;
+          if (id === null) return Option.none();
+          return Option.some({
+            host: "github.com",
+            token: Redacted.make(`token-${id}`),
+            source: "project" as const,
+            account: `login-${id}`,
+            fingerprint: `github.com:token-${id}`,
+          });
+        }),
       fingerprint: (host, token) => Effect.succeed(`${host}:${token}`),
       invalidate: () =>
         Effect.sync(() => {
@@ -146,6 +161,29 @@ describe("GitHubGraphQlAuth", () => {
       }).pipe(Effect.provide(layer));
     },
   );
+
+  it.effect("keeps lookups from different projects out of one batch", () => {
+    const { layer, requests } = harness(() =>
+      json({ data: { _0_repository: { pullRequest: stats } } }),
+    );
+    return Effect.gen(function* () {
+      yield* Effect.all(
+        [
+          readStats("github.com").pipe(
+            Effect.provideService(SourceControlHost.Project, ProjectId.make("a")),
+          ),
+          readStats("github.com").pipe(
+            Effect.provideService(SourceControlHost.Project, ProjectId.make("b")),
+          ),
+        ],
+        { concurrency: "unbounded" },
+      );
+      expect(requests.map((request) => request.headers["authorization"]).toSorted()).toEqual([
+        "Bearer token-a",
+        "Bearer token-b",
+      ]);
+    }).pipe(Effect.provide(layer));
+  });
 
   it.effect("pauses the host on a RATE_LIMITED answer sent with HTTP 200", () => {
     const reset = Math.floor(NOW / 1000) + 600;
@@ -297,6 +335,27 @@ describe("call", () => {
       });
       expect(error.message).toContain("the gh account work for github.com");
       expect(error.message).not.toContain("secret");
+    }).pipe(Effect.provide(layer));
+  });
+
+  it.effect("names the project's login on a missing resource", () => {
+    const { layer } = harness(() =>
+      json({
+        data: { repository: null },
+        errors: [{ type: "NOT_FOUND", path: ["repository"], message: "Could not resolve" }],
+      }),
+    );
+    return Effect.gen(function* () {
+      const error = yield* Effect.flip(callStats()).pipe(
+        Effect.provideService(SourceControlHost.Project, ProjectId.make("a")),
+      );
+      expect(error).toMatchObject({
+        _tag: "GitHubApiNotFoundError",
+        credential: "project",
+        account: "login-a",
+      });
+      expect(error.message).toContain("the gh account login-a, which this project picks");
+      expect(error.message).not.toContain("token-a");
     }).pipe(Effect.provide(layer));
   });
 });
