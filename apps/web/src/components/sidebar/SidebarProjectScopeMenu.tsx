@@ -21,6 +21,7 @@ import { useOrderWhileOpen } from "~/hooks/useOrderWhileOpen";
 import { useProjectPin } from "~/hooks/useProjectGroupUpdate";
 import { shortcutLabelForCommand } from "~/keybindings";
 import type { SidebarProjectSnapshot } from "~/sidebarProjectGrouping";
+import { textDirection } from "~/textDirection";
 import { ProjectRowActions } from "../ProjectComboboxRow";
 import { ProjectEnvironmentBadge } from "../ProjectEnvironmentBadge";
 import { RuntimeIndicator } from "../runtime/RuntimeIndicator";
@@ -392,12 +393,21 @@ export function SidebarProjectScopeMenu({
                     <FolderIcon className="size-4 shrink-0" />
                   )}
                 </ProjectScopeRowIcon>
+<<<<<<< HEAD
                 <span className="min-w-0 truncate text-sm">{label}</span>
                 {project ? (
                   <RuntimeIndicator
                     projectRef={scopeProjectRef(project.environmentId, project.id)}
                   />
                 ) : null}
+=======
+                <span
+                  className="min-w-0 truncate text-sm"
+                  dir={project ? textDirection(label) : undefined}
+                >
+                  {label}
+                </span>
+>>>>>>> refs/upstream-tags/v0.1.16-nightly.20261211.6081^{commit}
                 {project && showProjectEnvironments ? (
                   <ProjectEnvironmentBadge
                     group={project}

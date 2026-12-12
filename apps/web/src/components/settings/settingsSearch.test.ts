@@ -102,6 +102,7 @@ describe("searchSettings", () => {
     }
   });
 
+<<<<<<< HEAD
   it("registers Runtimes right after Providers in the Agents nav group and in search", () => {
     const agents = settingsNavGroups(false, false).find((group) =>
       group.paths.includes("/settings/providers"),
@@ -110,6 +111,20 @@ describe("searchSettings", () => {
     expect(paths[paths.indexOf("/settings/providers") + 1]).toBe("/settings/runtimes");
     expect(SETTINGS_SECTION_LABELS["/settings/runtimes"]).toBeDefined();
     expect(searchSettings("devcontainer").map((item) => item.id)).toContain("runtimes");
+=======
+  it("finds settings by the section heading they sit under", () => {
+    const ids = (query: string) => searchSettings(query).map((item) => item.id);
+    expect(ids("creation")).toEqual(
+      expect.arrayContaining([
+        "storage-worktrees-location",
+        "worktree-submodules",
+        "start-from-origin",
+      ]),
+    );
+    expect(ids("confirmations")).toEqual(
+      expect.arrayContaining(["unpin-confirmation", "terminal-close-confirmation"]),
+    );
+>>>>>>> refs/upstream-tags/v0.1.16-nightly.20261211.6081^{commit}
   });
 
   it("matches query words across fields and ranks the strongest result first", () => {
