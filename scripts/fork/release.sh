@@ -256,6 +256,8 @@ build_mac() {
   (
     cd "$wt"
     export CSC_LINK="$p12" CSC_KEY_PASSWORD CSC_NAME="T3 Code Fork Self-Signed"
+    # electron-builder writes nightly-mac.yml only with a GitHub feed, which CI takes from GITHUB_REPOSITORY.
+    export T3CODE_DESKTOP_UPDATE_REPOSITORY="$FORK_REPO"
     node scripts/update-release-package-versions.ts "$VERSION"
     vp run dist:desktop:artifact \
       --platform mac \
