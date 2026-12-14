@@ -32,7 +32,19 @@ used below.
    any exist, resolve each hunk by the rule in conflict mode (upstream wins unless the fork's
    changes must survive) and remove every marker. Markers in a path the Rules below forbid you to
    edit need a human: make no commit and say so in the summary.
-2. Read the failed log at the path given under "This run". Find which `Fork checks` job failed and
+2. A file whose first line starts `<<<<<<< fork-sync:` is a conflict git couldn't mark, because one
+   side deleted or moved a file. The line says which. Delete that line, then:
+   - Upstream deleted or moved a file the fork changed: the committed file is the fork's copy. Find
+     where upstream moved that code (`git log --follow --diff-filter=R` on the tag, or
+     `git diff --stat -M <base_sha> <tag>`) and carry the fork's changes there. The fork's changes
+     to the file are `git diff <base_sha> origin/main -- <path>`. Then delete the old file. Tests the
+     fork added move with it, rewritten to upstream's new test style if needed. If upstream removed
+     the code the fork changed, keep nothing and give `needs-review`.
+   - The fork deleted a file upstream changed: delete it again, unless upstream's change is
+     something the fork's replacement needs.
+   - One side added a file where the other moved or renamed files: move it to match the new layout
+     and fix its imports.
+3. Read the failed log at the path given under "This run". Find which `Fork checks` job failed and
    reproduce it with the same commands that job runs in `.github/workflows/fork-checks.yml`, scoped
    to the failing package or files. Fix the cause.
 
@@ -45,7 +57,7 @@ used below.
   If one of them must change, make no commit and explain why in the summary.
 - Never delete, skip, or loosen a test, lint rule, or type to get green.
 - Run scoped checks on what changed: `vp run check:changed`, `vp test run <files>`, and
-  `vp run typecheck`. Never the full suite. Before Electron-dependent checks, run
+  `vp run check <paths>`. Never the full suite. Before Electron-dependent checks, run
   `vp run --filter @t3tools/desktop ensure:electron`.
 - Commit with conventional titles, such as `fix(fork-sync): ...`. Never amend, rebase, reset,
   squash, or rewrite an existing commit.

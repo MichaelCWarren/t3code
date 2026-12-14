@@ -31,7 +31,7 @@ case "$reason" in
     ;;
   manual)
     heading="Conflicts that need a human"
-    note="Git couldn't mark these (a binary file, or a file one side deleted or renamed), or they are under .github/ or scripts/fork/, which the resolver may not edit. Resolve them by hand, then merge. This PR has no fork-sync label, so the resolver and auto-merge leave it alone, and syncs wait while it is open."
+    note="These are binary files, or they are under .github/ or scripts/fork/, which the resolver may not edit. Resolve them by hand, then merge. This PR has no fork-sync label, so the resolver and auto-merge leave it alone, and syncs wait while it is open."
     labels=()
     ;;
   *)

@@ -37,7 +37,10 @@ the fork's own changes since the upstream tag `main` already holds.
   reworded it on purpose, then run `vp run i18n:check` in the worktree.
 - `docs/operations/fork-releases.md` takes the fork's version.
 - Stop and ask the user before resolving anything under `.github/` or `scripts/fork/`, and any
-  conflict git couldn't mark (a binary file, or a file one side deleted or renamed).
+  binary conflict.
+- When one side deleted or moved a file the other changed, carry the fork's change to where
+  upstream moved the code (`git diff <base> origin/main -- <path>` shows it), then drop the old file.
+  Tests the fork added move with it.
 - Add the paths you resolved by name, then `git -C .worktrees/fork-sync commit --no-edit`.
 
 ## Fix a failing check
