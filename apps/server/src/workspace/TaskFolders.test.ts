@@ -616,7 +616,7 @@ describe("the layout command's launcher", () => {
     ),
   );
 
-  it.live("runs the layout command with sh -c for a host project", () =>
+  it.live("runs the layout command through the host shell for a host project", () =>
     withState((state) =>
       Effect.gen(function* () {
         const { shop, api } = yield* layoutProject;
@@ -629,7 +629,8 @@ describe("the layout command's launcher", () => {
         );
         const [run] = state.layoutRuns!;
         assert.notEqual(run?.command, "rt-exec");
-        assert.deepStrictEqual(run?.args.slice(-2), ["-c", "echo layout"]);
+        assert.deepStrictEqual(run?.args, ["echo layout"]);
+        assert.isTrue(run?.shell);
         assert.equal(run?.env?.T3_PROJECT_ROOT, shop);
       }),
     ),

@@ -1617,7 +1617,7 @@ describe("CodexAdapterV2 model, approvals, MCP & steering", () => {
         url: "http://127.0.0.1:43123/mcp",
         tool_timeout_sec: 3_900,
         http_headers: { Authorization: "Bearer secret-codex-token" },
-        disabled_tools: ["t3_thread_wait", "delegate_task"],
+        disabled_tools: ["t3_thread_wait", "delegate_task", "t3_host_command"],
       });
       assert.deepEqual(config["mcp_servers.t3-code-direct"], {
         url: "http://127.0.0.1:43123/mcp",
@@ -1626,7 +1626,7 @@ describe("CodexAdapterV2 model, approvals, MCP & steering", () => {
           Authorization: "Bearer secret-codex-token",
           "t3-direct-tools": "1",
         },
-        enabled_tools: ["t3_thread_wait", "delegate_task"],
+        enabled_tools: ["t3_thread_wait", "delegate_task", "t3_host_command"],
         omit_tools_from: ["code_mode", "deferred"],
       });
     }).pipe(Effect.scoped, Effect.provide(layerAdapterTest)),
@@ -6550,5 +6550,101 @@ describe("CodexAdapterV2 file-change approval paths", () => {
         assert.equal(seen[0]?.kind, "file-change");
         assert.equal(seen[4]?.kind, "file-read");
       }).pipe(Effect.scoped, Effect.provide(layerAdapterTest)),
+  );
+
+  const runtimePathPolicy = {
+    cwd: "/workspace",
+    runtime: {
+      projectId: ProjectId.make("runtime-project"),
+      runtimeId: ProjectRuntimeId.make("dev"),
+      projectRoot: "/host/w",
+      runtime: {
+        ...PROJECT_RUNTIME_PRESETS[0]!.runtime,
+        pathMap: [{ hostPath: "/host/w", runtimePath: "/w" }],
+      },
+    },
+  };
+
+  it.effect("shows host paths in the approval prompt of a turn that runs in a runtime", () =>
+    Effect.gen(function* () {
+      const { harness, thread } = yield* openCodexHarness({
+        scenario: "file-approval-runtime-paths",
+        runtimePolicy: runtimePathPolicy,
+        client: {
+          onTurnStart: ({ threadId, turnId, controller }) =>
+            Effect.gen(function* () {
+              yield* emitFileChange(controller, "started", threadId, turnId, "patch-a", [
+                renameC,
+                deleteE,
+                addA,
+              ]);
+              yield* emitFileChange(controller, "started", threadId, turnId, "patch-b", [updateB]);
+              for (const itemId of ["patch-b", "patch-a"]) {
+                yield* controller.sendServerRequest("item/fileChange/requestApproval", {
+                  threadId,
+                  turnId,
+                  itemId,
+                  startedAtMs: 2,
+                  reason: null,
+                  grantRoot: null,
+                });
+              }
+              yield* controller.completeTurn({ threadId, turnId, status: "completed" });
+            }),
+        },
+      });
+      const turn = yield* thread.startTurn("Edit files.");
+      const seen: Array<OrchestrationV2RuntimeRequest> = [];
+      for (let i = 0; i < 2; i++) {
+        const req = yield* turn.awaitRequest((r) => !seen.some((s) => s.id === r.id));
+        seen.push(req);
+        yield* turn.respond({ requestId: req.id, decision: "accept" });
+      }
+      yield* turn.awaitTerminal();
+      assert.deepEqual(
+        seen.map((req) => approvalItem(harness, req)?.prompt),
+        [
+          "update /host/w/b.ts",
+          "add /host/w/a.ts\nupdate /host/w/c.ts -> /host/w/d.ts\ndelete /host/w/e.ts",
+        ],
+      );
+    }).pipe(Effect.scoped, Effect.provide(layerAdapterTest)),
+  );
+
+  it.effect("reports host paths for a completed patch of a turn that runs in a runtime", () =>
+    Effect.gen(function* () {
+      const { harness, thread } = yield* openCodexHarness({
+        scenario: "file-change-runtime-paths",
+        runtimePolicy: runtimePathPolicy,
+        client: {
+          onTurnStart: ({ threadId, turnId, controller }) =>
+            Effect.gen(function* () {
+              for (const status of ["started", "completed"] as const) {
+                yield* emitFileChange(controller, status, threadId, turnId, "patch-a", [
+                  renameC,
+                  deleteE,
+                  addA,
+                ]);
+              }
+              yield* controller.completeTurn({ threadId, turnId, status: "completed" });
+            }),
+        },
+      });
+      yield* thread.turn("Edit.");
+      const fileChanges = harness
+        .turnItems()
+        .flatMap((item) => (item.type === "file_change" ? [item] : []));
+      assert.lengthOf(fileChanges, 1);
+      assert.equal(fileChanges[0]?.fileName, "/host/w/c.ts");
+      assert.deepEqual(fileChanges[0]?.changes, [
+        { operation: "update", path: "/host/w/d.ts", oldPath: "/host/w/c.ts" },
+        { operation: "delete", path: "/host/w/e.ts" },
+        { operation: "add", path: "/host/w/a.ts" },
+      ]);
+      const diff = fileChanges[0]?.diffStr ?? "";
+      assert.include(diff, 'diff --git "a//host/w/c.ts" "b//host/w/d.ts"');
+      assert.include(diff, '+++ "b//host/w/a.ts"');
+      assert.notInclude(diff, '"a//w/');
+    }).pipe(Effect.scoped, Effect.provide(layerAdapterTest)),
   );
 });
