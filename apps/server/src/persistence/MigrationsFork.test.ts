@@ -10,9 +10,18 @@ import * as SqlClient from "effect/sql/SqlClient";
 
 import { runServicePreflight } from "../cloud/servicePreflight.ts";
 import { SERVICE_LAUNCHER_PROTOCOL } from "../cloud/serviceProtocol.ts";
-import { BUILD_MIGRATION_HEAD, databaseMigrationHead } from "./databaseMigrationHead.ts";
-import { hasPendingMigrations, migrationManifest, runMigrations } from "./Migrations.ts";
-import { forkMigrationManifest, reconcileForkMigrationLedger } from "./MigrationsFork.ts";
+import { databaseMigrationHead } from "./databaseMigrationHead.ts";
+import {
+  BUILD_MIGRATION_HEAD,
+  checkMigrations,
+  migrationManifest,
+  runMigrations,
+} from "./Migrations.ts";
+import {
+  forkMigrationManifest,
+  hasPendingForkMigrations,
+  reconcileForkMigrationLedger,
+} from "./MigrationsFork.ts";
 import RuntimeStartApprovals from "./MigrationsFork/001_RuntimeStartApprovals.ts";
 
 const history = (table: string) =>
@@ -71,7 +80,8 @@ it.effect("migrates a fresh database into both ledgers", () =>
       SELECT name FROM sqlite_master WHERE type = 'table' AND name = 'runtime_start_approvals'
     `;
     assert.strictEqual(tables.length, 1);
-    assert.isFalse(yield* hasPendingMigrations());
+    assert.strictEqual((yield* checkMigrations()).latest, BUILD_MIGRATION_HEAD);
+    assert.isFalse(yield* hasPendingForkMigrations());
 
     yield* sql`PRAGMA query_only = ON`;
     assert.deepStrictEqual(yield* runMigrations(), []);
@@ -87,7 +97,8 @@ it.effect("moves a fork database's recorded 134 into the fork ledger", () =>
       VALUES ('project-1', 'runtime-1', '2026-01-02')
     `;
 
-    assert.isTrue(yield* hasPendingMigrations());
+    assert.strictEqual((yield* checkMigrations()).latest, MOVED_ID - 1);
+    assert.isTrue(yield* hasPendingForkMigrations());
     yield* runMigrations();
 
     assert.deepStrictEqual(yield* history("effect_sql_migrations"), migrationManifest);
