@@ -14,8 +14,6 @@ import {
   type OrchestrationV2ProviderThread,
   type OrchestrationV2ProviderTurn,
   type OrchestrationV2RuntimeRequest,
-  type OrchestrationV2Subagent,
-  type OrchestrationV2TurnItem,
   PROJECT_RUNTIME_PRESETS,
   ProjectId,
   ProjectRuntimeId,

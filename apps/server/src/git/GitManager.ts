@@ -3707,50 +3707,54 @@ export const make = Effect.gen(function* () {
 
   const createPullRequest: GitManager["Service"]["createPullRequest"] = Effect.fn(
     "GitManager.createPullRequest",
-  )(function* (request) {
-    const input =
-      request.headBranch === undefined
-        ? request
-        : { ...request, cwd: yield* worktreeOfBranch(request.cwd, request.headBranch) };
-    const opening =
-      input.private === true ? openPrivatePullRequest(input) : pushAndOpenPullRequest(input);
-    const opened = yield* input.pushHooks === undefined
-      ? opening
-      : opening.pipe(
-          Effect.provideService(
-            GitVcsDriver.RepositoryHooks,
-            input.pushHooks === "off"
-              ? { _tag: "none" }
-              : { _tag: "approved-push", digest: input.pushHooks.approvedDigest },
-          ),
-        );
-    const openedAsDraft =
-      opened.status === "created" &&
-      (yield* sourceControlProvider(input.cwd)).createsDraftChangeRequests === true;
-    // The pull request is open either way, so a draft that could not be made is reported with it.
-    const notDrafted =
-      input.draft === true && !openedAsDraft ? yield* draftOpened(input, opened) : undefined;
-    const result = notDrafted === undefined ? opened : { ...opened, notDrafted };
-    if (input.labels === undefined) return result;
-    const project = yield* projects.getShell(input.projectId).pipe(
-      Effect.map(Option.getOrUndefined),
-      Effect.orElseSucceed(() => undefined),
-    );
-    const key = createdPullRequestKey({ pr: result }, project?.repositoryIdentity);
-    const labelsAdded =
-      key !== null &&
-      (yield* pullRequests
-        .setLabels({ projectId: input.projectId, ...key, labels: input.labels, applied: true })
-        .pipe(
-          Effect.as(true),
-          Effect.catch((cause) =>
-            Effect.logWarning("GitManager.createPullRequest labels failed", {
-              errorTag: cause._tag,
-            }).pipe(Effect.as(false)),
-          ),
-        ));
-    return { ...result, labelsAdded };
-  }, asUserAction, withProjectAccount);
+  )(
+    function* (request) {
+      const input =
+        request.headBranch === undefined
+          ? request
+          : { ...request, cwd: yield* worktreeOfBranch(request.cwd, request.headBranch) };
+      const opening =
+        input.private === true ? openPrivatePullRequest(input) : pushAndOpenPullRequest(input);
+      const opened = yield* input.pushHooks === undefined
+        ? opening
+        : opening.pipe(
+            Effect.provideService(
+              GitVcsDriver.RepositoryHooks,
+              input.pushHooks === "off"
+                ? { _tag: "none" }
+                : { _tag: "approved-push", digest: input.pushHooks.approvedDigest },
+            ),
+          );
+      const openedAsDraft =
+        opened.status === "created" &&
+        (yield* sourceControlProvider(input.cwd)).createsDraftChangeRequests === true;
+      // The pull request is open either way, so a draft that could not be made is reported with it.
+      const notDrafted =
+        input.draft === true && !openedAsDraft ? yield* draftOpened(input, opened) : undefined;
+      const result = notDrafted === undefined ? opened : { ...opened, notDrafted };
+      if (input.labels === undefined) return result;
+      const project = yield* projects.getShell(input.projectId).pipe(
+        Effect.map(Option.getOrUndefined),
+        Effect.orElseSucceed(() => undefined),
+      );
+      const key = createdPullRequestKey({ pr: result }, project?.repositoryIdentity);
+      const labelsAdded =
+        key !== null &&
+        (yield* pullRequests
+          .setLabels({ projectId: input.projectId, ...key, labels: input.labels, applied: true })
+          .pipe(
+            Effect.as(true),
+            Effect.catch((cause) =>
+              Effect.logWarning("GitManager.createPullRequest labels failed", {
+                errorTag: cause._tag,
+              }).pipe(Effect.as(false)),
+            ),
+          ));
+      return { ...result, labelsAdded };
+    },
+    asUserAction,
+    withProjectAccount,
+  );
 
   /**
    * Makes the pull request a draft, and answers why when it is not one. A host with no draft

@@ -212,10 +212,17 @@ const interruptedAfter = (replyUuid: string) => [
 
 const resumeAtFromHistory = (cwd: string, runtime?: ProjectRuntimeTarget) =>
   Effect.gen(function* () {
-    const querySpy = vi
-      .spyOn(ClaudeSdk, "query")
-      .mockImplementation(() => ({ close: vi.fn() }) as unknown as ClaudeSdk.Query);
-    yield* Effect.addFinalizer(() => Effect.sync(() => querySpy.mockRestore()));
+    const queryCalls: Array<Parameters<typeof ClaudeSdk.query>[0]> = [];
+    const runner = yield* ClaudeAgentSdkQueryRunner.pipe(
+      Effect.provide(
+        makeTestQueryRunner({
+          query: (input) => {
+            queryCalls.push(input);
+            return { close: () => {} } as unknown as ClaudeSdk.Query;
+          },
+        }),
+      ),
+    );
     const configDir = yield* FileSystem.FileSystem.pipe(
       Effect.flatMap((fileSystem) =>
         fileSystem.makeTempDirectoryScoped({ prefix: "t3-claude-moved-history-" }),
@@ -224,7 +231,6 @@ const resumeAtFromHistory = (cwd: string, runtime?: ProjectRuntimeTarget) =>
     return {
       configDir,
       open: Effect.gen(function* () {
-        const runner = yield* ClaudeAgentSdkQueryRunner;
         const { mcpServers: _mcpServers, ...options } = resumedMcpQueryInput.options;
         const session = yield* runner.open({
           ...resumedMcpQueryInput,
@@ -233,7 +239,7 @@ const resumeAtFromHistory = (cwd: string, runtime?: ProjectRuntimeTarget) =>
           options: { ...options, cwd, env: { ...process.env, CLAUDE_CONFIG_DIR: configDir } },
         });
         yield* Effect.addFinalizer(() => session.close.pipe(Effect.orDie));
-        return querySpy.mock.calls[0]?.[0].options?.resumeSessionAt;
+        return queryCalls[0]?.options?.resumeSessionAt;
       }),
     };
   });
@@ -258,7 +264,7 @@ it.effect(
       const reply = "aaaaaaaa-0000-4000-8000-000000000002";
       yield* writeClaudeSession(configDir, interruptedAfter(reply), "-old-repo");
       assert.equal(yield* open, reply);
-    }).pipe(Effect.provide(Layer.merge(realQueryRunner, NodeServices.layer))),
+    }).pipe(Effect.provide(NodeServices.layer)),
 );
 
 it.effect("reads the transcript under the thread's cwd before any other copy", () =>
@@ -272,7 +278,7 @@ it.effect("reads the transcript under the thread's cwd before any other copy", (
     );
     yield* writeClaudeSession(configDir, interruptedAfter(reply), "-repo");
     assert.equal(yield* open, reply);
-  }).pipe(Effect.provide(Layer.merge(realQueryRunner, NodeServices.layer))),
+  }).pipe(Effect.provide(NodeServices.layer)),
 );
 
 it.effect("reopens a stalled MCP registration before delivering the resumed prompt", () =>
