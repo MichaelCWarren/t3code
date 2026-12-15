@@ -309,7 +309,7 @@ function projectOverrideWrites(
  * A project's own source control settings with a sparse patch applied, so each project keeps its
  * own saved-secret markers. Per-host maps merge per host; null removes a field or a host.
  */
-export function patchProjectSourceControlHosts(
+function patchProjectSourceControlHosts(
   current: ProjectSettingsOverrides["sourceControlHosts"],
   patch: Readonly<Record<string, Readonly<Record<string, unknown>>>>,
 ): ProjectSettingsOverrides["sourceControlHosts"] {
