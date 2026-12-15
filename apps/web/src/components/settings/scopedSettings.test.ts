@@ -3,6 +3,7 @@ import {
   EnvironmentAuthorizationError,
   EnvironmentId,
   ProjectId,
+  type ProjectSettingsOverrides,
   ProviderInstanceId,
   type ServerSettings,
   type ServerSettingsPatch,
@@ -463,6 +464,49 @@ describe("scoped settings writes", () => {
       { sourceControlAccounts: { "github.com": "alice" } },
       { sourceControlAccounts: { "github.com": "alice" } },
     ]);
+  });
+
+  it("edits each project's own host credentials sparsely, keeping its saved secrets", () => {
+    const withHosts = (
+      id: string,
+      memberId: ProjectId,
+      sourceControlHosts: ProjectSettingsOverrides["sourceControlHosts"],
+    ) =>
+      environment(id, {
+        settings: { projectSettingsOverrides: { [memberId]: { sourceControlHosts } } },
+      });
+    const after = (patch: ServerSettingsPatch) =>
+      planScopedSettingsPatch(
+        project,
+        [
+          withHosts("Server", projectId, {
+            github: { tokens: { "ghe.corp": "server-marker" } },
+            bitbucket: { accessToken: "bb-marker" },
+          }),
+          withHosts("Laptop", laptopProjectId, {}),
+        ],
+        patch,
+      ).serverWrites.map((write) => Object.values(write.patch.projectSettingsOverrides ?? {})[0]);
+
+    expect(
+      after({ sourceControlHosts: { github: { tokens: { "github.com": "ghp_new" } } } }),
+    ).toEqual([
+      {
+        sourceControlHosts: {
+          github: { tokens: { "ghe.corp": "server-marker", "github.com": "ghp_new" } },
+          bitbucket: { accessToken: "bb-marker" },
+        },
+      },
+      { sourceControlHosts: { github: { tokens: { "github.com": "ghp_new" } } } },
+    ]);
+    expect(
+      after({
+        sourceControlHosts: {
+          github: { tokens: { "ghe.corp": null } },
+          bitbucket: { accessToken: null },
+        },
+      }),
+    ).toEqual([{}, {}]);
   });
 
   it("keeps each project's other cleanup rules when changing one rule across machines", () => {

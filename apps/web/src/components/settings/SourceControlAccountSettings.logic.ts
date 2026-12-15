@@ -45,6 +45,19 @@ export function nextHostAccountChoices(
   return { ...rest, [host]: { enabled, ...(account === undefined ? {} : { account }) } };
 }
 
+/**
+ * Whether a saved login's host is `kind`'s: the forge whose public host it is, else GitHub, the one
+ * forge whose logins name any host (its Enterprise servers).
+ */
+export function ownsLoginHost(
+  definitions: ReadonlyArray<{ readonly kind: string; readonly publicHost: string | null }>,
+  kind: string,
+  host: string,
+): boolean {
+  const owner = definitions.find((definition) => definition.publicHost === host);
+  return owner === undefined ? kind === "github" : owner.kind === kind;
+}
+
 /** A project's own logins: the server ignores the global `sourceControlAccounts` key, so it is never read. */
 export function projectSourceControlAccounts(
   target: Pick<ScopedSettingsTarget, "settings" | "sources">,
@@ -62,14 +75,21 @@ export interface ProjectHostAccountRow {
   readonly globalAccount: string | null;
 }
 
-/** Hosts a project can pick a login for: discovered ones with a login, then saved ones discovery no longer lists. */
+/**
+ * Hosts a project can pick a login for: discovered ones with a login, then saved ones discovery
+ * no longer lists. Logins are saved by host alone, so `ownsHost` keeps another forge's out.
+ */
 export function projectHostAccountRows(
   groups: ReadonlyArray<HostAccountGroup>,
   saved: Readonly<Record<string, string>>,
   globalHosts: HostCredentialSettings["hosts"],
+  ownsHost: (host: string) => boolean = () => true,
 ): ReadonlyArray<ProjectHostAccountRow> {
+  const discoveredHosts = new Set(groups.map((group) => group.host.toLowerCase()));
   const savedByHost = new Map(
-    Object.entries(saved).map(([host, login]) => [host.toLowerCase(), login]),
+    Object.entries(saved)
+      .map(([host, login]) => [host.toLowerCase(), login] as const)
+      .filter(([host]) => discoveredHosts.has(host) || ownsHost(host)),
   );
   const discovered = groups
     .map((group) => ({ ...group, host: group.host.toLowerCase() }))

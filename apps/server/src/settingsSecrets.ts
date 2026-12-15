@@ -181,14 +181,35 @@ function mapSecretFieldGroups(
     }),
   );
 
-  const sourceControlHosts = Object.fromEntries(
-    Object.entries(settings.sourceControlHosts).map(([kind, fields]) => [
-      kind,
-      mapFields(fields, SOURCE_CONTROL_HOST_SECRET_FIELDS.get(kind) ?? [], (field, serverHost) =>
-        sourceControlHostSecretName({ kind, field, serverHost }),
-      ),
+  const mapSourceControlHosts = (
+    hosts: ServerSettings["sourceControlHosts"],
+    projectId?: string,
+  ): ServerSettings["sourceControlHosts"] =>
+    Object.fromEntries(
+      Object.entries(hosts).map(([kind, fields]) => [
+        kind,
+        mapFields(fields, SOURCE_CONTROL_HOST_SECRET_FIELDS.get(kind) ?? [], (field, serverHost) =>
+          sourceControlHostSecretName({
+            kind,
+            field,
+            serverHost,
+            ...(projectId === undefined ? {} : { projectId }),
+          }),
+        ),
+      ]),
+    );
+  const sourceControlHosts = mapSourceControlHosts(settings.sourceControlHosts);
+  const projectSettingsOverrides = Object.fromEntries(
+    Object.entries(settings.projectSettingsOverrides).map(([projectId, overrides]) => [
+      projectId,
+      overrides.sourceControlHosts === undefined
+        ? overrides
+        : {
+            ...overrides,
+            sourceControlHosts: mapSourceControlHosts(overrides.sourceControlHosts, projectId),
+          },
     ]),
-  ) as ServerSettings["sourceControlHosts"];
+  ) as ServerSettings["projectSettingsOverrides"];
 
   const usageLimitSources = Object.fromEntries(
     Object.entries(settings.usageLimitSources).map(([id, source]) => [
@@ -250,6 +271,7 @@ function mapSecretFieldGroups(
     ) as ServerSettings["cloudSpeechCredentials"],
     providerInstances,
     sourceControlHosts,
+    projectSettingsOverrides,
     usageLimitSources,
     textGenerators,
     easDeviceHosts,

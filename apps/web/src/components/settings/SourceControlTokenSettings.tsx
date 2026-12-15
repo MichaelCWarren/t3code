@@ -35,18 +35,62 @@ export function SourceControlTokenSettings({
   readonly credentials: SourceControlHostCredentials;
   readonly onSaved: () => void;
 }) {
-  const gt = useGT();
-  // Translates the GitHub definition's English `tokenAccess`.
-  const tokenAccess =
-    definition.kind === "github"
-      ? gt`read and write access to pull requests and contents`
-      : credentials.tokenAccess;
   const { tokens } = useEnvironmentSettings(environmentId, (settings) =>
     readHostCredentialSettings(settings, definition.kind),
   );
   const updateSettings = useAtomCommand(serverEnvironment.updateSettings, {
     label: `save ${definition.label} token`,
   });
+  const save = async (target: string, token: SettingsSecretValue | null) => {
+    const result = await updateSettings({
+      environmentId,
+      // Send the whole map; other tokens' redaction markers preserve their values.
+      input: {
+        patch: {
+          sourceControlHosts: {
+            [definition.kind]: { tokens: { ...tokens, [target]: token ?? "" } },
+          },
+        },
+      },
+    });
+    if (result._tag !== "Success") return false;
+    onSaved();
+    return true;
+  };
+  return (
+    <SourceControlTokenForm
+      environmentId={environmentId}
+      definition={definition}
+      credentials={credentials}
+      tokens={tokens}
+      save={save}
+      forProject={false}
+    />
+  );
+}
+
+/** `forProject` edits a project's own tokens, used for it in place of the environment's. */
+export function SourceControlTokenForm({
+  environmentId,
+  definition,
+  credentials,
+  tokens,
+  save: persist,
+  forProject,
+}: {
+  readonly environmentId: EnvironmentId;
+  readonly definition: SourceControlDefinition;
+  readonly credentials: SourceControlHostCredentials;
+  readonly tokens: Readonly<Record<string, SettingsSecretValue>>;
+  readonly save: (host: string, token: SettingsSecretValue | null) => Promise<boolean>;
+  readonly forProject: boolean;
+}) {
+  const gt = useGT();
+  // Translates the GitHub definition's English `tokenAccess`.
+  const tokenAccess =
+    definition.kind === "github"
+      ? gt`read and write access to pull requests and contents`
+      : credentials.tokenAccess;
   const defaultHost = definition.publicHost ?? "";
   const [host, setHost] = useState(defaultHost);
   const secretSources = useSecretSources(environmentId);
@@ -65,23 +109,13 @@ export function SourceControlTokenSettings({
   const draft =
     pending?.key === sourceKey ? pending.draft : isSecretReference(savedToken) ? savedToken : "";
   const submission = typeof draft === "string" ? draft.trim() : draft;
+  const idSuffix = `${forProject ? "project-" : ""}${environmentId}`;
 
-  const save = async (target: string, token: SettingsSecretValue) => {
+  const save = async (target: string, token: SettingsSecretValue | null) => {
     setSaving(true);
-    const result = await updateSettings({
-      environmentId,
-      // Send the whole map; other tokens' redaction markers preserve their values.
-      input: {
-        patch: {
-          sourceControlHosts: { [definition.kind]: { tokens: { ...tokens, [target]: token } } },
-        },
-      },
-    });
+    const saved = await persist(target, token);
     setSaving(false);
-    if (result._tag === "Success") {
-      setPending(null);
-      onSaved();
-    }
+    if (saved) setPending(null);
   };
 
   return (
@@ -95,18 +129,33 @@ export function SourceControlTokenSettings({
       {/* Locked while saving: a successful save clears the draft, which would drop edits made mid-request. */}
       <fieldset disabled={saving} className="contents">
         <p className="max-w-2xl text-xs leading-relaxed text-muted-foreground">
-          <T>
-            A token saved here is used before{" "}
-            <code className="rounded bg-muted px-1 py-px text-2xs">
-              <Var>{credentials.tokenEnvVar}</Var>
-            </code>{" "}
-            and the{" "}
-            <code className="rounded bg-muted px-1 py-px text-2xs">
-              <Var>{credentials.cliName}</Var>
-            </code>{" "}
-            login, so <Var>{definition.label}</Var> works without the{" "}
-            <Var>{credentials.cliLabel}</Var>. Give it <Var>{tokenAccess}</Var>.
-          </T>{" "}
+          {forProject ? (
+            <T>
+              A token saved here is used for this project in place of the environment&apos;s token
+              for that host, and before{" "}
+              <code className="rounded bg-muted px-1 py-px text-2xs">
+                <Var>{credentials.tokenEnvVar}</Var>
+              </code>{" "}
+              and the{" "}
+              <code className="rounded bg-muted px-1 py-px text-2xs">
+                <Var>{credentials.cliName}</Var>
+              </code>{" "}
+              login. Give it <Var>{tokenAccess}</Var>.
+            </T>
+          ) : (
+            <T>
+              A token saved here is used before{" "}
+              <code className="rounded bg-muted px-1 py-px text-2xs">
+                <Var>{credentials.tokenEnvVar}</Var>
+              </code>{" "}
+              and the{" "}
+              <code className="rounded bg-muted px-1 py-px text-2xs">
+                <Var>{credentials.cliName}</Var>
+              </code>{" "}
+              login, so <Var>{definition.label}</Var> works without the{" "}
+              <Var>{credentials.cliLabel}</Var>. Give it <Var>{tokenAccess}</Var>.
+            </T>
+          )}{" "}
           {normalizedHost || defaultHost ? (
             <InlineButton
               render={
@@ -124,11 +173,11 @@ export function SourceControlTokenSettings({
         </p>
         <div className="grid gap-3 sm:grid-cols-[12rem_1fr]">
           <div className="grid gap-1.5">
-            <Label htmlFor={`${definition.kind}-token-host-${environmentId}`}>
+            <Label htmlFor={`${definition.kind}-token-host-${idSuffix}`}>
               <T>Host</T>
             </Label>
             <Input
-              id={`${definition.kind}-token-host-${environmentId}`}
+              id={`${definition.kind}-token-host-${idSuffix}`}
               autoComplete="off"
               size="sm"
               placeholder={defaultHost}
@@ -137,11 +186,11 @@ export function SourceControlTokenSettings({
             />
           </div>
           <div className="grid gap-1.5">
-            <Label htmlFor={`${definition.kind}-token-${environmentId}`}>
+            <Label htmlFor={`${definition.kind}-token-${idSuffix}`}>
               <T>Token</T>
             </Label>
             <SecretSourceInput
-              id={`${definition.kind}-token-${environmentId}`}
+              id={`${definition.kind}-token-${idSuffix}`}
               size="sm"
               aria-label={gt`${{ host: definition.label }} token`}
               environmentId={environmentId}
@@ -155,9 +204,13 @@ export function SourceControlTokenSettings({
         </div>
         <div className="flex items-center justify-between gap-3">
           <p className="text-xs text-muted-foreground">
-            {savedHosts.length === 0
-              ? gt`No token saved; the server uses ${{ envVar: credentials.tokenEnvVar }} or the ${{ cliName: credentials.cliName }} login.`
-              : gt`Saved for ${{ hosts: savedHosts.join(", ") }}.`}
+            {savedHosts.length > 0
+              ? forProject
+                ? gt`Saved for this project for ${{ hosts: savedHosts.join(", ") }}.`
+                : gt`Saved for ${{ hosts: savedHosts.join(", ") }}.`
+              : forProject
+                ? gt`No token for this project; it uses the environment's.`
+                : gt`No token saved; the server uses ${{ envVar: credentials.tokenEnvVar }} or the ${{ cliName: credentials.cliName }} login.`}
           </p>
           <div className="flex shrink-0 gap-2">
             {isSaved ? (
@@ -165,7 +218,7 @@ export function SourceControlTokenSettings({
                 size="xs"
                 variant="outline"
                 disabled={saving}
-                onClick={() => void save(normalizedHost, "")}
+                onClick={() => void save(normalizedHost, forProject ? null : "")}
               >
                 <T>Remove</T>
               </Button>

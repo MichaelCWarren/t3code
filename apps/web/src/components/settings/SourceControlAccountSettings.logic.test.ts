@@ -4,6 +4,7 @@ import { describe, expect, it } from "vite-plus/test";
 
 import {
   nextHostAccountChoices,
+  ownsLoginHost,
   projectHostAccountRows,
   projectSourceControlAccounts,
 } from "./SourceControlAccountSettings.logic";
@@ -86,5 +87,19 @@ describe("projectHostAccountRows", () => {
     expect(accounts({ [projectId]: { sourceControlAccounts: { "github.com": "work" } } })).toEqual({
       "github.com": "work",
     });
+  });
+});
+
+describe("ownsLoginHost", () => {
+  it("gives a public host to its forge and any other host to GitHub", () => {
+    const definitions = [
+      { kind: "github", publicHost: "github.com" },
+      { kind: "tanstack-source", publicHost: "source.tanstack.com" },
+      { kind: "gitlab", publicHost: "gitlab.com" },
+    ];
+    expect(ownsLoginHost(definitions, "tanstack-source", "source.tanstack.com")).toBe(true);
+    expect(ownsLoginHost(definitions, "github", "source.tanstack.com")).toBe(false);
+    expect(ownsLoginHost(definitions, "github", "ghe.corp")).toBe(true);
+    expect(ownsLoginHost(definitions, "tanstack-source", "ghe.corp")).toBe(false);
   });
 });

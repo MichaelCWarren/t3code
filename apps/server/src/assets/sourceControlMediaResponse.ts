@@ -5,7 +5,7 @@ import * as Option from "effect/Option";
 import { HttpServerResponse } from "effect/http";
 
 import { ProjectId } from "@t3tools/contracts";
-import { resolveProjectSourceControlAccount } from "@t3tools/shared/projectSettings";
+import { resolveProjectSourceControlCredential } from "@t3tools/shared/projectSettings";
 import * as SourceControlHost from "@t3tools/source-control-core/server/SourceControlHost";
 
 import * as ProjectStore from "../orchestration-v2/ProjectStore.ts";
@@ -65,11 +65,12 @@ function upstreamFreshSeconds(
 
 /**
  * The project an image is fetched as: the one project whose repository is the image's. With two,
- * their logins could differ, so the global credential serves it.
+ * their credentials could differ, so the global credential serves it.
  * shortcut: matches the PR's repository, not one named inside the media URL; revisit if PR bodies
  * embedding other repositories' private files fail to load.
  */
 const projectForRepository = Effect.fnUntraced(function* (
+  kind: string,
   host: string | null,
   repository: string | undefined,
 ) {
@@ -81,7 +82,8 @@ const projectForRepository = Effect.fnUntraced(function* (
     settings !== null &&
     Object.keys(settings.projectSettingsOverrides).some(
       (projectId) =>
-        resolveProjectSourceControlAccount(settings, ProjectId.make(projectId), host) !== undefined,
+        resolveProjectSourceControlCredential(settings, ProjectId.make(projectId), host, kind) !==
+        null,
     );
   if (!named) return null;
   const identities = yield* RepositoryIdentityResolver.RepositoryIdentityResolver;
@@ -154,7 +156,11 @@ export const sourceControlMediaResponse = Effect.fn(
       repository = `${identity.owner}/${identity.name}`;
     }
   }
-  const projectId = yield* projectForRepository(media.definition.publicHost, repository);
+  const projectId = yield* projectForRepository(
+    media.definition.kind,
+    media.definition.publicHost,
+    repository,
+  );
   const response = yield* fetchMedia({
     url: asset.url,
     headers: forwarded,

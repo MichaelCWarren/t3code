@@ -65,6 +65,7 @@ function useRunScopedPlan() {
     environments: Parameters<typeof writeScopedSettings>[0],
     planner: Parameters<typeof writeScopedSettings>[1],
     onFailed?: () => void,
+    onSaved?: () => void,
   ) => {
     const plan = planner(environments);
     if (plan.unavailableReason) {
@@ -122,7 +123,10 @@ function useRunScopedPlan() {
       },
       persistClientSettingsPatch,
     ).then(({ failedEnvironments, savedEnvironments, savedEnvironmentCount }) => {
-      if (failedEnvironments.length === 0) return;
+      if (failedEnvironments.length === 0) {
+        onSaved?.();
+        return;
+      }
       onFailed?.();
       toastManager.add({
         type: "error",
@@ -150,10 +154,14 @@ function useRunScopedPlan() {
 export function useUpdateScopedSettings() {
   const { scope, environments, deviceOnly } = useSettingsScope();
   const run = useRunScopedPlan();
-  /** `onFailed` runs when any target rejects or drops the patch, so a draft can fall back. */
+  /** `onFailed` runs when any target rejects or drops the patch, so a draft can fall back; `onSaved` when every target saved it. */
   return (
     patch: ScopedSettingsPatch,
-    options?: { readonly onFailed?: () => void; readonly accountHost?: string },
+    options?: {
+      readonly onFailed?: () => void;
+      readonly onSaved?: () => void;
+      readonly accountHost?: string | readonly string[];
+    },
   ) =>
     run(
       environments,
@@ -163,6 +171,7 @@ export function useUpdateScopedSettings() {
           accountHost: options?.accountHost,
         }),
       options?.onFailed,
+      options?.onSaved,
     );
 }
 
