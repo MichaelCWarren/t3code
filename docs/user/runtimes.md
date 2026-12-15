@@ -31,6 +31,8 @@ The project folder, its worktrees folder, and T3 Code's attachments folder must 
 
 Claude and Codex keep their history in `~/.claude` and `~/.codex`. Mount these in the runtime user's home so that sessions there can resume earlier conversations. If one isn't shared, the thread shows a warning, and that provider still runs with its own history inside the runtime.
 
+**Settings → Tools** lists, under **Found in your agents**, the MCP servers agents load from their config files inside a running runtime.
+
 Agents in a runtime reach T3 Code's tools through the runtime's host address. If the runtime can't reach it, the thread and the path check show a warning, and agents run without those tools.
 
 ## Environment variables

@@ -1,6 +1,6 @@
 import * as NodeNet from "node:net";
 
-const isLoopbackHost = (hostname: string): boolean => {
+export const isLoopbackHost = (hostname: string): boolean => {
   const host = hostname.startsWith("[") ? hostname.slice(1, -1) : hostname;
   if (host === "localhost" || host.endsWith(".localhost")) return true;
   if (NodeNet.isIPv4(host)) return host.startsWith("127.");

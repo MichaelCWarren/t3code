@@ -45,6 +45,7 @@ export const layerTestWith = (overrides: Partial<RuntimeService["Service"]> = {}
         Effect.fail(runtimeMissingError(projectId, resolution)),
       refresh: Effect.void,
       forwardPort: () => Effect.void,
+      knownTargets: Effect.succeed([]),
       publishedPorts: Effect.succeed([]),
       forwardedPorts: Effect.succeed([]),
       streamStates: Stream.make([]),

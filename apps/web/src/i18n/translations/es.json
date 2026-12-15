@@ -20698,6 +20698,31 @@
   "871c4d2ef9412bb1": "Servidores de la configuración propia de tus agentes. Añadir uno lo copia a T3 Code sin cambiar sus archivos.",
   "7d15dc75ec276b91": "Leyendo las configuraciones de tus agentes…",
   "14f96c8b70800339": "No se pudieron leer las configuraciones de tus agentes",
+  "246d122aa365ee54": [
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " · ",
+    {
+      "i": 2,
+      "v": "v"
+    },
+    " no está en ejecución. Inícialo para ver sus servidores."
+  ],
+  "aba2d0a8ffc55763": [
+    "No se pudieron leer las configuraciones de los agentes en ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " · ",
+    {
+      "i": 2,
+      "v": "v"
+    },
+    "."
+  ],
   "afa0931235ed3081": "No se encontraron servidores MCP",
   "4002187b09b9de57": "Ni Claude, Codex, Grok Build, Kiro, Antigravity ni fx nombran ninguno en su configuración.",
   "3a47c1420ef44a91": "Todos los agentes",

@@ -14,10 +14,14 @@ import {
 import { useAtomValue } from "@effect/atom-react";
 import { scopeThreadRef } from "@t3tools/client-runtime/environment";
 import { writeAgentMcpServerOff } from "@t3tools/client-runtime/state/server";
-import { isAgentMcpServerOff, isT3McpServer } from "@t3tools/shared/agentTools";
+import {
+  isAgentMcpServerOff,
+  isRuntimeOnlyAgentMcpServer,
+  isT3McpServer,
+} from "@t3tools/shared/agentTools";
 import { Link, useNavigate } from "@tanstack/react-router";
-import { T, useGT, useMessages } from "gt-react";
-import { BuildingIcon, CheckIcon, PencilIcon, PlusIcon, Trash2Icon } from "lucide-react";
+import { T, useGT, useMessages, Var } from "gt-react";
+import { BoxIcon, BuildingIcon, CheckIcon, PencilIcon, PlusIcon, Trash2Icon } from "lucide-react";
 import { type ReactNode, useEffect, useState } from "react";
 
 import { resolveThreadOpenRoute } from "../../lib/sideChatPane";
@@ -1087,18 +1091,46 @@ function AgentMcpServerRows({
     ),
     configs,
   );
+  // Two projects with one title and one runtime would read as the same line twice.
+  const notesByText = new Map(
+    query.data.runtimesNotRead.map((runtime) => [
+      `${runtime.id}\n${runtime.projectTitle}\n${runtime.reason}`,
+      runtime,
+    ]),
+  );
+  const notes = [...notesByText].map(([key, runtime]) => (
+    <p key={key} className="px-4 py-2 text-xs text-muted-foreground last:rounded-b-xl">
+      {runtime.reason === "notRunning" ? (
+        <T>
+          <Var>{runtime.displayName}</Var> · <Var>{runtime.projectTitle}</Var> isn't running. Start
+          it to see its servers.
+        </T>
+      ) : (
+        <T>
+          Couldn't read the agents' configs in <Var>{runtime.displayName}</Var> ·{" "}
+          <Var>{runtime.projectTitle}</Var>.
+        </T>
+      )}
+    </p>
+  ));
+  const rowEnd = notes.length > 0 ? "" : "last:rounded-b-xl";
   // A disabled server may come from a file T3 doesn't read, such as a plugin's.
   const found = new Set(query.data.servers.map((server) => server.name));
   const unlisted =
     shown === "all" ? serversOff.filter((name) => isOff(name) && !found.has(name)) : [];
   if (servers.length === 0 && unlisted.length === 0) {
     return section(
-      <SettingsRow
-        title={<T>No MCP servers found</T>}
-        description={
-          <T>None of Claude, Codex, Grok Build, Kiro, Antigravity or fx names one in its config.</T>
-        }
-      />,
+      <>
+        <SettingsRow
+          title={<T>No MCP servers found</T>}
+          description={
+            <T>
+              None of Claude, Codex, Grok Build, Kiro, Antigravity or fx names one in its config.
+            </T>
+          }
+        />
+        {notes}
+      </>,
     );
   }
   const filter =
@@ -1132,145 +1164,150 @@ function AgentMcpServerRows({
     );
 
   return section(
-    <div className="@container/tools-table">
-      <div className={AGENT_GRID}>
-        <div
-          aria-hidden
-          className={cn(
-            "hidden border-b border-border/50 px-4 py-2 text-xs font-normal text-muted-foreground/75 first:rounded-t-xl @min-[42rem]/tools-table:grid @min-[42rem]/tools-table:items-center",
-            SUBGRID_ROW,
-          )}
-        >
-          <span>
-            <T context="table column heading for MCP server name">Server</T>
-          </span>
-          <span>
-            <T context="table column heading for MCP server URL or command">Address or command</T>
-          </span>
-          <span>
-            <T context="table column heading for which agents configure an MCP server">From</T>
-          </span>
-          <span />
-        </div>
-        {servers.map((server, index) => {
-          const added = isAgentMcpServerInT3(server, configs);
-          const unsupported = server.transport === undefined;
-          const off = isOff(server.name);
-          const quiet = added || unsupported || off;
-          const compactSources = formatAgentSourcesCompact(server.sources);
-          const detailSources = formatAgentSourcesDetail(server.sources);
-          const summary =
-            server.transport === undefined
-              ? undefined
-              : mcpServerTransportSummary(server.transport);
-          return (
-            <div
-              key={`${server.name}\n${server.sources.map((source) => `${source.file}:${source.project ?? ""}`).join("\n")}`}
-              className={cn(
-                "grid min-h-10.5 grid-cols-[minmax(0,1fr)_auto] items-center gap-x-3 gap-y-0.5 px-4 py-2 transition-colors last:rounded-b-xl hover:bg-muted/25 @min-[42rem]/tools-table:py-1.5",
-                SUBGRID_ROW,
-                index > 0 ? "border-t border-border/50" : "@max-[42rem]/tools-table:rounded-t-xl",
-              )}
-            >
-              <div className="min-w-0">
-                <McpServerTitle
-                  name={server.name}
-                  icon={server.icon}
-                  command={server.transport?.type === "stdio"}
-                  dimmed={quiet}
-                />
-              </div>
+    <>
+      <div className="@container/tools-table">
+        <div className={AGENT_GRID}>
+          <div
+            aria-hidden
+            className={cn(
+              "hidden border-b border-border/50 px-4 py-2 text-xs font-normal text-muted-foreground/75 first:rounded-t-xl @min-[42rem]/tools-table:grid @min-[42rem]/tools-table:items-center",
+              SUBGRID_ROW,
+            )}
+          >
+            <span>
+              <T context="table column heading for MCP server name">Server</T>
+            </span>
+            <span>
+              <T context="table column heading for MCP server URL or command">Address or command</T>
+            </span>
+            <span>
+              <T context="table column heading for which agents configure an MCP server">From</T>
+            </span>
+            <span />
+          </div>
+          {servers.map((server, index) => {
+            const added = isAgentMcpServerInT3(server, configs);
+            const unsupported = server.transport === undefined;
+            const off = isOff(server.name);
+            const quiet = added || unsupported || off;
+            const compactSources = formatAgentSourcesCompact(server.sources);
+            const detailSources = formatAgentSourcesDetail(server.sources);
+            const summary =
+              server.transport === undefined
+                ? undefined
+                : mcpServerTransportSummary(server.transport);
+            return (
+              <div
+                key={`${server.name}\n${server.sources.map((source) => `${source.runtime?.id ?? ""}:${source.runtime?.projectTitle ?? ""}:${source.file}:${source.project ?? ""}`).join("\n")}`}
+                className={cn(
+                  "grid min-h-10.5 grid-cols-[minmax(0,1fr)_auto] items-center gap-x-3 gap-y-0.5 px-4 py-2 transition-colors hover:bg-muted/25 @min-[42rem]/tools-table:py-1.5",
+                  rowEnd,
+                  SUBGRID_ROW,
+                  index > 0 ? "border-t border-border/50" : "@max-[42rem]/tools-table:rounded-t-xl",
+                )}
+              >
+                <div className="min-w-0">
+                  <McpServerTitle
+                    name={server.name}
+                    icon={server.icon}
+                    command={server.transport?.type === "stdio"}
+                    dimmed={quiet}
+                  />
+                </div>
 
-              <div className="col-start-1 row-start-2 min-w-0 @min-[42rem]/tools-table:col-start-2 @min-[42rem]/tools-table:row-start-1">
-                {summary !== undefined ? (
-                  <ServerAddressText summary={summary} />
-                ) : server.unsupported === "sse" ? (
-                  <span className="block truncate text-xs leading-5 text-muted-foreground">
-                    <T>SSE transport</T>
-                  </span>
-                ) : null}
-              </div>
+                <div className="col-start-1 row-start-2 min-w-0 @min-[42rem]/tools-table:col-start-2 @min-[42rem]/tools-table:row-start-1">
+                  {summary !== undefined ? (
+                    <ServerAddressText summary={summary} />
+                  ) : server.unsupported === "sse" ? (
+                    <span className="block truncate text-xs leading-5 text-muted-foreground">
+                      <T>SSE transport</T>
+                    </span>
+                  ) : null}
+                </div>
 
-              <div className="col-start-1 row-start-3 min-w-0 @min-[42rem]/tools-table:col-start-3 @min-[42rem]/tools-table:row-start-1">
-                <SharedTooltipTrigger
-                  render={
-                    <span
-                      tabIndex={0}
-                      className="inline-flex max-w-full cursor-default items-center gap-1.5 rounded-xs text-xs leading-5 text-muted-foreground outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
-                    />
-                  }
-                  label={detailSources}
-                  className="whitespace-pre-line"
-                >
-                  <AgentIcons sources={server.sources} dimmed={quiet} />
-                  <span className="truncate">{compactSources}</span>
-                </SharedTooltipTrigger>
-              </div>
-
-              <div className="col-start-2 row-span-3 row-start-1 flex items-center justify-end @min-[42rem]/tools-table:col-start-4 @min-[42rem]/tools-table:row-span-1">
-                {off ? (
-                  turnedOff(server.name)
-                ) : added ? (
-                  <SharedTooltipTrigger
-                    render={
-                      <span className="inline-flex cursor-default items-center gap-1 text-xs leading-5 text-muted-foreground" />
-                    }
-                    label={gt`Already in T3 Code.`}
-                  >
-                    <CheckIcon aria-hidden className="size-3.5 shrink-0" />
-                    <T context="agent MCP server already added to T3 Code">Added</T>
-                  </SharedTooltipTrigger>
-                ) : unsupported ? (
+                <div className="col-start-1 row-start-3 min-w-0 @min-[42rem]/tools-table:col-start-3 @min-[42rem]/tools-table:row-start-1">
                   <SharedTooltipTrigger
                     render={
                       <span
                         tabIndex={0}
-                        className="inline-flex cursor-default items-center gap-1.5 rounded-xs text-xs leading-5 text-muted-foreground outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
+                        className="inline-flex max-w-full cursor-default items-center gap-1.5 rounded-xs text-xs leading-5 text-muted-foreground outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
                       />
                     }
-                    label={gt`Uses SSE, which T3 Code doesn't support.`}
+                    label={detailSources}
+                    className="whitespace-pre-line"
                   >
-                    <span aria-hidden className="size-2 shrink-0 rounded-full bg-warning" />
-                    <T context="agent MCP server uses unsupported transport">Unsupported</T>
+                    <AgentIcons sources={server.sources} dimmed={quiet} />
+                    <span className="truncate">{compactSources}</span>
                   </SharedTooltipTrigger>
-                ) : (
-                  <EditControl lockedReason={addLockedReason} disabledReason={editDisabledReason}>
-                    <Button
-                      size="sm"
-                      variant="outline"
-                      aria-label={gt`Add ${{ server: server.name }} to T3 Code`}
-                      disabled={!canAdd}
-                      onClick={() => onImport(server, suggestMcpServerName(server.name, names))}
+                </div>
+
+                <div className="col-start-2 row-span-3 row-start-1 flex items-center justify-end @min-[42rem]/tools-table:col-start-4 @min-[42rem]/tools-table:row-span-1">
+                  {off ? (
+                    turnedOff(server.name)
+                  ) : added ? (
+                    <SharedTooltipTrigger
+                      render={
+                        <span className="inline-flex cursor-default items-center gap-1 text-xs leading-5 text-muted-foreground" />
+                      }
+                      label={gt`Already in T3 Code.`}
                     >
-                      <T context="verb, adds an agent's MCP server to T3 Code">Add</T>
-                    </Button>
-                  </EditControl>
-                )}
+                      <CheckIcon aria-hidden className="size-3.5 shrink-0" />
+                      <T context="agent MCP server already added to T3 Code">Added</T>
+                    </SharedTooltipTrigger>
+                  ) : unsupported ? (
+                    <SharedTooltipTrigger
+                      render={
+                        <span
+                          tabIndex={0}
+                          className="inline-flex cursor-default items-center gap-1.5 rounded-xs text-xs leading-5 text-muted-foreground outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
+                        />
+                      }
+                      label={gt`Uses SSE, which T3 Code doesn't support.`}
+                    >
+                      <span aria-hidden className="size-2 shrink-0 rounded-full bg-warning" />
+                      <T context="agent MCP server uses unsupported transport">Unsupported</T>
+                    </SharedTooltipTrigger>
+                  ) : isRuntimeOnlyAgentMcpServer(server) ? null : (
+                    <EditControl lockedReason={addLockedReason} disabledReason={editDisabledReason}>
+                      <Button
+                        size="sm"
+                        variant="outline"
+                        aria-label={gt`Add ${{ server: server.name }} to T3 Code`}
+                        disabled={!canAdd}
+                        onClick={() => onImport(server, suggestMcpServerName(server.name, names))}
+                      >
+                        <T context="verb, adds an agent's MCP server to T3 Code">Add</T>
+                      </Button>
+                    </EditControl>
+                  )}
+                </div>
+              </div>
+            );
+          })}
+          {unlisted.map((name, index) => (
+            <div
+              key={`off:${name}`}
+              className={cn(
+                "grid min-h-10.5 grid-cols-[minmax(0,1fr)_auto] items-center gap-x-3 px-4 py-2 @min-[42rem]/tools-table:py-1.5",
+                rowEnd,
+                SUBGRID_ROW,
+                servers.length + index > 0
+                  ? "border-t border-border/50"
+                  : "@max-[42rem]/tools-table:rounded-t-xl",
+              )}
+            >
+              <div className="min-w-0">
+                <McpServerTitle name={name} icon={undefined} command={false} dimmed />
+              </div>
+              <div className="col-start-2 row-start-1 flex items-center justify-end @min-[42rem]/tools-table:col-start-4">
+                {turnedOff(name)}
               </div>
             </div>
-          );
-        })}
-        {unlisted.map((name, index) => (
-          <div
-            key={`off:${name}`}
-            className={cn(
-              "grid min-h-10.5 grid-cols-[minmax(0,1fr)_auto] items-center gap-x-3 px-4 py-2 last:rounded-b-xl @min-[42rem]/tools-table:py-1.5",
-              SUBGRID_ROW,
-              servers.length + index > 0
-                ? "border-t border-border/50"
-                : "@max-[42rem]/tools-table:rounded-t-xl",
-            )}
-          >
-            <div className="min-w-0">
-              <McpServerTitle name={name} icon={undefined} command={false} dimmed />
-            </div>
-            <div className="col-start-2 row-start-1 flex items-center justify-end @min-[42rem]/tools-table:col-start-4">
-              {turnedOff(name)}
-            </div>
-          </div>
-        ))}
+          ))}
+        </div>
       </div>
-    </div>,
+      {notes}
+    </>,
     filter,
   );
 }
@@ -1335,6 +1372,7 @@ function AgentIcons({
           iconClassName="size-3.5"
         />
       ))}
+      {sources.some((source) => source.runtime !== undefined) && <BoxIcon className="size-3.5" />}
     </span>
   );
 }

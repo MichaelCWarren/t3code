@@ -1,11 +1,17 @@
 import {
+  ProviderDriverKind,
   suggestMcpServerName,
   type AgentMcpServer,
+  type AgentMcpServerSource,
   type McpServerConfig,
 } from "@t3tools/contracts";
 import { describe, expect, it } from "vite-plus/test";
 
-import { isAgentMcpServerInT3 } from "./toolsSettings.logic";
+import {
+  formatAgentSourcesCompact,
+  formatAgentSourcesDetail,
+  isAgentMcpServerInT3,
+} from "./toolsSettings.logic";
 
 const transport = { type: "http", url: "https://tracker.example/mcp", headers: [] } as const;
 const agentServer = (name: string): AgentMcpServer => ({
@@ -32,5 +38,29 @@ describe("isAgentMcpServerInT3", () => {
         }),
       ).toBe(false);
     }
+  });
+});
+
+const hostSource: AgentMcpServerSource = {
+  agent: "Claude",
+  driver: ProviderDriverKind.make("claudeAgent"),
+  file: "~/.claude.json",
+};
+const runtimeSource = (projectTitle: string): AgentMcpServerSource => ({
+  ...hostSource,
+  runtime: { id: "runtime-1", displayName: "Devcontainer", projectTitle },
+});
+
+describe("agent source labels", () => {
+  it("names the runtime and shows one label per runtime", () => {
+    expect(
+      formatAgentSourcesCompact([hostSource, runtimeSource("t3code"), runtimeSource("other")]),
+    ).toBe("Claude, Claude · Devcontainer");
+  });
+
+  it("lists runtime and project title in the detail", () => {
+    expect(formatAgentSourcesDetail([hostSource, runtimeSource("t3code")])).toBe(
+      "Claude (~/.claude.json)\nClaude · Devcontainer · t3code (~/.claude.json)",
+    );
   });
 });

@@ -1,4 +1,4 @@
-import type { ServerSettings, ThreadToolOverrides } from "@t3tools/contracts";
+import type { AgentMcpServer, ServerSettings, ThreadToolOverrides } from "@t3tools/contracts";
 
 import { mergeProjectDisabledSkills } from "./projectSettings.ts";
 
@@ -34,6 +34,12 @@ export function isAgentMcpServerOff(
   name: string,
 ): boolean {
   return settings.disabledAgentMcpServers.includes(name) && !isT3McpServer(settings, name);
+}
+
+export function isRuntimeOnlyAgentMcpServer(server: AgentMcpServer): boolean {
+  return (
+    server.sources.length > 0 && server.sources.every((source) => source.runtime !== undefined)
+  );
 }
 
 function switchesEqual(
