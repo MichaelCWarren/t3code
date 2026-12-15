@@ -4,21 +4,35 @@
  */
 import {
   ProviderDriverKind,
+  type AgentMcpRuntime,
+  type AgentMcpRuntimeNotRead,
   type AgentMcpServer,
   type AgentMcpServerSource,
   McpServerTransport,
 } from "@t3tools/contracts";
+import { isRuntimeOnlyAgentMcpServer } from "@t3tools/shared/agentTools";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import * as Context from "effect/Context";
+import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as Path from "effect/Path";
 import * as Schema from "effect/Schema";
+import * as SecureRandom from "effect/crypto/SecureRandom";
 import { parse as parseJsonc } from "jsonc-parser";
 import { parse as parseToml } from "smol-toml";
 
+import { ProcessRunner } from "../processRunner.ts";
+import {
+  buildRuntimeExec,
+  inspectRuntimeStderr,
+  isRuntimeFailureExit,
+  runtimeEnvironment,
+} from "../projectRuntimes/runtimeExec.ts";
+import { RuntimeService } from "../projectRuntimes/RuntimeService.ts";
+import { isLoopbackHost } from "./mcpUpstreamDestination.ts";
 import * as McpServerIcons from "./McpServerIcons.ts";
 
 /** One server as one config file states it. */
@@ -201,59 +215,91 @@ export function parseCodexToml(text: string): ReadonlyArray<FoundMcpServer> {
   });
 }
 
-interface ConfigFile {
+export interface ConfigFile {
   readonly agent: string;
   readonly driver: ProviderDriverKind;
   readonly path: string;
+  readonly runtimePath: string;
   readonly parse: (text: string) => ReadonlyArray<FoundMcpServer>;
 }
+
+export interface AgentConfigText extends ConfigFile {
+  readonly text: string;
+}
+
+/** One home folder's agent configs: the host's, or one runtime's. */
+export interface AgentConfigPlace {
+  readonly home: string;
+  readonly runtime?: AgentMcpRuntime;
+  readonly files: ReadonlyArray<AgentConfigText>;
+}
+
+// `dir` is relative to the home folder; `dirVariable`, when set, replaces the whole folder.
+const AGENT_CONFIG_FILES = [
+  {
+    agent: "Claude",
+    driver: ProviderDriverKind.make("claudeAgent"),
+    dirVariable: "CLAUDE_CONFIG_DIR",
+    dir: "",
+    file: ".claude.json",
+    parse: parseClaudeJson,
+  },
+  {
+    agent: "Codex",
+    driver: ProviderDriverKind.make("codex"),
+    dirVariable: "CODEX_HOME",
+    dir: ".codex",
+    file: "config.toml",
+    parse: parseCodexToml,
+  },
+  {
+    agent: "Grok Build",
+    driver: ProviderDriverKind.make("cursor"),
+    dirVariable: "CURSOR_CONFIG_DIR",
+    dir: ".cursor",
+    file: "mcp.json",
+    parse: parseMcpServersJson,
+  },
+  {
+    agent: "Kiro",
+    driver: ProviderDriverKind.make("kiro"),
+    dir: ".kiro/settings",
+    file: "mcp.json",
+    parse: parseMcpServersJson,
+  },
+  {
+    agent: "Antigravity",
+    driver: ProviderDriverKind.make("antigravity"),
+    dir: ".gemini/antigravity",
+    file: "mcp_config.json",
+    parse: parseMcpServersJson,
+  },
+  {
+    agent: "fx",
+    driver: ProviderDriverKind.make("fx"),
+    dirVariable: "FX_HOME",
+    dir: ".fx",
+    file: "mcp.json",
+    parse: parseMcpServersJson,
+  },
+] satisfies ReadonlyArray<
+  Omit<ConfigFile, "path" | "runtimePath"> & { dirVariable?: string; dir: string; file: string }
+>;
 
 const configFiles = Effect.gen(function* () {
   const path = yield* Path.Path;
   const home = yield* HostProcess.HomeDirectory;
   const env = yield* HostProcess.Environment;
-  const dir = (variable: string, fallback: string) => {
-    const value = env[variable]?.trim();
-    return value === undefined || value.length === 0 ? path.join(home, fallback) : value;
-  };
-  return [
-    {
-      agent: "Claude",
-      driver: ProviderDriverKind.make("claudeAgent"),
-      path: path.join(dir("CLAUDE_CONFIG_DIR", ""), ".claude.json"),
-      parse: parseClaudeJson,
-    },
-    {
-      agent: "Codex",
-      driver: ProviderDriverKind.make("codex"),
-      path: path.join(dir("CODEX_HOME", ".codex"), "config.toml"),
-      parse: parseCodexToml,
-    },
-    {
-      agent: "Grok Build",
-      driver: ProviderDriverKind.make("cursor"),
-      path: path.join(dir("CURSOR_CONFIG_DIR", ".cursor"), "mcp.json"),
-      parse: parseMcpServersJson,
-    },
-    {
-      agent: "Kiro",
-      driver: ProviderDriverKind.make("kiro"),
-      path: path.join(home, ".kiro", "settings", "mcp.json"),
-      parse: parseMcpServersJson,
-    },
-    {
-      agent: "Antigravity",
-      driver: ProviderDriverKind.make("antigravity"),
-      path: path.join(home, ".gemini", "antigravity", "mcp_config.json"),
-      parse: parseMcpServersJson,
-    },
-    {
-      agent: "fx",
-      driver: ProviderDriverKind.make("fx"),
-      path: path.join(dir("FX_HOME", ".fx"), "mcp.json"),
-      parse: parseMcpServersJson,
-    },
-  ] satisfies ReadonlyArray<ConfigFile>;
+  return AGENT_CONFIG_FILES.map(({ dirVariable, dir, file, ...config }): ConfigFile => {
+    const set = dirVariable === undefined ? undefined : env[dirVariable]?.trim();
+    const hostDir = set === undefined || set.length === 0 ? path.join(home, dir) : set;
+    const runtimeDir = dir === "" ? "$HOME" : `$HOME/${dir}`;
+    return {
+      ...config,
+      path: path.join(hostDir, file),
+      runtimePath: `${dirVariable === undefined ? runtimeDir : `\${${dirVariable}:-${runtimeDir}}`}/${file}`,
+    };
+  });
 });
 
 /** Two files name the same server when everything T3 would save matches. */
@@ -279,29 +325,194 @@ export class AgentMcpServers extends Context.Service<
      * Every server the agents' config files name. The same server in several files is listed
      * once, with each file it came from; a missing or unreadable file names none.
      */
-    readonly list: Effect.Effect<{ readonly servers: ReadonlyArray<AgentMcpServer> }>;
+    readonly list: Effect.Effect<{
+      readonly servers: ReadonlyArray<AgentMcpServer>;
+      readonly runtimesNotRead: ReadonlyArray<AgentMcpRuntimeNotRead>;
+    }>;
   }
 >()("t3/mcp/AgentMcpServers") {}
+
+const RUNTIME_READ_TIMEOUT = Duration.seconds(15);
+const RUNTIME_READ_MAX_BYTES = 4 * 1024 * 1024;
+// Only the variables that move an agent's config folder; the full agent environment holds tokens.
+const CONFIG_DIR_VARIABLES = AGENT_CONFIG_FILES.flatMap((config) =>
+  "dirVariable" in config ? [config.dirVariable] : [],
+);
+
+type RuntimeTarget = Effect.Success<RuntimeService["Service"]["knownTargets"]>[number];
+
+/**
+ * A `<token> home <path>` line gives the runtime's `$HOME`, and each file follows a
+ * `<token> <index> <path>` line. The token is random per read, so neither a file's own text nor
+ * anything the exec client prints first can forge a delimiter.
+ */
+function splitRuntimeOutput(stdout: string, token: string, table: ReadonlyArray<ConfigFile>) {
+  let home = "";
+  const files: Array<AgentConfigText> = [];
+  let current: { config: ConfigFile; path: string; lines: Array<string> } | undefined;
+  const close = () => {
+    if (current !== undefined) {
+      files.push({ ...current.config, path: current.path, text: current.lines.join("\n") });
+    }
+    current = undefined;
+  };
+  for (const line of stdout.split("\n")) {
+    if (line.startsWith(`${token} home `)) {
+      close();
+      home = line.slice(token.length + " home ".length);
+    } else if (line.startsWith(`${token} `)) {
+      close();
+      const rest = line.slice(token.length + 1);
+      const space = rest.indexOf(" ");
+      const config = table[Number(rest.slice(0, space))];
+      if (config !== undefined && space > 0) {
+        current = { config, path: rest.slice(space + 1), lines: [] };
+      }
+    } else {
+      current?.lines.push(line);
+    }
+  }
+  close();
+  return { home, files };
+}
+
+const readRuntimePlace = Effect.fn("AgentMcpServers.readRuntime")(function* (
+  runner: ProcessRunner["Service"],
+  target: RuntimeTarget,
+) {
+  const { runtimeId, runtime, projectRoot, projectTitle } = target;
+  const table = yield* configFiles;
+  const hostEnv = yield* HostProcess.Environment;
+  const token = SecureRandom.uuidV4Unsafe();
+  const script = [
+    'printf "%s home %s\\n" "$1" "$HOME"',
+    ...table.map(
+      (config, index) =>
+        `f="${config.runtimePath}"; if [ -f "$f" ] && [ -r "$f" ]; then printf '%s %s %s\\n' "$1" ${index} "$f"; cat "$f" 2>/dev/null; printf '\\n'; fi`,
+    ),
+    "exit 0",
+  ].join("\n");
+  const allEnv = runtimeEnvironment({ hostEnv, runtime });
+  const env = Object.fromEntries(
+    CONFIG_DIR_VARIABLES.flatMap((name) => (name in allEnv ? [[name, allEnv[name]!]] : [])),
+  );
+  const failed = (detail: { code?: number | null; timedOut?: boolean }) =>
+    Effect.logDebug("Reading a runtime's agent configs failed", { runtimeId, ...detail }).pipe(
+      Effect.as(undefined),
+    );
+  const exec = yield* Effect.try({
+    try: () =>
+      buildRuntimeExec({
+        runtime,
+        projectRoot,
+        command: "sh",
+        args: ["-c", script, "t3-agent-configs", token],
+        env,
+        tty: false,
+      }),
+    catch: () => "exec-build-failed" as const,
+  }).pipe(Effect.option);
+  if (Option.isNone(exec)) return yield* failed({});
+  const result = yield* runner
+    .run({
+      command: exec.value.command,
+      args: exec.value.args,
+      ...(exec.value.stdinPreamble === undefined ? {} : { stdin: exec.value.stdinPreamble }),
+      ...(exec.value.clientEnv === undefined
+        ? {}
+        : { env: { ...exec.value.clientEnv }, extendEnv: true }),
+      timeout: RUNTIME_READ_TIMEOUT,
+      timeoutBehavior: "timedOutResult",
+      maxOutputBytes: RUNTIME_READ_MAX_BYTES,
+      outputMode: "truncate",
+    })
+    .pipe(Effect.option);
+  if (Option.isNone(result)) return yield* failed({});
+  const { code, timedOut, stdoutTruncated, stdout, stderr } = result.value;
+  if (
+    timedOut ||
+    stdoutTruncated ||
+    code !== 0 ||
+    isRuntimeFailureExit(runtime, code, inspectRuntimeStderr(stderr, exec.value.execId).markerSeen)
+  ) {
+    return yield* failed({ code, timedOut });
+  }
+  const { home, files } = splitRuntimeOutput(stdout, token, table);
+  if (home.length === 0) return yield* failed({ code });
+  return {
+    home,
+    runtime: { id: runtimeId, displayName: runtime.displayName, projectTitle },
+    files,
+  } satisfies AgentConfigPlace;
+});
 
 const make = Effect.gen(function* () {
   const fs = yield* FileSystem.FileSystem;
   const path = yield* Path.Path;
+  const runner = yield* ProcessRunner;
+  const runtimes = yield* RuntimeService;
   const icons = yield* Effect.serviceOption(McpServerIcons.McpServerIcons);
   const list = Effect.fn("AgentMcpServers.list")(function* () {
-    return yield* listFrom(fs, icons).pipe(Effect.provideService(Path.Path, path));
+    const targets = yield* runtimes.knownTargets;
+    const running = targets.filter((target) => target.state === "running");
+    const [host, places] = yield* Effect.all(
+      [
+        readHostPlace(fs),
+        Effect.forEach(running, (target) => readRuntimePlace(runner, target), { concurrency: 4 }),
+      ],
+      { concurrency: "unbounded" },
+    ).pipe(Effect.provideService(Path.Path, path));
+    const servers = mergeAgentMcpServers([host, ...places.filter((place) => place !== undefined)]);
+    const failedReads = new Set(running.filter((_, index) => places[index] === undefined));
+    return {
+      servers: Option.isSome(icons) ? yield* withIcons(servers, icons.value) : servers,
+      runtimesNotRead: targets.flatMap((target) => {
+        const { runtimeId, runtime, projectTitle, state } = target;
+        if (state === "running" && !failedReads.has(target)) return [];
+        return [
+          {
+            id: runtimeId,
+            displayName: runtime.displayName,
+            projectTitle,
+            reason: state === "running" ? "failed" : "notRunning",
+          } as const,
+        ];
+      }),
+    };
   });
   return AgentMcpServers.of({ list: list() });
 });
 
 export const layer = Layer.effect(AgentMcpServers, make);
 
-const listFrom = Effect.fn("AgentMcpServers.listFrom")(function* (
+const readHostPlace = Effect.fn("AgentMcpServers.readHostPlace")(function* (
   fs: FileSystem.FileSystem,
-  icons: Option.Option<McpServerIcons.McpServerIcons["Service"]>,
 ) {
   const home = yield* HostProcess.HomeDirectory;
-  const tilde = (file: string) =>
-    file === home || file.startsWith(`${home}/`) ? `~${file.slice(home.length)}` : file;
+  const files: Array<AgentConfigText> = [];
+  for (const config of yield* configFiles) {
+    const text = yield* fs.readFileString(config.path).pipe(Effect.option);
+    if (Option.isSome(text)) files.push({ ...config, text: text.value });
+  }
+  return { home, files } satisfies AgentConfigPlace;
+});
+
+function tilde(home: string, file: string) {
+  return file === home || file.startsWith(`${home}/`) ? `~${file.slice(home.length)}` : file;
+}
+
+function foundIn(config: AgentConfigText): ReadonlyArray<FoundMcpServer> {
+  // A file the agent itself couldn't read either names nothing worth offering.
+  try {
+    return config.parse(config.text);
+  } catch {
+    return [];
+  }
+}
+
+export function mergeAgentMcpServers(
+  places: ReadonlyArray<AgentConfigPlace>,
+): ReadonlyArray<AgentMcpServer> {
   const merged = new Map<
     string,
     {
@@ -310,49 +521,56 @@ const listFrom = Effect.fn("AgentMcpServers.listFrom")(function* (
       dropped: Array<string>;
     }
   >();
-  for (const config of yield* configFiles) {
-    const text = yield* fs.readFileString(config.path).pipe(Effect.option);
-    if (Option.isNone(text)) continue;
-    // A file the agent itself couldn't read either names nothing worth offering.
-    const servers = yield* Effect.try({
-      try: () => config.parse(text.value),
-      catch: () => "unreadable" as const,
-    }).pipe(Effect.orElseSucceed(() => []));
-    for (const { project, disabled, ...server } of servers) {
-      const source: AgentMcpServerSource = {
-        agent: config.agent,
-        driver: config.driver,
-        file: tilde(config.path),
-        ...(project === undefined ? {} : { project: tilde(project) }),
-        ...(disabled ? { disabled } : {}),
-      };
-      const key = sameServerKey(server);
-      const existing = merged.get(key);
-      if (existing === undefined) {
-        const sources = [source];
-        const dropped = [...server.dropped];
-        merged.set(key, { server: { ...server, sources, dropped }, sources, dropped });
-      } else {
-        existing.sources.push(source);
-        // Every file's settings T3 leaves out are named, not just the first's.
-        for (const setting of server.dropped) {
-          if (!existing.dropped.includes(setting)) existing.dropped.push(setting);
+  for (const place of places) {
+    for (const config of place.files) {
+      for (const { project, disabled, ...server } of foundIn(config)) {
+        const source: AgentMcpServerSource = {
+          agent: config.agent,
+          driver: config.driver,
+          file: tilde(place.home, config.path),
+          ...(project === undefined ? {} : { project: tilde(place.home, project) }),
+          ...(disabled ? { disabled } : {}),
+          ...(place.runtime === undefined ? {} : { runtime: place.runtime }),
+        };
+        const key = sameServerKey(server);
+        const existing = merged.get(key);
+        if (existing === undefined) {
+          const sources = [source];
+          const dropped = [...server.dropped];
+          merged.set(key, { server: { ...server, sources, dropped }, sources, dropped });
+        } else {
+          existing.sources.push(source);
+          // Every file's settings T3 leaves out are named, not just the first's.
+          for (const setting of server.dropped) {
+            if (!existing.dropped.includes(setting)) existing.dropped.push(setting);
+          }
         }
       }
     }
   }
-  const servers = [...merged.values()].map(({ server }) => server);
-  if (Option.isNone(icons)) return { servers };
-  return {
-    servers: yield* Effect.forEach(
-      servers,
-      (server) =>
-        server.transport?.type !== "http"
-          ? Effect.succeed(server)
-          : icons.value
-              .iconFor(server.transport.url)
-              .pipe(Effect.map((icon) => (icon === undefined ? server : { ...server, icon }))),
-      { concurrency: 4 },
-    ),
-  };
-});
+  return [...merged.values()].map(({ server }) => server);
+}
+
+// Loopback in a runtime means its container, so the host would fetch an unrelated favicon.
+function isRuntimeLoopback(server: AgentMcpServer, url: string): boolean {
+  return (
+    isRuntimeOnlyAgentMcpServer(server) &&
+    URL.canParse(url) &&
+    isLoopbackHost(new URL(url).hostname)
+  );
+}
+
+export const withIcons = (
+  servers: ReadonlyArray<AgentMcpServer>,
+  icons: McpServerIcons.McpServerIcons["Service"],
+): Effect.Effect<ReadonlyArray<AgentMcpServer>> =>
+  Effect.forEach(
+    servers,
+    (server) =>
+      server.transport?.type !== "http" || isRuntimeLoopback(server, server.transport.url)
+        ? Effect.succeed(server)
+        : icons
+            .iconFor(server.transport.url)
+            .pipe(Effect.map((icon) => (icon === undefined ? server : { ...server, icon }))),
+    { concurrency: 4 },
+  );

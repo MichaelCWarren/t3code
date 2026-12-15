@@ -13,6 +13,13 @@ into T3 Code's list, so every agent gets it. `${NAME}` references come along; ke
 written into the agent's config don't, so the form asks for them again. T3 Code never changes those
 files. A server that signs in with OAuth needs signing in again in T3 Code.
 
+For a project that runs in a runtime, the list also shows the servers agents load from their config
+files inside the runtime. Those rows carry a box icon, and the runtime's name appears in **From**.
+T3 Code reads only runtimes that are running and never starts one for this page. A runtime that isn't
+running, or that T3 Code couldn't read, gets a line saying so. Rows found only in a runtime have no
+**Add**, because the agents there already load them. Turning a server off by name applies to agents
+on the host and in runtimes alike.
+
 If the file isn't valid JSON or holds a value T3 Code can't read, T3 Code runs on default settings
 until the file is fixed. The server log says what it couldn't read.
 

@@ -229,6 +229,15 @@ export class AgentToolsListError extends Schema.TaggedError<AgentToolsListError>
 
 // ── Servers agents configure themselves ─────────────────────────────
 
+/** A project runtime whose agent config was read. */
+export const AgentMcpRuntime = Schema.Struct({
+  id: TrimmedNonEmptyString,
+  displayName: Schema.String,
+  /** The project whose container it is. */
+  projectTitle: Schema.String,
+});
+export type AgentMcpRuntime = typeof AgentMcpRuntime.Type;
+
 /** Where an agent's own config names a server. */
 export const AgentMcpServerSource = Schema.Struct({
   /** The agent, as the user knows it: "Claude", "Codex", "Grok Build". */
@@ -241,8 +250,17 @@ export const AgentMcpServerSource = Schema.Struct({
   project: Schema.optionalKey(Schema.String),
   /** Switched off in that agent's config. */
   disabled: Schema.optionalKey(Schema.Boolean),
+  /** Absent when the config is the T3 server's host, not a runtime. */
+  runtime: Schema.optionalKey(AgentMcpRuntime),
 });
 export type AgentMcpServerSource = typeof AgentMcpServerSource.Type;
+
+/** A runtime whose agent configs could not be read, and why. */
+export const AgentMcpRuntimeNotRead = Schema.Struct({
+  ...AgentMcpRuntime.fields,
+  reason: Schema.Literals(["notRunning", "failed"]),
+});
+export type AgentMcpRuntimeNotRead = typeof AgentMcpRuntimeNotRead.Type;
 
 /**
  * A server an agent loads from its own config, as T3 would save it. Written environment and
@@ -265,7 +283,12 @@ export const AgentMcpServer = Schema.Struct({
 });
 export type AgentMcpServer = typeof AgentMcpServer.Type;
 
-export const AgentMcpServers = Schema.Struct({ servers: Schema.Array(AgentMcpServer) });
+export const AgentMcpServers = Schema.Struct({
+  servers: Schema.Array(AgentMcpServer),
+  runtimesNotRead: Schema.Array(AgentMcpRuntimeNotRead).pipe(
+    Schema.withDecodingDefault(Effect.succeed([])),
+  ),
+});
 export type AgentMcpServers = typeof AgentMcpServers.Type;
 
 const mcpServerNameBase = (name: string) =>

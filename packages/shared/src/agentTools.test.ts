@@ -3,13 +3,15 @@ import {
   AuthSettingsWriteScope,
   DEFAULT_SERVER_SETTINGS,
   ProjectId,
+  ProviderDriverKind,
   requiredScopesForServerSettingsPatch,
   ServerSettings,
+  type AgentMcpServerSource,
   type McpServerConfig,
 } from "@t3tools/contracts";
 import { describe, expect, it } from "vite-plus/test";
 
-import { applyThreadToolOverrides } from "./agentTools.ts";
+import { applyThreadToolOverrides, isRuntimeOnlyAgentMcpServer } from "./agentTools.ts";
 import { resolveProjectSettings } from "./projectSettings.ts";
 import { applyServerSettingsPatch } from "./serverSettings.ts";
 
@@ -144,5 +146,28 @@ describe("mcpServers patches", () => {
     expect(requiredScopesForServerSettingsPatch({ disabledSkills: ["grill-me"] })).toEqual([
       AuthSettingsWriteScope,
     ]);
+  });
+});
+
+describe("isRuntimeOnlyAgentMcpServer", () => {
+  it("is true only when every source is in a runtime", () => {
+    const hostSource: AgentMcpServerSource = {
+      agent: "Claude",
+      driver: ProviderDriverKind.make("claudeAgent"),
+      file: "~/.claude.json",
+    };
+    const runtimeSource = {
+      ...hostSource,
+      runtime: { id: "runtime-1", displayName: "Devcontainer", projectTitle: "t3code" },
+    };
+    const server = (sources: ReadonlyArray<AgentMcpServerSource>) => ({
+      name: "x",
+      valuesToEnter: [],
+      dropped: [],
+      sources,
+    });
+    expect(isRuntimeOnlyAgentMcpServer(server([runtimeSource, runtimeSource]))).toBe(true);
+    expect(isRuntimeOnlyAgentMcpServer(server([hostSource, runtimeSource]))).toBe(false);
+    expect(isRuntimeOnlyAgentMcpServer(server([]))).toBe(false);
   });
 });
