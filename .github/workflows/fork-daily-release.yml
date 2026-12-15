@@ -53,6 +53,8 @@ jobs:
       sha: ${{ steps.merge.outputs.sha }}
       release_sha: ${{ steps.release.outputs.sha }}
     steps:
+      # A full clone, not sparse: sparse-checkout makes the clone blob-less, and the merge then
+      # fetches missing blobs from the fork in batches that fail when one object can't be served.
       - name: Checkout
         uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
         with:
@@ -60,10 +62,6 @@ jobs:
           fetch-depth: 0
           token: ${{ secrets.FORK_SYNC_TOKEN }}
           persist-credentials: true
-          sparse-checkout: |
-            /*
-            !/.repos/
-          sparse-checkout-cone-mode: false
 
       - name: Setup Node.js
         uses: ./.github/actions/setup-ci-deps
@@ -141,7 +139,7 @@ jobs:
             human="$("$RUNNER_TEMP/fork-scripts/needs-human.sh" <<< "$conflicts")"
             "$RUNNER_TEMP/fork-scripts/note-unmarked-conflicts.sh" <<< "$conflicts"
             mapfile -t paths <<< "$conflicts"
-            git add --sparse -A -- "${paths[@]}"
+            git add -A -- "${paths[@]}"
             if [ -n "$human" ]; then
               git commit --no-verify -m "Merge upstream $TAG (conflicts need a human)" -m "$human"
             else
