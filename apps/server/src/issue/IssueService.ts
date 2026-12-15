@@ -60,7 +60,7 @@ import {
   asIssueTrackerAccount,
   provideToEveryCall,
 } from "@t3tools/source-control-core/server/IssueTrackerHost";
-import { resolveProjectSourceControlAccount } from "@t3tools/shared/projectSettings";
+import { resolveProjectSourceControlCredential } from "@t3tools/shared/projectSettings";
 import { parseUrl } from "@t3tools/shared/url";
 
 import * as IssueTrackerBindings from "../persistence/IssueTrackerBindings.ts";
@@ -143,12 +143,12 @@ function resolveGitHostBindings(
     ...binding,
     tracker: IssueTrackerKind.make(binding.tracker),
     accountId: null,
-    login:
-      resolveProjectSourceControlAccount(
-        settings,
-        project.id,
-        binding.host.split(":")[0] ?? binding.host,
-      ) ?? null,
+    login: resolveProjectSourceControlCredential(
+      settings,
+      project.id,
+      binding.host.split(":")[0] ?? binding.host,
+      binding.tracker,
+    ),
   }));
 }
 

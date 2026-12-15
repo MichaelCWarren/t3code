@@ -26,14 +26,20 @@ export interface SourceControlHostSecretSlot {
   readonly kind: string;
   readonly field: string;
   readonly serverHost: string | null;
+  /** Set for a project's own credentials, which never share a slot with the environment's. */
+  readonly projectId?: string;
 }
 
 /** The secret store entry for one slot; names stay stable across releases. */
 export function sourceControlHostSecretName(slot: SourceControlHostSecretSlot): string {
   const encode = (value: string) => Buffer.from(value, "utf8").toString("base64url");
+  const prefix =
+    slot.projectId === undefined
+      ? "source-control"
+      : `source-control-project-${encode(slot.projectId)}`;
   return slot.serverHost === null
-    ? `source-control-${encode(slot.kind)}-${encode(slot.field)}`
-    : `source-control-${encode(slot.kind)}-${encode(slot.field)}-${encode(slot.serverHost.trim().toLowerCase())}`;
+    ? `${prefix}-${encode(slot.kind)}-${encode(slot.field)}`
+    : `${prefix}-${encode(slot.kind)}-${encode(slot.field)}-${encode(slot.serverHost.trim().toLowerCase())}`;
 }
 
 export function readSecretFieldValues(
@@ -119,6 +125,7 @@ export const invalidateSettingsSecrets = Effect.fn("SettingsSecrets.invalidate")
     Pick<
       ServerSettings,
       | "sourceControlHosts"
+      | "projectSettingsOverrides"
       | "usageLimitSources"
       | "textGenerators"
       | "easDeviceHosts"
@@ -131,6 +138,9 @@ export const invalidateSettingsSecrets = Effect.fn("SettingsSecrets.invalidate")
   const references = yield* settings.pipe(
     Effect.map((current) => [
       ...collectSourceControlHostSecretReferences(current.sourceControlHosts),
+      ...Object.values(current.projectSettingsOverrides).flatMap((overrides) =>
+        collectSourceControlHostSecretReferences(overrides.sourceControlHosts ?? {}),
+      ),
       ...collectUsageLimitSecretReferences(current.usageLimitSources),
       ...Object.values(current.textGenerators).flatMap(({ apiKey }) =>
         isSecretReference(apiKey) ? [apiKey] : [],

@@ -260,7 +260,8 @@ function sourceControlHostSearchItems(
             : `${names} ${Object.keys(definition.settings.fields).join(" ")} token credentials sign in`,
         ],
         environmentOnly: true,
-        scope: "environment-defaults" as const,
+        // A project sets its own, in the same row.
+        scope: "project-defaults" as const,
       },
     ];
   });
@@ -1438,13 +1439,6 @@ const SETTINGS_SEARCH_ITEMS = [
     to: "/settings/source-control",
     scope: "project-defaults",
     searchTerms: [msg("pull request merge squash rebase last selected")],
-  },
-  {
-    id: "project-source-control-account",
-    title: msg("GitHub account"),
-    to: "/settings/source-control",
-    scope: "project",
-    searchTerms: [msg("gh login account personal work organization per project github host")],
   },
   {
     id: "issue-trackers",

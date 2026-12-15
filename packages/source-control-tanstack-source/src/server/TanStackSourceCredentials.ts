@@ -4,6 +4,7 @@ import {
   type SettingsSecretUnresolvedError,
 } from "@t3tools/contracts";
 import * as HostProcess from "@t3tools/shared/HostProcess";
+import { resolveProjectSourceControlAccount } from "@t3tools/shared/projectSettings";
 import { normalizeHost } from "@t3tools/source-control-core/server/pullRequestUtils";
 import * as SourceControlHost from "@t3tools/source-control-core/server/SourceControlHost";
 import { readSourceControlHostSettings } from "@t3tools/source-control-core/shared/definition";
@@ -24,7 +25,12 @@ import * as Hosts from "./tanStackSourceHosts.ts";
 const TOKEN_TTL = Duration.minutes(5);
 const MISSING_TTL = Duration.seconds(10);
 
-export const TanStackSourceCredentialSource = Schema.Literals(["settings", "env", "src"]);
+export const TanStackSourceCredentialSource = Schema.Literals([
+  "settings",
+  "env",
+  "src",
+  "project",
+]);
 export type TanStackSourceCredentialSource = typeof TanStackSourceCredentialSource.Type;
 
 export interface TanStackSourceCredential {
@@ -44,9 +50,16 @@ export class TanStackSourceCliMissingError extends Schema.TaggedError<TanStackSo
 
 export class TanStackSourceNotSignedInError extends Schema.TaggedError<TanStackSourceNotSignedInError>()(
   "TanStackSourceNotSignedInError",
-  { host: Schema.String, account: Schema.optional(Schema.String) },
+  {
+    host: Schema.String,
+    account: Schema.optional(Schema.String),
+    project: Schema.optional(Schema.Boolean),
+  },
 ) {
   override get message(): string {
+    if (this.project === true) {
+      return `No TanStack Source credential for ${this.account} on ${this.host}, the account this project uses: run \`src auth login --web --hostname ${this.host}\` for that account, or pick another for this project in Settings → Source control & issues.`;
+    }
     return this.account === undefined
       ? `No TanStack Source credential for ${this.host}: run \`src auth login --web --hostname ${this.host}\`.`
       : `No TanStack Source credential for ${this.account} on ${this.host}: run \`src auth login --web --hostname ${this.host}\` for that account or pick another in Settings → Source control & issues.`;
@@ -80,12 +93,22 @@ export class TanStackSourceCliTimeoutError extends Schema.TaggedError<TanStackSo
   }
 }
 
+export class TanStackSourceProjectAccountUnreadableError extends Schema.TaggedError<TanStackSourceProjectAccountUnreadableError>()(
+  "TanStackSourceProjectAccountUnreadableError",
+  { host: Schema.String, cause: Schema.Defect() },
+) {
+  override get message(): string {
+    return `Could not read which TanStack Source account this project uses for ${this.host} from its settings. Try again.`;
+  }
+}
+
 export type TanStackSourceCredentialUnavailableError =
   | TanStackSourceCliMissingError
   | TanStackSourceNotSignedInError
   | TanStackSourceHostDisabledError
   | TanStackSourceCliFailedError
   | TanStackSourceCliTimeoutError
+  | TanStackSourceProjectAccountUnreadableError
   | SettingsSecretUnresolvedError;
 
 /** Where requests to a host get their token. The API layer asks; it never reads a source itself. */
@@ -209,9 +232,9 @@ export const make = Effect.gen(function* () {
     } satisfies TanStackSourceCredential;
   });
 
-  const cache = yield* Cache.makeWith(lookup, {
+  const cacheOptions = {
     capacity: 8,
-    timeToLive: (exit) =>
+    timeToLive: (exit: Exit.Exit<unknown, TanStackSourceCredentialUnavailableError>) =>
       Exit.isSuccess(exit)
         ? TOKEN_TTL
         : Exit.findErrorOption(exit).pipe(
@@ -223,6 +246,41 @@ export const make = Effect.gen(function* () {
             )
           ? Duration.zero
           : MISSING_TTL,
+  };
+
+  const cache = yield* Cache.makeWith(lookup, cacheOptions);
+
+  // Never the env token or another login: a project that names an account gets it or an error.
+  const projectLookup = Effect.fn("TanStackSourceCredentials.projectLookup")(function* (
+    key: string,
+  ) {
+    const [host = key, login = ""] = key.split("\u0000");
+    const token = yield* fromCli(host, login).pipe(
+      Effect.mapError((error) =>
+        error._tag === "TanStackSourceNotSignedInError"
+          ? new TanStackSourceNotSignedInError({ host, account: login, project: true })
+          : error,
+      ),
+    );
+    return {
+      host,
+      token: Redacted.make(token),
+      source: "project",
+    } satisfies TanStackSourceCredential;
+  });
+
+  const projectCache = yield* Cache.makeWith(projectLookup, cacheOptions);
+
+  const projectLogin = Effect.fn("TanStackSourceCredentials.projectLogin")(function* (
+    host: string,
+  ) {
+    const projectId = yield* SourceControlHost.Project;
+    if (projectId === null) return undefined;
+    return yield* sourceControlHost.settings.get.pipe(
+      Effect.map((settings) => resolveProjectSourceControlAccount(settings, projectId, host)),
+      // Reading no login would hand the request to another account.
+      Effect.mapError((cause) => new TanStackSourceProjectAccountUnreadableError({ host, cause })),
+    );
   });
 
   return TanStackSourceCredentials.of({
@@ -233,14 +291,27 @@ export const make = Effect.gen(function* () {
         return yield* new TanStackSourceNotSignedInError({ host });
       const choice = yield* hostChoice(host);
       if (choice?.enabled === false) return yield* new TanStackSourceHostDisabledError({ host });
+      const login = yield* projectLogin(host);
+      if (login !== undefined) return yield* Cache.get(projectCache, cacheKey(host, login));
       const saved = yield* savedToken(host);
       if (saved !== null) return { host, token: Redacted.make(saved), source: "settings" as const };
       return yield* Cache.get(cache, cacheKey(host, choice?.account));
     }),
     invalidate: Effect.fn("TanStackSourceCredentials.invalidate")(function (rawHost) {
       const host = normalizeHost(rawHost);
-      return hostChoice(host).pipe(
-        Effect.flatMap((choice) => Cache.invalidate(cache, cacheKey(host, choice?.account))),
+      return Effect.all([
+        hostChoice(host),
+        projectLogin(host).pipe(Effect.orElseSucceed(() => undefined)),
+      ]).pipe(
+        Effect.flatMap(([choice, login]) =>
+          Effect.all([
+            Cache.invalidate(cache, cacheKey(host, choice?.account)),
+            login === undefined
+              ? Effect.void
+              : Cache.invalidate(projectCache, cacheKey(host, login)),
+          ]),
+        ),
+        Effect.asVoid,
       );
     }),
   });

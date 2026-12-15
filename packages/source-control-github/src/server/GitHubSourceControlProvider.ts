@@ -30,6 +30,7 @@ import {
 } from "@t3tools/contracts";
 import { normalizeGitRemoteUrl } from "@t3tools/shared/git";
 import * as HostProcess from "@t3tools/shared/HostProcess";
+import { resolveProjectSourceControlAccount } from "@t3tools/shared/projectSettings";
 import { decodeJsonResult } from "@t3tools/shared/schemaJson";
 import { isSshRemoteUrl } from "@t3tools/shared/sourceControl";
 
@@ -250,6 +251,43 @@ export const makeDiscovery = Effect.gen(function* () {
         },
         spec: { ...discovery, parseAuth: (input) => parseGitHubAuth(input, settings) },
       });
+      const projectId = yield* SourceControlHost.Project;
+      const projectLogin =
+        projectId === null || current === undefined
+          ? undefined
+          : resolveProjectSourceControlAccount(current, projectId, "github.com");
+      if (projectLogin !== undefined && settings.hosts["github.com"]?.enabled !== false) {
+        const signedIn =
+          cli.auth.accounts?.some(
+            (entry) =>
+              entry.host === "github.com" &&
+              entry.environmentVariable === undefined &&
+              entry.authenticated &&
+              entry.account.toLowerCase() === projectLogin.toLowerCase(),
+          ) === true;
+        return offerAppSignIn({
+          ...cli,
+          auth: {
+            ...providerAuth(
+              signedIn
+                ? {
+                    status: "authenticated",
+                    account: projectLogin,
+                    host: "github.com",
+                    detail:
+                      "Using the gh login this project picks; it overrides saved tokens and GH_TOKEN.",
+                  }
+                : {
+                    status: "unauthenticated",
+                    host: "github.com",
+                    detail:
+                      "The gh login this project picks is not signed in on this server. Run `gh auth login` for it, or pick another login for the project.",
+                  },
+            ),
+            ...(cli.auth.accounts === undefined ? {} : { accounts: cli.auth.accounts }),
+          },
+        });
+      }
       const saved = yield* Effect.result(
         requireSettingsSecretLiteral(settings.tokens["github.com"], current?.secretProviders ?? {}),
       );

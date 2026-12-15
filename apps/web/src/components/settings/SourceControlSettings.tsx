@@ -5,6 +5,8 @@ import * as Option from "effect/Option";
 import { useState, type ReactNode } from "react";
 import { textDirection } from "../../textDirection";
 import type {
+  EnvironmentId,
+  ProjectId,
   SourceControlDiscoveryResult,
   SourceControlProviderAuth,
   SourceControlProviderDiscoveryItem,
@@ -37,6 +39,10 @@ import { m, type MessageResolver } from "../../i18n/messages";
 
 import { GitIcon, JujutsuIcon, type Icon } from "../Icons";
 import { IssueTrackerSettings } from "./IssueTrackerSettings";
+import {
+  ProjectSourceControlHostPanel,
+  useProjectSourceControlHost,
+} from "./ProjectSourceControlHostPanel";
 import { SourceControlHostSettings } from "./SourceControlHostSettings";
 import { SourceControlAccountSettings } from "./SourceControlAccountSettings";
 import { SourceControlAppSignInSettings } from "./SourceControlAppSignInSettings";
@@ -269,9 +275,13 @@ function itemSummary({
 function DiscoveryItemRow({
   item,
   offered,
+  badge,
+  note,
   children,
 }: {
   readonly item: VcsDiscoveryItem | SourceControlProviderDiscoveryItem;
+  readonly badge?: ReactNode;
+  readonly note?: ReactNode;
   /** A provider's switch chooses whether the project pickers offer it; a VCS switch only reports. */
   readonly offered?: {
     readonly checked: boolean;
@@ -320,10 +330,14 @@ function DiscoveryItemRow({
                   {authStatus.label}
                 </Badge>
               ) : null}
+              {badge}
             </div>
             <p className="flex min-w-0 flex-wrap items-center gap-x-1 text-xs leading-normal text-muted-foreground/80">
               {itemSummary({ item, auth, authAccount, resolve: messages })}
             </p>
+            {note ? (
+              <p className="text-xs leading-normal text-muted-foreground/80">{note}</p>
+            ) : null}
           </div>
           <div className="flex w-full shrink-0 items-center gap-2 sm:w-auto sm:justify-end">
             {hasDetails ? (
@@ -374,6 +388,40 @@ function DiscoveryItemRow({
         </Collapsible>
       ) : null}
     </div>
+  );
+}
+
+/** Marks a host whose settings the selected project sets for itself. */
+function ProjectOverrideBadge({
+  environmentId,
+  projectId,
+  item,
+}: {
+  readonly environmentId: EnvironmentId;
+  readonly projectId: ProjectId;
+  readonly item: SourceControlProviderDiscoveryItem;
+}) {
+  const definition = sourceControlClients.get(item.kind);
+  const { overridden } = useProjectSourceControlHost(environmentId, projectId, definition, item);
+  return overridden ? (
+    <Badge variant="info" size="sm">
+      <T>This project</T>
+    </Badge>
+  ) : null;
+}
+
+/** A host T3 Code keeps no settings for reads its CLI's one login, whatever the project. */
+function SharedLoginNote({ item }: { readonly item: SourceControlProviderDiscoveryItem }) {
+  return item.executable ? (
+    <T>
+      Uses the{" "}
+      <code className="rounded bg-muted px-1 py-px text-2xs">
+        <Var>{item.executable}</Var>
+      </code>{" "}
+      login on the server, which every project shares.
+    </T>
+  ) : (
+    <T>Uses the server&apos;s sign-in, which every project shares.</T>
   );
 }
 
@@ -458,10 +506,17 @@ function EmptySourceControlDiscovery({
 export function SourceControlSettingsPanel() {
   const searchableSetting = useSearchableSetting();
   const gt = useGT();
-  const { scope, environment, connectedEnvironments } = useSettingsScope();
+  const { scope, environment, connectedEnvironments, target } = useSettingsScope();
 
   const environmentId =
     environment?.connection.phase === "connected" ? environment.environmentId : null;
+  // Older servers drop a project's host settings, so the environment's controls stay there.
+  const projectId =
+    (scope.kind === "project" || scope.kind === "checkout") &&
+    scope.environmentIds.length === 1 &&
+    environment?.serverConfig?.environment.capabilities.projectSourceControlHosts === true
+      ? (target?.projectId ?? null)
+      : null;
   const aggregate = scope.environmentIds.length !== 1 && connectedEnvironments.length > 1;
   const environmentSuffix =
     aggregate && environment ? (
@@ -475,7 +530,7 @@ export function SourceControlSettingsPanel() {
       ? null
       : sourceControlEnvironment.discovery({
           environmentId,
-          input: {},
+          input: projectId === null ? {} : { projectId },
         }),
     useMessages(),
   );
@@ -508,6 +563,20 @@ export function SourceControlSettingsPanel() {
   const hostSettingsPanel = (item: SourceControlProviderDiscoveryItem) => {
     const definition = sourceControlClients.find(item.kind);
     if (!definition?.settings || environmentId === null) return undefined;
+    if (projectId !== null) {
+      return (
+        <SettingsSearchTarget id={sourceControlHostSettingsSearchId(item.kind)}>
+          <ProjectSourceControlHostPanel
+            key={`${environmentId}-${projectId}`}
+            environmentId={environmentId}
+            projectId={projectId}
+            definition={{ ...definition, settings: definition.settings }}
+            item={item}
+            onSaved={handleScan}
+          />
+        </SettingsSearchTarget>
+      );
+    }
     const { credentials } = definition;
     if (credentials) {
       return (
@@ -645,17 +714,31 @@ export function SourceControlSettingsPanel() {
                 <DiscoveryItemRow
                   key={`provider:${item.kind}`}
                   item={item}
-                  offered={{
-                    checked: isSourceControlProviderOffered(offeredProviders, item.kind),
-                    disabled: !canUpdateSettings,
-                    onChange: (checked) =>
-                      void updateSettings({
-                        environmentId,
-                        input: {
-                          patch: { offeredSourceControlProviders: { [item.kind]: checked } },
+                  {...(projectId === null
+                    ? {
+                        offered: {
+                          checked: isSourceControlProviderOffered(offeredProviders, item.kind),
+                          disabled: !canUpdateSettings,
+                          onChange: (checked: boolean) =>
+                            void updateSettings({
+                              environmentId,
+                              input: {
+                                patch: { offeredSourceControlProviders: { [item.kind]: checked } },
+                              },
+                            }),
                         },
-                      }),
-                  }}
+                      }
+                    : sourceControlClients.find(item.kind)?.settings
+                      ? {
+                          badge: (
+                            <ProjectOverrideBadge
+                              environmentId={environmentId}
+                              projectId={projectId}
+                              item={item}
+                            />
+                          ),
+                        }
+                      : { note: <SharedLoginNote item={item} /> })}
                 >
                   {hostSettingsPanel(item)}
                 </DiscoveryItemRow>

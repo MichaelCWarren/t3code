@@ -83,8 +83,8 @@ import {
 } from "@t3tools/contracts";
 import {
   resolveProjectSettings,
-  resolveProjectSourceControlAccount,
-  sourceControlAccountsSignature,
+  resolveProjectSourceControlCredential,
+  sourceControlCredentialsSignature,
 } from "@t3tools/shared/projectSettings";
 import { foldPullRequestCompletionSearch } from "@t3tools/shared/pullRequestComposerTrigger";
 import { sourceControlDefinitions } from "../sourceControl/sourceControlDefinitions.ts";
@@ -387,6 +387,7 @@ export interface SupportedProject {
   /** Unlike Azure repository names, remotes are unique across an organization. */
   readonly remote: string;
   readonly repositoryKey: string | null;
+  /** The project's own credential on this host, from `resolveProjectSourceControlCredential`. */
   readonly login: string | null;
 }
 
@@ -1260,7 +1261,7 @@ export const make = Effect.gen(function* () {
       const login =
         api === null
           ? null
-          : (resolveProjectSourceControlAccount(settings, project.id, host) ?? null);
+          : resolveProjectSourceControlCredential(settings, project.id, host, kind);
       // Projects sharing a repository read it once: as the first one that names a login, else the first.
       const held = seen.get(key);
       if (held !== undefined && (login === null || held < 0 || supported[held]!.login !== null)) {
@@ -1420,8 +1421,12 @@ export const make = Effect.gen(function* () {
                   );
                   if (Option.isSome(selected)) {
                     const settings = yield* readSettings("resolveRepository");
-                    const login =
-                      resolveProjectSourceControlAccount(settings, selected.value.id, host) ?? null;
+                    const login = resolveProjectSourceControlCredential(
+                      settings,
+                      selected.value.id,
+                      host,
+                      publicHost.kind,
+                    );
                     return {
                       cursorKey: listCursorKey(host, repository),
                       project: selected.value,
@@ -4646,11 +4651,11 @@ export const make = Effect.gen(function* () {
   // Subscribe before the baseline read so a change in between is not lost.
   const settingsChanges = yield* serverSettings.subscribeChanges;
   let knownLogins = yield* serverSettings.getSettings.pipe(
-    Effect.map(sourceControlAccountsSignature),
+    Effect.map(sourceControlCredentialsSignature),
     Effect.orElseSucceed(() => "[]"),
   );
   yield* settingsChanges.pipe(
-    Stream.map(sourceControlAccountsSignature),
+    Stream.map(sourceControlCredentialsSignature),
     Stream.filter((signature) => signature !== knownLogins),
     Stream.runForEach((signature) => {
       knownLogins = signature;
