@@ -1,6 +1,6 @@
 # Runtimes
 
-A runtime is a container or dev environment that a project runs inside. When a project's **Run in** setting names a runtime, Claude and Codex sessions, terminals, project scripts, and git run inside it instead of on your machine. Other providers show "not supported in a runtime". From a thread in a runtime you can still open a terminal on your machine with **New host terminal** in the terminal drawer, and it is marked Host.
+A runtime is a container or dev environment that a project runs inside. When a project's **Run in** setting names a runtime, Claude and Codex sessions, terminals, project scripts, and git run inside it instead of on your machine. Other providers show "not supported in a runtime", but a [host thread](#host-threads) runs any provider on your machine. From a thread in a runtime you can still open a terminal on your machine with **New host terminal** in the terminal drawer, and it is marked Host.
 
 ## Get started
 
@@ -17,7 +17,7 @@ You can also set `runIn` in the project's [`t3.json`](./t3-json.md).
 
 ## Starting a runtime
 
-The first start of a runtime for a project has to come from you. Sending a message in one of the project's threads counts: the thread shows **Starting…** while the runtime builds, then runs the turn. You can also choose **Start runtime** from the **Runtime** row in thread details, or **Start** in the **Runtime** tab. Agents, scheduled tasks, and guests never make that first start; until you have started it, their turns fail and ask you to start it. After that, T3 Code starts the runtime for that project on its own whenever it is needed, and an agent can restart a runtime you have started before.
+The first start of a runtime for a project has to come from you. Sending a message in one of the project's threads that runs in the runtime counts: the thread shows **Starting…** while the runtime builds, then runs the turn. A message in a [host thread](#host-threads) doesn't start or approve it. You can also choose **Start runtime** from the **Runtime** row in thread details, or **Start** in the **Runtime** tab. Agents, scheduled tasks, and guests never make that first start; until you have started it, their turns fail and ask you to start it. After that, T3 Code starts the runtime for that project on its own whenever it is needed, and an agent can restart a runtime you have started before.
 
 T3 Code asks again after the runtime's commands or its definition files change, for example `.devcontainer/` or the dev preset's folder. The next start must then come from you.
 
@@ -31,6 +31,8 @@ The project folder, its worktrees folder, and T3 Code's attachments folder must 
 
 Claude and Codex keep their history in `~/.claude` and `~/.codex`. Mount these in the runtime user's home so that sessions there can resume earlier conversations. If one isn't shared, the thread shows a warning, and that provider still runs with its own history inside the runtime.
 
+**Settings → Tools** lists, under **Found in your agents**, the MCP servers agents load from their config files inside a running runtime.
+
 Agents in a runtime reach T3 Code's tools through the runtime's host address. If the runtime can't reach it, the thread and the path check show a warning, and agents run without those tools.
 
 ## Environment variables
@@ -41,13 +43,31 @@ T3 Code also forwards its own `CLAUDE_`, `T3CODE_` and `MCP_` variables, such as
 
 ## Runtime tab
 
-A project that runs in a runtime shows a box icon in the sidebar, under the composer, and as a **Runtime** row in thread details. The color is the state: green is running, grey is stopped, amber is starting, and red is an error. Open the row to **Start**, **Retry** or **Stop** the runtime, or to **Cancel start** while it starts. To change where the project runs, set **Run in** in the project's settings; it applies to every thread in the project. The row also shows who stopped a stopped runtime, and has **Open Runtime tab**. **Stop** asks first, and agents, terminals and turns running in the runtime end, including ones started on other devices.
+A project that runs in a runtime shows a box icon under the composer, in the project picker, and as a **Runtime** row in thread details. In the sidebar, each thread that runs in the runtime shows the box next to its machine name; a [host thread](#host-threads) shows its machine name without it. The color is the state: green is running, grey is stopped, amber is starting, and red is an error. Open the row to **Start**, **Retry** or **Stop** the runtime, or to **Cancel start** while it starts. To change where the project runs, set **Run in** in the project's settings; it applies to every thread in the project except [host threads](#host-threads), which show **Host** instead. The row also shows who stopped a stopped runtime, and has **Open Runtime tab**. **Stop** asks first, and agents, terminals and turns running in the runtime end, including ones started on other devices. Host threads keep running.
 
 Open the **Runtime** tab in the right panel to see the runtime's state, start, stop, or retry it, and read the last path check. The tab also shows each panel set up for the runtime, such as the job queue in the Devcontainer preset. A panel's command runs only while the tab is open, unless it shows counts. Turn on **Show running and queued counts in thread details** for a panel to count its running and queued rows on the **Runtime** row. When the panel's rows name threads, as the Devcontainer job queue's do, the row counts only that thread's jobs. Its command then also runs while that row is on screen and the runtime is running. Unless the panel's command uses `{threadId}`, the sidebar also shows each thread's counts on its row and the folder's total on its header, so the command also runs while the sidebar is open and the runtime is running. A thread's counts sit next to its provider icon; to move or hide them, drag **Running and queued jobs** under **Settings → Appearance → Sidebar thread rows**. The Devcontainer preset turns this on for its job queue. A panel can offer row actions, such as cancelling a job. They always ask before they run, and they run the command from your runtime settings. A host panel that uses no project placeholders, like the Devcontainer job queue, is shared by every project on that runtime and runs once.
 
+## Host threads
+
+In a project that runs in a runtime, a host thread runs on your machine instead. Any provider works in it, not only Claude and Codex.
+
+On web or desktop, pick **Host** from the runtime control under the composer before you send the first message. It works with the project folder or with **New worktree**. After the first message, the composer and the thread's **Runtime** row in thread details show **Host**. The mobile app can't start a host thread, but it can use one started elsewhere.
+
+To go back, choose **Fork to Host** or **Fork to <runtime>** in the thread menu in the header, or in the command palette. It makes a new thread from the latest stable point of the thread, on the other side. The original thread stays as it is. **Fork to <runtime>** doesn't show for providers that can't run in a runtime.
+
+- The choice is fixed when the thread is created.
+- Everything for the thread runs on your machine, including its agent and provider session, terminals, git, project actions and scripts, and worktree creation.
+- Files the runtime installed, such as `node_modules` and build output, were built for the runtime. Builds, tests and git hooks (for example, a commit hook that runs your linter) may fail on your machine, and you may need to install the project's tools there.
+- Starting a host thread in a new worktree runs the project's setup script on your machine. Settle scripts run there too.
+- Stopping the runtime doesn't stop host threads. A host thread never starts the runtime and doesn't need it running.
+- A fork to the other side continues the provider's own conversation only when `~/.claude` and `~/.codex` are mounted in the runtime. Without them, its first message is slower and the fork starts from a summary of the thread. See [Same paths inside the runtime](#same-paths-inside-the-runtime).
+- Agents can't choose Host. Threads an agent starts, such as subagents, delegated tasks, forks and side chats, follow the thread that started them.
+
+Servers in a host thread already listen on your machine, so previews work as they do in a project on the host, with no port forwarding.
+
 ## Servers and previews
 
-While a runtime is running and servers or previews are on screen, T3 Code forwards every port a server listens on inside the container to the same `localhost` port on the machine T3 Code runs on. Previews and the Browser panel can then reach it from any device. A port already in use on that machine isn't forwarded. Forwards end when the runtime stops. The container needs `nc`, `ncat`, `netcat`, or `socat` installed; slim images often have none of them.
+While a runtime is running and servers or previews are on screen in its threads, T3 Code forwards every port a server listens on inside the container to the same `localhost` port on the machine T3 Code runs on. Previews and the Browser panel can then reach it from any device. A port already in use on that machine isn't forwarded. Forwards end when the runtime stops. The container needs `nc`, `ncat`, `netcat`, or `socat` installed; slim images often have none of them.
 
 Forwarded ports that answer as a web page show under **Servers** in the project's threads, labelled **Runtime**, and as previews. A port with an address shows under that name, such as a `.test` name, with its localhost port underneath. Click it to open the preview. ⌘-click or Ctrl-click opens the address in your browser on the machine T3 Code runs on; elsewhere it opens the port, because those names only resolve on that machine. They can't be stopped from T3 Code.
 
@@ -65,14 +85,14 @@ Add one in **Settings → Runtimes**, under **Host commands**. Give it a name, a
 
 A host command runs on the machine T3 Code runs on, in the thread's worktree, or in the project folder when the thread has none. Arguments can use `{projectRoot}`, `{cwd}`, `{name}`, `{threadId}`, and `{runtimeId}`. The timeout defaults to 10 minutes and can be at most 60 minutes.
 
-A host command only runs for threads whose project runs in that runtime. If T3 Code picked the runtime up from the project's files, it also waits until you approve the runtime by starting it or sending a message in the project, or set it as the project's **Run in**.
+A host command only runs for threads that run in that runtime. A [host thread](#host-threads) can't use one, because it already runs on your machine. If T3 Code picked the runtime up from the project's files, it also waits until you approve the runtime by starting it or sending a message in one of the project's threads that runs in it, or set it as the project's **Run in**.
 
 ## Run a project action on your machine
 
-To run a step on your machine yourself, such as `./scripts/release.sh`, turn on **Run on the host** when you add or edit a project action. The action opens in a host terminal instead of the runtime, and its menu entry ends in "(on host)". A host action never runs on worktree creation or when a thread settles, and agents can't add, change, or remove one. The mobile app lists host actions but can't start them.
+To run a step on your machine yourself, such as `./scripts/release.sh`, turn on **Run on the host** when you add or edit a project action. The action opens in a host terminal instead of the runtime, and its menu entry ends in "(on host)". In a host thread, every action already runs on your machine. A host action never runs on worktree creation or when a thread settles, and agents can't add, change, or remove one. The mobile app lists host actions but can't start them.
 
 ## If a runtime is removed
 
-A project whose **Run in**, or `runIn` in its `t3.json`, names a runtime this server doesn't have shows it as missing. Its turns, terminals, scripts and git changes fail with an error until you set **Run in** to Host or add the runtime. They do not fall back to the host. Git status still shows.
+A project whose **Run in**, or `runIn` in its `t3.json`, names a runtime this server doesn't have shows it as missing. In threads that run in it, turns, terminals, scripts and git changes fail with an error until you set **Run in** to Host or add the runtime. They do not fall back to the host. Git status still shows. [Host threads](#host-threads) in the project keep working, because they don't use the runtime.
 
 Runtimes are not available when the T3 Code server runs on Windows. **Settings → Runtimes** says so there, and projects run on the host.

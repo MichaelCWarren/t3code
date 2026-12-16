@@ -13,6 +13,8 @@ import {
   runtimeDiagnostics,
 } from "./runtimeExec.ts";
 
+type RuntimeSecretTarget = Pick<ProjectRuntimeTarget, "runtime" | "runtimeId" | "projectRoot">;
+
 const EXEC_TIMEOUT = Duration.seconds(30);
 const SECRET_FILE_NAME = /^[0-9a-f]{32}$/;
 const SECRET_DIR_SUFFIX = "/.t3/secret-files";
@@ -66,7 +68,7 @@ exit 0`;
 const storeFailed = (cause: unknown) => new SecretRequestError({ reason: "store_failed", cause });
 
 const runInRuntime = Effect.fn("runtimeSecretFiles.run")(function* (
-  { runtime, runtimeId, projectRoot }: ProjectRuntimeTarget,
+  { runtime, runtimeId, projectRoot }: RuntimeSecretTarget,
   script: string,
   scriptName: string,
   args: ReadonlyArray<string>,
@@ -123,7 +125,7 @@ const runInRuntime = Effect.fn("runtimeSecretFiles.run")(function* (
 });
 
 const runSecretFileScript = Effect.fn("runtimeSecretFiles.runSecretFileScript")(function* (
-  target: ProjectRuntimeTarget,
+  target: RuntimeSecretTarget,
   mode: "check" | "write",
   name: string,
   value?: string,
@@ -148,14 +150,14 @@ const runSecretFileScript = Effect.fn("runtimeSecretFiles.runSecretFileScript")(
 });
 
 export const existingRuntimeSecretFile = Effect.fn("runtimeSecretFiles.existing")(function* (
-  target: ProjectRuntimeTarget,
+  target: RuntimeSecretTarget,
   name: string,
 ) {
   return yield* runSecretFileScript(target, "check", name);
 });
 
 export const writeRuntimeSecretFile = Effect.fn("runtimeSecretFiles.write")(function* (
-  target: ProjectRuntimeTarget,
+  target: RuntimeSecretTarget,
   name: string,
   value: string,
 ) {
@@ -167,7 +169,7 @@ export const writeRuntimeSecretFile = Effect.fn("runtimeSecretFiles.write")(func
 });
 
 export const sweepRuntimeSecretFiles = Effect.fn("runtimeSecretFiles.sweep")(function* (
-  target: ProjectRuntimeTarget,
+  target: RuntimeSecretTarget,
 ) {
   yield* runInRuntime(target, SWEEP_SCRIPT, "t3-secret-sweep", []).pipe(
     Effect.asVoid,

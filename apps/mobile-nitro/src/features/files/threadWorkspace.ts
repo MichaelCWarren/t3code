@@ -29,6 +29,7 @@ export function useThreadWorkspace(threadRef: ScopedThreadRef) {
   const m = useMessages();
   return {
     thread,
+    shell,
     cwd: worktreePath ?? project?.workspaceRoot ?? null,
     projectName: project?.title ?? m(msg("Files")),
   };

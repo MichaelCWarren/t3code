@@ -1,4 +1,4 @@
-import type { ThreadId } from "@t3tools/contracts";
+import { RUN_IN_HOST, type ThreadId } from "@t3tools/contracts";
 import { isLoopbackHost } from "@t3tools/shared/preview";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
@@ -43,7 +43,7 @@ const make = Effect.gen(function* PreviewPortForwardMake() {
       if (parsed === null || !isLoopbackHost(parsed.hostname) || parsed.port === "") return;
       const port = Number(parsed.port);
       const shell = yield* store.getThreadShell(threadId).pipe(Effect.orElseSucceed(() => null));
-      if (shell === null) return;
+      if (shell === null || shell.runIn === RUN_IN_HOST) return;
       const { projectId } = shell;
       yield* runtimes.forwardPort({ projectId, port }).pipe(
         Effect.mapError(

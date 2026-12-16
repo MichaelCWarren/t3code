@@ -9,6 +9,8 @@ const SLUG_PATTERN = /^[a-zA-Z][a-zA-Z0-9_-]*$/;
 
 export const RUN_IN_AUTO = "auto";
 export const RUN_IN_HOST = "host";
+export const ThreadRunIn = Schema.Literal(RUN_IN_HOST);
+export type ThreadRunIn = typeof ThreadRunIn.Type;
 const RESERVED_RUN_IN_VALUES: ReadonlyArray<string> = [RUN_IN_AUTO, RUN_IN_HOST];
 
 const slugSchema = Schema.String.check(

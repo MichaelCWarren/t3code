@@ -12,16 +12,18 @@ import {
   RuntimePanelState,
   RuntimePanelSubscriptionInput,
   RuntimePanelSummaryItem,
+  type RuntimeProjectState,
   type ThreadId,
 } from "@t3tools/contracts";
 import {
   expandProjectRuntimeArgs,
+  projectRuntimeById,
   projectRuntimePlaceholderValues,
 } from "@t3tools/shared/projectRuntimes";
 import { Schema } from "effect";
-import { msg } from "gt-react";
+import { mSource, msg } from "gt-react";
 
-import { m, type MessageResolver } from "../../i18n/messages";
+import type { MessageResolver } from "../../i18n/messages";
 import type { UsageTone } from "../chat/ThreadDetailsUsage";
 import type { ProjectRuntimeView } from "./useProjectRuntime";
 
@@ -123,6 +125,25 @@ export function filterResultForThread(
   return { sections, empty: sections.length === 0 };
 }
 
+export function projectRuntimeView(
+  pushed: RuntimeProjectState,
+  runtimes: Readonly<Record<string, ProjectRuntimeConfig>> | undefined,
+): ProjectRuntimeView {
+  const config = projectRuntimeById(runtimes, pushed.runtimeId);
+  return {
+    runtimeId: pushed.runtimeId,
+    displayName: config?.displayName ?? pushed.runtimeId,
+    state: pushed.state,
+    source: pushed.source,
+    since: pushed.since,
+    message: pushed.message,
+    progress: pushed.progress,
+    pathCheck: pushed.pathCheck,
+    stoppedBy: pushed.stoppedBy,
+    config,
+  };
+}
+
 export function runtimeLifecycleAction(
   view: Pick<ProjectRuntimeView, "state" | "config">,
 ): "start" | "retry" | "stop" | "starting" | null {
@@ -206,7 +227,10 @@ export function uniqueKeys(ids: ReadonlyArray<string>): ReadonlyArray<string> {
 
 const isRuntimePanelError = Schema.is(RuntimePanelError);
 
-export function runtimePanelErrorText(error: unknown, resolve: MessageResolver = m): string | null {
+export function runtimePanelErrorText(
+  error: unknown,
+  resolve: MessageResolver = mSource,
+): string | null {
   if (!isRuntimePanelError(error)) return null;
   switch (error.reason) {
     case "panel-failed":

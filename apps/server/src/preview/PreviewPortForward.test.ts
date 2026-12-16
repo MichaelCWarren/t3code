@@ -14,6 +14,7 @@ const projectP = ProjectId.make("project-p");
 const scenario = (options: {
   readonly forwardFails?: boolean;
   readonly threadLookupFails?: boolean;
+  readonly hostThread?: boolean;
 }) => {
   const forwarded: Array<{ projectId: ProjectId; port: number }> = [];
   const layer = PreviewPortForward.layer.pipe(
@@ -37,9 +38,11 @@ const scenario = (options: {
     forwarded,
     ensure: (url: string) =>
       Effect.gen(function* () {
-        yield* ProjectionStoreTestkit.createThread({ threadId, projectId: projectP }).pipe(
-          Effect.orDie,
-        );
+        yield* ProjectionStoreTestkit.createThread({
+          threadId,
+          projectId: projectP,
+          ...(options.hostThread === true ? { runIn: "host" as const } : {}),
+        }).pipe(Effect.orDie);
         if (options.threadLookupFails) {
           const sql = yield* SqlClient.SqlClient;
           yield* sql`DROP TABLE orchestration_v2_projection_threads`.pipe(Effect.orDie);
@@ -69,6 +72,14 @@ it.effect.each(["https://example.com:5173/", "http://localhost/"])(
 
 it.effect("forwards nothing when the thread lookup fails", () => {
   const { ensure, forwarded } = scenario({ threadLookupFails: true });
+  return Effect.gen(function* () {
+    yield* ensure("http://localhost:5173/");
+    assert.deepEqual(forwarded, []);
+  });
+});
+
+it.effect("forwards nothing for a host thread", () => {
+  const { ensure, forwarded } = scenario({ hostThread: true });
   return Effect.gen(function* () {
     yield* ensure("http://localhost:5173/");
     assert.deepEqual(forwarded, []);

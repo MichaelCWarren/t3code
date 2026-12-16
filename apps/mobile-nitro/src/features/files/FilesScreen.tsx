@@ -1,13 +1,14 @@
 import { msg } from "gt-i18n";
 import type { EnvironmentId, ProjectEntry, ScopedThreadRef, ThreadId } from "@t3tools/contracts";
 import { executeAtomQuery } from "@t3tools/client-runtime/state/runtime";
+import { vcsPlacementInput } from "@t3tools/client-runtime/state/vcs";
 import { fileBasename } from "@t3tools/shared/path";
 import { AsyncResult } from "effect/reactivity";
-import { createContext, useContext, useEffect, useRef, useState } from "react";
+import { createContext, useContext, useEffect, useMemo, useRef, useState } from "react";
 import { Platform } from "nitro-ui-core";
 import { type StackNavigationProp, useNavigation, useRoute } from "nitro-ui-navigation";
 import {
-  createListDataSource,
+  ListDataSource,
   List,
   type ListItem,
   type ListRenderers,
@@ -152,6 +153,7 @@ export function ThreadFilesScreen() {
   const params = useRoute().params as DetailRoutes["ThreadFiles"];
   return (
     <ThreadFilesBrowser
+      key={`${params.environmentId}:${params.threadId}`}
       environmentId={params.environmentId}
       threadId={params.threadId}
       initialDirectory={params.directory ?? ""}
@@ -180,6 +182,7 @@ export function ThreadFilesInspectorPane(props: {
   const inspectorPane = useInspectorPane();
   return (
     <ThreadFilesBrowser
+      key={`${props.environmentId}:${props.threadId}`}
       environmentId={props.environmentId}
       threadId={props.threadId}
       initialDirectory={props.initialDirectory ?? ""}
@@ -217,17 +220,18 @@ function ThreadFilesBrowser(props: {
   const theme = useTheme();
   const inspectorPane = useInspectorPane();
   const insets = useSafeArea("left", "right", "bottom");
-  const [threadRef] = useState<ScopedThreadRef>(() => ({
-    environmentId: props.environmentId,
-    threadId: props.threadId,
-  }));
-  const { cwd, projectName } = useThreadWorkspace(threadRef);
+  const threadRef = useMemo<ScopedThreadRef>(
+    () => ({ environmentId: props.environmentId, threadId: props.threadId }),
+    [props.environmentId, props.threadId],
+  );
+  const { cwd, projectName, shell } = useThreadWorkspace(threadRef);
+  const placement = vcsPlacementInput({ id: threadRef.threadId, runIn: shell?.runIn });
   const m = useMessages();
   const access = useFilesystemReadAccess(props.environmentId);
   const [query, setQuery] = useState("");
   const search = query.trim().slice(0, 256);
   const readable = access.canReadFiles ? cwd : null;
-  const workspaceKey = `${props.environmentId}:${readable ?? ""}`;
+  const workspaceKey = JSON.stringify([props.environmentId, readable ?? "", props.threadId]);
 
   const [treeState, setTreeState] = useState(() => ({
     workspaceKey,
@@ -289,7 +293,7 @@ function ThreadFilesBrowser(props: {
 
     const atom = projectEnvironment.listEntries({
       environmentId: props.environmentId,
-      input: { cwd: readable, directoryPath },
+      input: { cwd: readable, ...placement, directoryPath },
     });
     if (force) appAtomRegistry.refresh(atom);
 
@@ -328,18 +332,18 @@ function ThreadFilesBrowser(props: {
       ? null
       : projectEnvironment.listEntries({
           environmentId: props.environmentId,
-          input: { cwd: readable, directoryPath: "" },
+          input: { cwd: readable, ...placement, directoryPath: "" },
         });
   const searchAtom =
     readable === null || search === ""
       ? null
       : projectEnvironment.searchEntries({
           environmentId: props.environmentId,
-          input: { cwd: readable, query: search, limit: SEARCH_LIMIT },
+          input: { cwd: readable, ...placement, query: search, limit: SEARCH_LIMIT },
         });
   const rootResult = useOptionalAtomValue(rootAtom);
   const searchResult = useOptionalAtomValue(searchAtom);
-  const [rows] = useState(() => createListDataSource<Rows>());
+  const [rows] = useState(() => new ListDataSource<Rows>());
 
   const handlers: FileTreeHandlers = {
     onToggleDirectory: (path, expand) => {

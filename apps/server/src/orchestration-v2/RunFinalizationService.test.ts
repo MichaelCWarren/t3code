@@ -9,6 +9,7 @@ import {
   ProjectId,
   ProviderInstanceId,
   ProviderThreadId,
+  RUN_IN_HOST,
   RunId,
   ThreadId,
 } from "@t3tools/contracts";
@@ -21,6 +22,7 @@ import * as Option from "effect/Option";
 import * as TestClock from "effect/testing/TestClock";
 
 import * as SqlitePersistence from "../persistence/Sqlite.ts";
+import { GitOnHost } from "../projectRuntimes/git/RuntimeGitRouter.ts";
 import * as CheckpointCapture from "./CheckpointCaptureService.ts";
 import * as EffectOutbox from "./EffectOutbox.ts";
 import * as EventSink from "./EventSink.ts";
@@ -123,7 +125,7 @@ const layerFinalize = (input: {
   return Layer.mergeAll(sink, finalization);
 };
 
-const seedCheckpointScope = Effect.gen(function* () {
+const seedCheckpointScope = Effect.fnUntraced(function* (onHost = false) {
   const sink = yield* EventSink.EventSinkV2;
   const now = yield* DateTime.now;
   yield* sink.write({
@@ -155,6 +157,7 @@ const seedCheckpointScope = Effect.gen(function* () {
           settledAt: null,
           lastVisitedAt: null,
           deletedAt: null,
+          ...(onHost ? { runIn: RUN_IN_HOST } : {}),
         },
       },
       {
@@ -202,7 +205,7 @@ it.effect(
         ),
     });
     return Effect.gen(function* () {
-      yield* seedCheckpointScope;
+      yield* seedCheckpointScope();
       const service = yield* RunFinalization.RunFinalizationService;
       const finalize = yield* service
         .finalize({ threadId, runId, scopeId })
@@ -217,6 +220,21 @@ it.effect(
     }).pipe(Effect.provide(layer));
   },
 );
+
+it.effect("refreshes a host thread's workspace with git on the host", () => {
+  const placement = Deferred.makeUnsafe<boolean>();
+  const layer = layerFinalize({
+    capture: Effect.void,
+    refresh: () =>
+      Effect.flatMap(Effect.service(GitOnHost), (onHost) => Deferred.succeed(placement, onHost)),
+  });
+  return Effect.gen(function* () {
+    yield* seedCheckpointScope(true);
+    const service = yield* RunFinalization.RunFinalizationService;
+    yield* service.finalize({ threadId, runId, scopeId });
+    assert.isTrue(yield* Deferred.await(placement));
+  }).pipe(Effect.provide(layer));
+});
 
 it.effect.each([
   {

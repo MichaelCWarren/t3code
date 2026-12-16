@@ -9,7 +9,7 @@ import {
 } from "@t3tools/contracts";
 import { makeDrainableWorker } from "@t3tools/shared/DrainableWorker";
 import * as Cause from "effect/Cause";
-import { BackgroundGit } from "../projectRuntimes/git/RuntimeGitRouter.ts";
+import { BackgroundGit, withThreadGitPlacement } from "../projectRuntimes/git/RuntimeGitRouter.ts";
 import * as Context from "effect/Context";
 import * as SecureRandom from "effect/crypto/SecureRandom";
 import * as DateTime from "effect/DateTime";
@@ -92,9 +92,9 @@ const resolveProjectForPullRequestDiscovery = Effect.fn(
   options?: { readonly refresh?: boolean },
 ) {
   // Post-turn discovery refreshes 15-minute identity caches because agents may add remotes.
-  const repositoryIdentity = yield* repositoryIdentities.resolve(project.workspaceRoot, {
-    refresh: options?.refresh ?? false,
-  });
+  const repositoryIdentity = yield* repositoryIdentities
+    .resolve(project.workspaceRoot, { refresh: options?.refresh ?? false })
+    .pipe(Effect.orElseSucceed(() => null));
   return {
     project: { ...project, repositoryIdentity },
     repository: sourceControlDefinitions.repositorySelector(repositoryIdentity),
@@ -168,7 +168,13 @@ export const make = Effect.gen(function* () {
   )(function* (
     thread: Pick<
       OrchestrationV2ThreadShell,
-      "id" | "worktreePath" | "branch" | "archivedAt" | "pullRequests" | "linkedPullRequest"
+      | "id"
+      | "worktreePath"
+      | "branch"
+      | "archivedAt"
+      | "pullRequests"
+      | "linkedPullRequest"
+      | "runIn"
     >,
     project: OrchestrationProjectShell,
     refresh: boolean,
@@ -294,7 +300,12 @@ export const make = Effect.gen(function* () {
       { concurrency: 32, discard: true },
     );
     const groups = Map.groupBy(threads, (thread) =>
-      JSON.stringify([thread.projectId, lookupCwds.get(thread.id), thread.branch]),
+      JSON.stringify([
+        thread.projectId,
+        lookupCwds.get(thread.id),
+        thread.branch,
+        thread.runIn ?? null,
+      ]),
     );
 
     // A thread's own events and a backfill read at once; only scheduled sweeps wait.
@@ -431,9 +442,9 @@ export const make = Effect.gen(function* () {
               { cwd, branch: first.branch },
               { freshGitState: true },
             );
-            const currentIdentity = yield* repositoryIdentities.resolve(project.workspaceRoot, {
-              refresh: true,
-            });
+            const currentIdentity = yield* repositoryIdentities
+              .resolve(project.workspaceRoot, { refresh: true })
+              .pipe(Effect.orElseSucceed(() => null));
             if (
               current === null ||
               current.number !== detected.number ||
@@ -489,6 +500,7 @@ export const make = Effect.gen(function* () {
             { discard: true },
           );
         }).pipe(
+          withThreadGitPlacement(group[0]),
           Effect.catchCauseIf(
             (cause) => !Cause.hasInterruptsOnly(cause),
             (cause) =>
@@ -506,6 +518,7 @@ export const make = Effect.gen(function* () {
       requested === undefined ? undefined : projects.get(requested.projectId);
     if (requested !== undefined && requestedProject !== undefined) {
       yield* linkRepositoryPullRequests(requested, requestedProject, request.refresh).pipe(
+        withThreadGitPlacement(requested),
         Effect.catchCauseIf(
           (cause) => !Cause.hasInterruptsOnly(cause),
           (cause) =>

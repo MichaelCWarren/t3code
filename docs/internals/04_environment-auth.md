@@ -78,8 +78,9 @@ model.
   Repository content (a detected `devcontainer.json` or compose file, or `t3.json` `runIn`) can
   pick the runtime, whose start command runs as the server's OS user. The approval is of the
   runtime's commands plus its detected definition files, so a change to either asks again. Only
-  client RPCs record it: `runtimes.start`, or a person's message or launch, and an approval made
-  for a send is undone if intake rejects that command.
+  client RPCs record it: `runtimes.start`, or a person's message or launch in a thread that runs in
+  the runtime. A host thread's message or launch never records it. An approval made for a send is
+  undone if intake rejects that command.
   [`RuntimeService`](../../apps/server/src/projectRuntimes/RuntimeService.ts) refuses an automatic
   start when the approval is missing or stale, or after an explicit Stop, and Stops persist across
   restarts. `t3_runtime_control start` needs an existing approval and never undoes a person's
@@ -91,16 +92,29 @@ model.
   listeners.
 - **A host command runs only if a person saved it in a runtime's `hostCommands` in server
   settings.** `t3_host_command` takes only a name; repository files (`t3.json` included) cannot
-  define host commands, and no MCP tool writes them. Saving one trusts every agent of a project
-  that runs in that runtime, in any access mode, to run it on the host as the server's OS user,
-  with no per-run approval. A per-run approval would guard nothing, because the command usually
-  points at repository scripts the agent can edit.
+  define host commands, and no MCP tool writes them. Saving one trusts every agent in a thread that
+  runs in that runtime, in any access mode, to run it on the host as the server's OS user, with no
+  per-run approval. A host thread is refused it, since it already runs on the host. A per-run
+  approval would guard nothing, because the command usually points at repository scripts the agent
+  can edit.
   [`HostCommands`](../../apps/server/src/projectRuntimes/HostCommands.ts) runs it.
-- **A project script runs on the host only if a person turned on `runOnHost` in Settings, and only
-  when a person starts it.** `T3ProjectFileScript` has no such field, `t3_project_create` and
-  `t3_project_update` refuse to add, edit or drop a host script, and setup and settle hooks skip
-  host scripts. Without that, an agent in a runtime could rewrite the command behind a button the
-  user presses on the host.
+- **In a project that runs in a runtime, a project script runs on the host only for a `runOnHost`
+  script a person starts, or for a host thread.** `T3ProjectFileScript` has no such field,
+  `t3_project_create` and `t3_project_update` refuse to add, edit or drop a host script, and setup
+  and settle hooks skip host scripts. Without that, an agent in a runtime could rewrite the command
+  behind a button the user presses on the host. A host thread is the one accepted exception: its
+  setup and settle scripts and every action run on the host, as in a host project. Those scripts,
+  and the git hooks and config in the shared `.git` that its git runs, come from the project
+  folder, which an agent in the runtime can edit, and a person chose the host for that thread. Only a person can make a host thread, through a client command: a launch with
+  Host, or a fork to the other side. No MCP tool takes it. Before its first message a draft has no
+  stored thread, so the client sends its Host choice with each git call and opens its terminals as
+  host terminals. The server takes that choice only from a session that may launch threads, which
+  could make the host thread anyway
+  ([`RpcGitPlacement`](../../apps/server/src/projectRuntimes/git/RpcGitPlacement.ts)). Threads an
+  agent starts inherit the calling thread's placement: subagents, delegated tasks, forks, side
+  chats, `create_threads`, and `t3_thread_launch` within the same project. So an agent in the
+  runtime cannot create a host thread. It can still send messages to an existing host thread (for
+  example with `t3_thread_send`), and that thread's agent acts on them on the host. We accept that.
 - **A repository's push hooks run for an agent below Full access only as a person approved
   them.** `pull_request_create` pushes as the server's OS user, and Git would run the checkout's
   `pre-push` and `reference-transaction` hooks, which the agent may have written. By the rule

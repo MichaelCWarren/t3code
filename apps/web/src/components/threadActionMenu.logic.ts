@@ -1,8 +1,20 @@
-import type { ContextMenuItem, KeybindingCommand, ThreadGroup } from "@t3tools/contracts";
+import {
+  RUN_IN_HOST,
+  type ContextMenuItem,
+  type KeybindingCommand,
+  type ServerConfig,
+  type ThreadGroup,
+} from "@t3tools/contracts";
+import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/shell";
 import type { SnoozePreset } from "@t3tools/client-runtime/state/thread-settled";
-import { msg } from "gt-react";
+import {
+  projectRuntimeRoutes,
+  projectRuntimeSupportsDriver,
+} from "@t3tools/shared/projectRuntimes";
+import { mSource, msg } from "gt-react";
 
-import { m, type MessageResolver } from "../i18n/messages";
+import type { MessageResolver } from "../i18n/messages";
+import { projectRuntimeView } from "./runtime/runtimePanel.logic";
 
 export type ThreadActionMenuId =
   | "find"
@@ -29,6 +41,7 @@ export type ThreadActionMenuId =
   | "share-guest"
   | "move-workspace"
   | "continue-elsewhere"
+  | "fork-placement"
   | "copy"
   | "copy-path"
   | "copy-branch"
@@ -36,6 +49,28 @@ export type ThreadActionMenuId =
   | "copy-thread-id"
   | "archive"
   | "delete";
+
+export type ThreadForkTarget =
+  | { readonly kind: "host" }
+  | { readonly kind: "runtime"; readonly displayName: string };
+
+/** The opposite placement a fork can take, or null when the project runs on the host or the provider can't follow. */
+export function threadForkTarget(
+  thread: Pick<EnvironmentThreadShell, "projectId" | "providerInstanceId" | "runIn">,
+  config: Pick<ServerConfig, "runtimeStates" | "settings" | "providers"> | undefined,
+): ThreadForkTarget | null {
+  const state = config?.runtimeStates?.find((entry) => entry.projectId === thread.projectId);
+  if (config === undefined || state === undefined) return null;
+  if (thread.runIn !== RUN_IN_HOST) return { kind: "host" };
+  const runtime = projectRuntimeView(state, config.settings.runtimes);
+  const driver = config.providers.find(
+    (provider) => provider.instanceId === thread.providerInstanceId,
+  )?.driver;
+  if (!projectRuntimeRoutes(runtime.config ?? {}).agents || projectRuntimeSupportsDriver(driver)) {
+    return { kind: "runtime", displayName: runtime.displayName };
+  }
+  return null;
+}
 
 /** `group` opens the dialog. `group:<id>` joins that group. `groups` is the submenu itself. */
 export type GroupMenuId = "groups" | "group" | `group:${string}` | "ungroup";
@@ -53,7 +88,7 @@ export function buildDraftActionMenuItems(
     readonly hasBranch: boolean;
     readonly hasProject: boolean;
   },
-  resolve: MessageResolver = m,
+  resolve: MessageResolver = mSource,
 ): ReadonlyArray<ContextMenuItem<DraftActionMenuId>> {
   return [
     {
@@ -138,6 +173,8 @@ export interface ThreadActionMenuState {
   /** The thread's machine offers links, this client may move threads, and no move is under way. */
   readonly canContinueElsewhere?: boolean;
   readonly canMoveWorkspace?: boolean;
+  /** Where "Fork to ..." would place the new thread; absent or null offers no item. */
+  readonly forkTarget?: ThreadForkTarget | null;
   /** A No project thread with its own folder, on a server that can promote it. */
   readonly canTurnIntoProject?: boolean;
   /** Only for the open thread's menu: elsewhere these shortcuts would act on another thread. */
@@ -206,7 +243,7 @@ export function buildGroupMenuItems(
     readonly groups: ReadonlyArray<ThreadGroup>;
     readonly disabled?: boolean;
   },
-  resolve: MessageResolver = m,
+  resolve: MessageResolver = mSource,
 ): ReadonlyArray<ContextMenuItem<GroupMenuId>> {
   const { grouped, groups } = state;
   const lock = state.disabled ? { disabled: true } : {};
@@ -365,7 +402,7 @@ function lockForReadOnly(
  */
 export function buildSidebarThreadMenuItems(
   state: SidebarThreadMenuState,
-  resolve: MessageResolver = m,
+  resolve: MessageResolver = mSource,
 ): ReadonlyArray<ContextMenuItem<ThreadActionMenuId>> {
   const status: ReadonlyArray<ContextMenuItem<ThreadActionMenuId>> = [
     ...(state.supports.pinning
@@ -529,7 +566,7 @@ export function buildSidebarThreadMenuItems(
 
 export function buildThreadActionMenuItems(
   state: ThreadActionMenuState,
-  resolve: MessageResolver = m,
+  resolve: MessageResolver = mSource,
 ): ReadonlyArray<ContextMenuItem<ThreadActionMenuId>> {
   const menuItems: ReadonlyArray<ContextMenuItem<ThreadActionMenuId>> = [
     // The way back leads a popped-out thread's menu.
@@ -640,6 +677,22 @@ export function buildThreadActionMenuItems(
             icon: "monitor-up",
             // A move waits for nothing: the server refuses one while a turn runs.
             disabled: state.isRunning,
+          },
+        ]
+      : []),
+    ...(state.forkTarget
+      ? [
+          {
+            id: "fork-placement" as const,
+            label:
+              state.forkTarget.kind === "host"
+                ? resolve(
+                    msg({
+                      context: "fork the thread so the new one runs on the host machine",
+                    })`Fork to Host`,
+                  )
+                : resolve(msg`Fork to ${{ runtime: state.forkTarget.displayName }}`),
+            icon: state.forkTarget.kind === "host" ? "laptop" : "box",
           },
         ]
       : []),

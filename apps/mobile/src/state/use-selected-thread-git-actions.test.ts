@@ -32,6 +32,10 @@ vi.mock("react", () => ({
   useCallback: (callback: unknown) => callback,
   useMemo: (factory: () => unknown) => factory(),
 }));
+vi.mock("gt-react-native", async (importOriginal) => {
+  const gt = await importOriginal<typeof import("gt-react-native")>();
+  return { ...gt, useMessages: () => gt.mSource };
+});
 vi.mock("@effect/atom-react", () => ({ useAtomMount: () => {} }));
 vi.mock("./session", () => ({
   useEnvironmentScope: (environmentId: unknown, scope: string) =>
@@ -279,7 +283,14 @@ describe("automatic feature branch refs", () => {
     expect(resolveAutoFeatureBranchName(refs!.map((ref) => ref.name))).toBe("feature/update-2");
     expect(state.readRefs).toHaveBeenCalledWith({
       environmentId: "environment",
-      input: { cwd: "/repo", refKind: "local", limit: 100, cursor: 0, refresh: true },
+      input: {
+        cwd: "/repo",
+        threadId: "thread",
+        refKind: "local",
+        limit: 100,
+        cursor: 0,
+        refresh: true,
+      },
     });
   });
 
@@ -310,7 +321,14 @@ describe("automatic feature branch refs", () => {
     expect(state.readRefs).toHaveBeenCalledTimes(2);
     expect(state.readRefs).toHaveBeenNthCalledWith(2, {
       environmentId: "environment",
-      input: { cwd: "/repo", refKind: "local", limit: 100, cursor: 100, refresh: false },
+      input: {
+        cwd: "/repo",
+        threadId: "thread",
+        refKind: "local",
+        limit: 100,
+        cursor: 100,
+        refresh: false,
+      },
     });
   });
 });

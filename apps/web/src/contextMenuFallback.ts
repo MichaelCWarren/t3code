@@ -1,8 +1,8 @@
 import type { ContextMenuItem, ContextMenuSource } from "@t3tools/contracts";
-import { msg } from "gt-react";
+import { type M, mSource, msg } from "gt-react";
 
-import { m } from "./i18n/messages";
 import { trackSafePolygon, type SafePolygonSide } from "./lib/safePolygon";
+import { focusedThreadPopout } from "./threadPopoutStore";
 
 const SVG_NS = "http://www.w3.org/2000/svg";
 
@@ -139,6 +139,25 @@ const ICON_PATHS: Record<string, ReadonlyArray<{ tag: string; attrs: Record<stri
     { tag: "line", attrs: { x1: "19", x2: "19", y1: "8", y2: "14" } },
     { tag: "line", attrs: { x1: "22", x2: "16", y1: "11", y2: "11" } },
   ],
+  laptop: [
+    {
+      tag: "path",
+      attrs: {
+        d: "M18 5a2 2 0 0 1 2 2v8.526a2 2 0 0 0 .212.897l1.068 2.127a1 1 0 0 1-.9 1.45H3.62a1 1 0 0 1-.9-1.45l1.068-2.127A2 2 0 0 0 4 15.526V7a2 2 0 0 1 2-2z",
+      },
+    },
+    { tag: "path", attrs: { d: "M20.054 15.987H3.946" } },
+  ],
+  box: [
+    {
+      tag: "path",
+      attrs: {
+        d: "M21 8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16Z",
+      },
+    },
+    { tag: "path", attrs: { d: "m3.3 7 8.7 5 8.7-5" } },
+    { tag: "path", attrs: { d: "M12 22V12" } },
+  ],
   "monitor-up": [
     { tag: "path", attrs: { d: "m9 10 3-3 3 3" } },
     { tag: "path", attrs: { d: "M12 13V7" } },
@@ -218,23 +237,23 @@ function createIconElement(name: string, tone: "neutral" | "destructive"): SVGSV
   return svg;
 }
 
-function clampMenuPosition(menu: HTMLDivElement, preferredLeft: number, preferredTop: number) {
+function clampMenuPosition(
+  menu: HTMLDivElement,
+  preferredLeft: number,
+  preferredTop: number,
+  view: Window,
+) {
   const rect = menu.getBoundingClientRect();
-  const left = Math.min(
-    Math.max(4, preferredLeft),
-    Math.max(4, window.innerWidth - rect.width - 4),
-  );
-  const top = Math.min(
-    Math.max(4, preferredTop),
-    Math.max(4, window.innerHeight - rect.height - 4),
-  );
+  const left = Math.min(Math.max(4, preferredLeft), Math.max(4, view.innerWidth - rect.width - 4));
+  const top = Math.min(Math.max(4, preferredTop), Math.max(4, view.innerHeight - rect.height - 4));
   menu.style.left = `${left}px`;
   menu.style.top = `${top}px`;
 }
 
 function isNodeWithinMenuStack(target: EventTarget | null, menuStack: readonly HTMLDivElement[]) {
-  if (typeof Node !== "undefined" && target instanceof Node) {
-    return menuStack.some((menu) => menu.contains(target));
+  // Not `instanceof Node`: a thread pop-out's own nodes belong to its window.
+  if (typeof Node !== "undefined" && target !== null && "nodeType" in target) {
+    return menuStack.some((menu) => menu.contains(target as Node));
   }
   if (!target || typeof target !== "object") {
     return false;
@@ -279,14 +298,21 @@ export function showContextMenuFallback<T extends string>(
   items: readonly ContextMenuItem<T>[],
   position?: { x: number; y: number },
   source?: ContextMenuSource,
+  m: M = mSource,
 ): Promise<T | null> {
   dismissContextMenu();
   return new Promise<T | null>((resolve) => {
-    let focusedElement = document.activeElement;
+    // A thread pop-out's chat runs in this page, so the globals name the main window.
+    const popout = focusedThreadPopout();
+    const view = popout?.window ?? window;
+    const ownerDocument = popout?.window.document ?? document;
+    let focusedElement = ownerDocument.activeElement;
     while (focusedElement?.shadowRoot?.activeElement) {
       focusedElement = focusedElement.shadowRoot.activeElement;
     }
-    const previouslyFocusedElement = focusedElement instanceof HTMLElement ? focusedElement : null;
+    // Not `instanceof HTMLElement`: markup parsed in a pop-out belongs to its window.
+    const previouslyFocusedElement =
+      focusedElement !== null && "focus" in focusedElement ? (focusedElement as HTMLElement) : null;
     const menuStack: HTMLDivElement[] = [];
     const submenuTriggerStack: Array<HTMLButtonElement | undefined> = [];
     const safePolygonByLevel: Array<SubmenuSafePolygon | undefined> = [];
@@ -314,13 +340,13 @@ export function showContextMenuFallback<T extends string>(
       if (activeContextMenuDismiss === dismiss) {
         activeContextMenuDismiss = null;
       }
-      document.removeEventListener("keydown", onKeyDown, true);
-      document.removeEventListener("pointerdown", onPointerDown, true);
-      document.removeEventListener("contextmenu", onContextMenu, true);
-      document.removeEventListener("focusin", onFocusIn);
-      window.removeEventListener("blur", onWindowBlur);
+      ownerDocument.removeEventListener("keydown", onKeyDown, true);
+      ownerDocument.removeEventListener("pointerdown", onPointerDown, true);
+      ownerDocument.removeEventListener("contextmenu", onContextMenu, true);
+      ownerDocument.removeEventListener("focusin", onFocusIn);
+      view.removeEventListener("blur", onWindowBlur);
       const shouldRestoreFocus =
-        restoreFocus && isNodeWithinMenuStack(document.activeElement, menuStack);
+        restoreFocus && isNodeWithinMenuStack(ownerDocument.activeElement, menuStack);
       for (const menu of menuStack) {
         menu.remove();
       }
@@ -340,14 +366,14 @@ export function showContextMenuFallback<T extends string>(
       )
         return;
       const level = menuStack.findIndex((menu) =>
-        isNodeWithinMenuStack(document.activeElement, [menu]),
+        isNodeWithinMenuStack(ownerDocument.activeElement, [menu]),
       );
       if (level < 0) return;
       const menu = menuStack[level]!;
       const buttons = [...menu.querySelectorAll<HTMLButtonElement>("button")].filter(
         (button) => !button.disabled,
       );
-      const index = buttons.indexOf(document.activeElement as HTMLButtonElement);
+      const index = buttons.indexOf(ownerDocument.activeElement as HTMLButtonElement);
       let target: HTMLButtonElement | undefined;
       switch (event.key) {
         case "ArrowDown":
@@ -424,7 +450,7 @@ export function showContextMenuFallback<T extends string>(
       if (
         level > 0 &&
         menuStack.length > level &&
-        isNodeWithinMenuStack(document.activeElement, menuStack.slice(level))
+        isNodeWithinMenuStack(ownerDocument.activeElement, menuStack.slice(level))
       ) {
         menuStack[level - 1]?.focus({ preventScroll: true });
       }
@@ -445,7 +471,7 @@ export function showContextMenuFallback<T extends string>(
 
       const menu = document.createElement("div");
       menu.className =
-        "dropdown-glass fixed z-[10000] min-w-32 max-w-sm overflow-hidden rounded-lg bg-clip-padding text-popover-foreground outline-none";
+        "dropdown-glass fixed z-[10000] min-w-32 max-w-sm overflow-hidden rounded-lg bg-clip-padding text-popover-foreground outline-none [-webkit-app-region:no-drag]";
       menu.style.cssText =
         "position:fixed;z-index:10000;min-width:8rem;max-width:24rem;overflow:hidden;border-radius:var(--radius-lg);background-clip:padding-box;color:var(--contrast-popover-foreground);outline:none;pointer-events:auto;";
       menu.style.left = `${preferredLeft}px`;
@@ -737,13 +763,13 @@ export function showContextMenuFallback<T extends string>(
       menu.addEventListener("mousedown", swallowThumbButton);
       menu.addEventListener("mouseup", swallowThumbButton);
 
-      document.body.appendChild(menu);
+      ownerDocument.body.appendChild(menu);
       menuStack[level] = menu;
       submenuTriggerStack[level] = parentTrigger;
 
       requestAnimationFrame(() => {
         if (!parentTrigger) {
-          clampMenuPosition(menu, preferredLeft, preferredTop);
+          clampMenuPosition(menu, preferredLeft, preferredTop, view);
           return;
         }
         // A fixed menu near the right edge shrinks to the space left; measure its real width.
@@ -751,15 +777,15 @@ export function showContextMenuFallback<T extends string>(
         menu.style.maxWidth = "min(24rem, calc(100vw - 0.5rem))";
         const { width } = menu.getBoundingClientRect();
         const roomLeft = parentTrigger.getBoundingClientRect().left - 4;
-        const roomRight = window.innerWidth - preferredLeft;
+        const roomRight = view.innerWidth - preferredLeft;
         const flipLeft = width > roomRight && roomLeft > roomRight;
-        clampMenuPosition(menu, flipLeft ? roomLeft - width : preferredLeft, preferredTop);
+        clampMenuPosition(menu, flipLeft ? roomLeft - width : preferredLeft, preferredTop, view);
       });
     };
 
-    document.addEventListener("keydown", onKeyDown, true);
-    document.addEventListener("pointerdown", onPointerDown, true);
-    document.addEventListener("contextmenu", onContextMenu, true);
+    ownerDocument.addEventListener("keydown", onKeyDown, true);
+    ownerDocument.addEventListener("pointerdown", onPointerDown, true);
+    ownerDocument.addEventListener("contextmenu", onContextMenu, true);
     openMenu(items, position?.x ?? 0, position?.y ?? 0, 0);
     activeContextMenuDismiss = dismiss;
     // A keyboard-opened menu starts on its first action, a pointer-opened one on the menu itself.
@@ -773,8 +799,8 @@ export function showContextMenuFallback<T extends string>(
       ? menuStack[0]?.querySelector<HTMLButtonElement>("button:not(:disabled)")
       : null;
     (firstAction ?? menuStack[0])?.focus({ preventScroll: true });
-    document.addEventListener("focusin", onFocusIn);
-    window.addEventListener("blur", onWindowBlur);
+    ownerDocument.addEventListener("focusin", onFocusIn);
+    view.addEventListener("blur", onWindowBlur);
 
     requestAnimationFrame(() => {
       canDismissFromPointer = true;

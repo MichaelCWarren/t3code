@@ -68,12 +68,13 @@ import { useSafeArea } from "../../ui/safeArea.ts";
 function useGitPreview(
   environmentId: EnvironmentId,
   cwd: string | null,
+  threadId: ThreadId,
   sourceKind: ReviewGitSectionKind,
 ) {
   const atom =
     cwd === null
       ? null
-      : reviewEnvironment.diffPreview({ environmentId, input: { cwd, sourceKind } });
+      : reviewEnvironment.diffPreview({ environmentId, input: { cwd, threadId, sourceKind } });
   return { atom, result: useOptionalAtomValue(atom) };
 }
 
@@ -106,8 +107,8 @@ export function ThreadReviewScreen(props?: { readonly inspector?: ThreadReviewIn
   const { thread, cwd, projectName } = useThreadWorkspace(threadRef);
   const access = useFilesystemReadAccess(environmentId);
   const gitCwd = access.canReadFiles ? cwd : null;
-  const workingTree = useGitPreview(environmentId, gitCwd, "working-tree");
-  const branch = useGitPreview(environmentId, gitCwd, "branch-range");
+  const workingTree = useGitPreview(environmentId, gitCwd, threadId, "working-tree");
+  const branch = useGitPreview(environmentId, gitCwd, threadId, "branch-range");
   const previewFor = (kind: ReviewGitSectionKind) =>
     kind === "working-tree" ? workingTree : branch;
   const gitSections = [workingTree, branch].flatMap(

@@ -362,6 +362,7 @@ interface LaunchOptions {
   readonly cwdProject?: ProjectId;
   /** Both projects' Run in; unset is Auto, which finds no runtime here. */
   readonly runIn?: string;
+  readonly hostThread?: boolean;
   readonly runtime?: ProjectRuntimeConfig;
   readonly statusExitCode?: number;
   readonly env?: NodeJS.ProcessEnv;
@@ -421,7 +422,11 @@ const launchWith = (optionsIn: LaunchOptions | ((work: string) => LaunchOptions)
           projectId: options.threadProject,
           workspaceRoot: path.join(work, "app"),
         });
-        yield* Kit.createThread({ threadId, projectId: options.threadProject });
+        yield* Kit.createThread({
+          threadId,
+          projectId: options.threadProject,
+          ...(options.hostThread === true ? { runIn: "host" as const } : {}),
+        });
       }
       if (options.cwdProject !== undefined) {
         yield* Kit.createProject({
@@ -535,6 +540,24 @@ describe("RuntimeTerminal.launch", () => {
       });
       assert.deepStrictEqual(result, Exit.succeed(Option.none()));
       assert.deepStrictEqual(ensureCalls, []);
+    }),
+  );
+
+  it.effect("is a host terminal for a host thread in a runtime project", () =>
+    Effect.gen(function* () {
+      const { result, resolverCalls, ensureCalls, spawns, terminal, work } = yield* launchWith({
+        threadProject: projectA,
+        runIn: runtimeId,
+        hostThread: true,
+      });
+      assert.deepStrictEqual(result, Exit.succeed(Option.none()));
+      assert.deepStrictEqual(resolverCalls, []);
+      assert.deepStrictEqual(ensureCalls, []);
+      assert.deepStrictEqual(spawns, []);
+      assert.strictEqual(
+        yield* terminal.runtimeKey({ threadId, cwd: `${work}/app` }),
+        HOST_RUNTIME_KEY,
+      );
     }),
   );
 

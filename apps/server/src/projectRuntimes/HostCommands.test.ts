@@ -99,6 +99,7 @@ interface Options {
   readonly runningRecordGate?: Deferred.Deferred<void>;
   readonly projectExists?: boolean;
   readonly activeRun?: boolean;
+  readonly hostThread?: boolean;
   readonly worktree?: boolean;
   readonly worktreeExists?: boolean;
   readonly script?: ScriptedRun;
@@ -220,7 +221,12 @@ const withHarness = <A, E>(options: Options, use: (h: Harness) => Effect.Effect<
       if (options.projectExists !== false) {
         yield* Kit.createProject({ projectId, workspaceRoot: folders.workspaceRoot });
       }
-      yield* Kit.createThread({ threadId, projectId, worktreePath: worktree });
+      yield* Kit.createThread({
+        threadId,
+        projectId,
+        worktreePath: worktree,
+        ...(options.hostThread === true ? { runIn: "host" as const } : {}),
+      });
       if (options.activeRun !== false) yield* Kit.startRun(threadId);
       if (options.approval !== undefined && options.approval !== "missing") {
         yield* Kit.approveRuntime({
@@ -308,6 +314,11 @@ const refusals: ReadonlyArray<{
   {
     name: "a project that runs on the host",
     options: { runIn: "host" },
+    text: "runs on the host",
+  },
+  {
+    name: "a host thread in a runtime project",
+    options: { runIn: "settings", approval: "approved", hostThread: true },
     text: "runs on the host",
   },
   {

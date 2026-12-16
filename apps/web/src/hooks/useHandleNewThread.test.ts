@@ -342,6 +342,31 @@ describe("useNewThreadHandler", () => {
   });
 });
 
+describe("useNewThreadHandler with a reusable stored draft and run in", () => {
+  const projectRef = { environmentId: "environment-ssh", projectId: "project-remote" } as never;
+  const reusable = {
+    draftId: "draft-existing",
+    environmentId: "environment-ssh",
+    promotedTo: null,
+    threadId: "thread-existing",
+  };
+
+  it.each([
+    { name: "resets a stale Host choice", options: undefined, runIn: null },
+    { name: "applies an explicit Host choice", options: { runIn: "host" as const }, runIn: "host" },
+  ])("$name", async ({ options, runIn }) => {
+    testState.reset(reusable, { envMode: null, startFromOrigin: false });
+    await useNewThreadHandler()(projectRef, options);
+
+    expect(testState.draftStore.setLogicalProjectDraftThreadId).toHaveBeenCalledWith(
+      "remote-project",
+      expect.anything(),
+      reusable.draftId,
+      expect.objectContaining({ runIn }),
+    );
+  });
+});
+
 describe("useNewThreadHandler with a thread group", () => {
   const projectRef = { environmentId: "environment-ssh", projectId: "project-remote" } as never;
   const group = { id: "group-1", name: "Launch" };

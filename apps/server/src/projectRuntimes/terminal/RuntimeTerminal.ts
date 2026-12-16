@@ -1,4 +1,4 @@
-import { ThreadId, type ProjectRuntimeConfig } from "@t3tools/contracts";
+import { RUN_IN_HOST, ThreadId, type ProjectRuntimeConfig } from "@t3tools/contracts";
 import type * as PtyAdapter from "@t3tools/shared/PtyAdapter";
 import { projectRuntimeRoutes, toRuntimePath } from "@t3tools/shared/projectRuntimes";
 import { terminalOutputPlainText } from "@t3tools/shared/terminalOutput";
@@ -377,6 +377,8 @@ export const make = Effect.gen(function* () {
     readonly cwd: string;
   }) {
     const thread = yield* projections.getThreadShell(ThreadId.make(input.threadId));
+    // A host thread's terminals, including setup and settle, stay on the host.
+    if (thread?.runIn === RUN_IN_HOST) return null;
     if (thread !== null) {
       const row = yield* projects.get(thread.projectId);
       if (Option.isSome(row)) return row.value;

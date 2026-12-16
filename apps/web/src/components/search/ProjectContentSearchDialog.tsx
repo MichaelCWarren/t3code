@@ -4,6 +4,7 @@ import { AuthFilesystemReadScope, type ProjectContentMatch } from "@t3tools/cont
 import { plural, T, useGT, useMessages } from "gt-react";
 import { useState, type ReactNode } from "react";
 
+import { useFormattingLocale } from "~/i18n/I18nProvider";
 import { useActiveProjectTarget, type ActiveProjectTarget } from "~/hooks/useActiveProjectTarget";
 import { useRenderedAppearance, useTheme } from "~/hooks/useTheme";
 import { cn } from "~/lib/utils";
@@ -13,6 +14,7 @@ import { readEnvironmentScope } from "~/state/session";
 
 import { PierreEntryIcon } from "../chat/PierreEntryIcon";
 import { CommandPaletteContent } from "../CommandPaletteContent";
+import { useListingThread } from "../runtime/useProjectRuntime";
 import { ScrollArea } from "../ui/scroll-area";
 import { Toggle } from "../ui/toggle";
 import { HighlightedSearchLine } from "./HighlightedSearchLine";
@@ -108,6 +110,7 @@ function OpenContentSearchDialog(props: {
 }) {
   const { target } = props;
   const gt = useGT();
+  const formatCount = new Intl.NumberFormat(useFormattingLocale()).format;
   const messages = useMessages();
   const { resolvedTheme } = useTheme();
   const renderedAppearance = useRenderedAppearance();
@@ -119,6 +122,7 @@ function OpenContentSearchDialog(props: {
   const [scrollSelectionIntoView, setScrollSelectionIntoView] = useState(true);
 
   const [visibleCount, setVisibleCount] = useState(VISIBLE_MATCH_WINDOW);
+  const listingThread = useListingThread(target.threadRef);
 
   const search = useProjectContentSearch(
     {
@@ -128,6 +132,7 @@ function OpenContentSearchDialog(props: {
       caseSensitive,
       wholeWord,
       useRegex,
+      thread: listingThread,
     },
     messages,
   );
@@ -255,9 +260,9 @@ function OpenContentSearchDialog(props: {
               <T>Invalid regular expression</T>
             </span>
           ) : search.truncated ? (
-            gt`${{ results: matches.length.toLocaleString() }}+ results in ${{ files: fileCount.toLocaleString() }} ${plural({ fileCount }, { one: "file", other: "files" })}`
+            gt`${{ results: formatCount(matches.length) }}+ results in ${{ files: formatCount(fileCount) }} ${plural({ fileCount }, { one: "file", other: "files" })}`
           ) : (
-            gt`${{ results: matches.length.toLocaleString() }} ${plural({ resultCount: matches.length }, { one: "result", other: "results" })} in ${{ files: fileCount.toLocaleString() }} ${plural({ fileCount }, { one: "file", other: "files" })}`
+            gt`${{ results: formatCount(matches.length) }} ${plural({ resultCount: matches.length }, { one: "result", other: "results" })} in ${{ files: formatCount(fileCount) }} ${plural({ fileCount }, { one: "file", other: "files" })}`
           )}
         </div>
       ) : null}

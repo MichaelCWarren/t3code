@@ -59,6 +59,7 @@ export function GitCommitSheet(props: GitCommitSheetProps) {
       ? vcsEnvironment.status({
           environmentId: selectedThread.environmentId,
           input: { cwd: selectedThreadCwd },
+          thread: selectedThread,
         })
       : null,
   );
@@ -67,6 +68,7 @@ export function GitCommitSheet(props: GitCommitSheetProps) {
       ? vcsEnvironment.status({
           environmentId: selectedThread.environmentId,
           input: { cwd: selectedThreadCwd, omitWorkingTreeFiles: false },
+          thread: selectedThread,
         })
       : null,
   );

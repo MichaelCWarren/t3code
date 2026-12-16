@@ -45,6 +45,7 @@ function makeThread(input: {
   readonly now: DateTime.Utc;
   readonly worktreePath: string | null;
   readonly runtimeMode?: RuntimeMode;
+  readonly runIn?: "host";
 }): OrchestrationV2AppThread {
   const threadId = ThreadId.make("thread:runtime-policy");
   return {
@@ -52,6 +53,7 @@ function makeThread(input: {
     creationSource: "web",
     id: threadId,
     projectId,
+    ...(input.runIn === undefined ? {} : { runIn: input.runIn }),
     title: "Runtime policy",
     providerInstanceId,
     modelSelection,
@@ -100,22 +102,25 @@ const trackedWorkspace = {
   extraRoots: ["/elsewhere/docs"],
 };
 
-const layerWorkspaceFoldersTest = Layer.succeed(
-  WorkspaceFolders.WorkspaceFolders,
-  WorkspaceFolders.WorkspaceFolders.of({
-    forThread: (input) =>
-      Effect.succeed(input.worktreePath === null ? trackedWorkspace : noWorkspace),
-    submodules: () => Effect.succeed([]),
-    list: () => Effect.succeed({ folders: [] }),
-    scan: () =>
-      Effect.succeed({
-        workspaceRoot: "/project-root",
-        isGitRepository: false,
-        codeWorkspaceFile: null,
-        folders: [],
-      }),
-  }),
-);
+const layerWorkspaceFoldersTest = (onLookup?: () => void) =>
+  Layer.succeed(
+    WorkspaceFolders.WorkspaceFolders,
+    WorkspaceFolders.WorkspaceFolders.of({
+      forThread(input) {
+        onLookup?.();
+        return Effect.succeed(input.worktreePath === null ? trackedWorkspace : noWorkspace);
+      },
+      submodules: () => Effect.succeed([]),
+      list: () => Effect.succeed({ folders: [] }),
+      scan: () =>
+        Effect.succeed({
+          workspaceRoot: "/project-root",
+          isGitRepository: false,
+          codeWorkspaceFile: null,
+          folders: [],
+        }),
+    }),
+  );
 
 function seededProjectStoreLayer(
   trackedFolders: ReadonlyArray<{ readonly name: string; readonly path: string }> = [],
@@ -162,7 +167,7 @@ const layerWithPolicy = (
 ) =>
   RuntimePolicy.layerFromProjectStore.pipe(
     Layer.provide(ServerSettings.layerTest({}, policy)),
-    Layer.provide(options?.workspaceFolders ?? layerWorkspaceFoldersTest),
+    Layer.provide(options?.workspaceFolders ?? layerWorkspaceFoldersTest()),
     Layer.provide(
       Layer.succeed(ProviderInstanceRegistry.ProviderInstanceRegistry, {
         getInstance: (instanceId) => Effect.succeed(providerInstanceFor(instanceId)),
@@ -199,6 +204,25 @@ const layerTaskFolderPolicy = layerWithPolicy(undefined, {
     Layer.orDie,
   ),
 }).pipe(Layer.provideMerge(layerTaskFolderStore));
+
+it.effect("resolves the checkpoint root without walking the workspace until turn start", () => {
+  let lookups = 0;
+  const workspaceFolders = layerWorkspaceFoldersTest(() => {
+    lookups++;
+  });
+  return Effect.gen(function* () {
+    const policy = yield* RuntimePolicy.RuntimePolicyV2;
+    const thread = makeThread({ now: yield* DateTime.now, worktreePath: null });
+    const checkpoint = yield* policy.resolve({ thread, modelSelection, includeWorkspace: false });
+    assert.equal(lookups, 0);
+    assert.equal(checkpoint.cwd, "/project-root");
+    assert.isUndefined(checkpoint.workspace);
+    const turn = yield* policy.resolve({ thread, modelSelection });
+    assert.equal(lookups, 1);
+    assert.equal(turn.cwd, checkpoint.cwd);
+    assert.deepEqual(turn.workspace, trackedWorkspace);
+  }).pipe(Effect.provide(layerWithPolicy(undefined, { workspaceFolders })));
+});
 
 it.layer(layerTest)("RuntimePolicyV2", (it) => {
   it.effect("runs a mode the provider does not offer in Supervised", () =>
@@ -335,6 +359,20 @@ it.layer(layerWithRuntimeSessions)("RuntimePolicyV2 with runtime sessions", (it)
   it.effect("leaves the runtime key off a host project's policy", () =>
     Effect.gen(function* () {
       assert.isFalse("runtime" in (yield* resolveFor(hostInstanceId)));
+    }),
+  );
+
+  it.effect("a host thread runs any provider with no runtime", () =>
+    Effect.gen(function* () {
+      const policy = yield* RuntimePolicy.RuntimePolicyV2;
+      const now = yield* DateTime.now;
+      for (const instanceId of [cursorInstanceId, providerInstanceId]) {
+        const resolved = yield* policy.resolve({
+          thread: makeThread({ now, worktreePath: "/worktrees/task", runIn: "host" }),
+          modelSelection: { instanceId, model: "test-model" },
+        });
+        assert.isFalse("runtime" in resolved);
+      }
     }),
   );
 

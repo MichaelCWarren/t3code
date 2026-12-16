@@ -29,6 +29,7 @@ import * as CheckpointDiffQuery from "../checkpointing/CheckpointDiffQuery.ts";
 import * as CheckpointStore from "../checkpointing/CheckpointStore.ts";
 import * as ServerConfig from "../config.ts";
 import * as SqlitePersistence from "../persistence/Sqlite.ts";
+import { GitOnHost } from "../projectRuntimes/git/RuntimeGitRouter.ts";
 import * as ServerSettings from "../serverSettings.ts";
 import * as VcsDriverRegistry from "../vcs/VcsDriverRegistry.ts";
 import * as VcsProcess from "../vcs/VcsProcess.ts";
@@ -151,6 +152,7 @@ const seedCaptureContext = (input: {
     | "failed";
   readonly nodeCompletedAt?: DateTime.Utc | null;
   readonly readyBaseline?: ReturnType<typeof makeCheckpoint>;
+  readonly runIn?: "host";
 }) =>
   Effect.gen(function* () {
     const projectionStore = yield* ProjectionStore.ProjectionStoreV2;
@@ -174,7 +176,10 @@ const seedCaptureContext = (input: {
     const events: Array<OrchestrationV2DomainEvent> = [
       threadCreatedEvent(
         `event:${input.key}:thread`,
-        makeThread(input.threadId, input.now, { projectId }),
+        makeThread(input.threadId, input.now, {
+          projectId,
+          ...(input.runIn === undefined ? {} : { runIn: input.runIn }),
+        }),
       ),
       runEvent(`event:${input.key}:run`, "run.updated", input.run, input.now),
       nodeUpdatedEvent(`event:${input.key}:node`, node, input.now),
@@ -345,6 +350,69 @@ it.layer(layerProjectionStoreTest)("CheckpointCaptureServiceV2", (it) => {
           assert.deepEqual(yield* Ref.get(committed), []);
         }).pipe(Effect.provide(layerCapture));
       }),
+  );
+
+  it.effect("captures a host thread with git on the host", () =>
+    Effect.gen(function* () {
+      const now = yield* DateTime.now;
+      const threadId = ThreadId.make("thread:checkpoint-capture-host");
+      const runId = RunId.make("run:checkpoint-capture-host");
+      const scopeId = CheckpointScopeId.make("scope:checkpoint-capture-host");
+      const rootNodeId = NodeId.make("node:checkpoint-capture-host-root");
+      const providerThreadId = ProviderThreadId.make("provider-thread:capture-host");
+      const baseline = makeCheckpoint(threadId, scopeId, 0, now, {
+        id: CheckpointId.make("checkpoint:capture-host-baseline-0"),
+        nodeId: rootNodeId,
+        ref: CheckpointRef.make("checkpoint-ref:capture-host-baseline-0"),
+      });
+      yield* seedCaptureContext({
+        key: "capture-host",
+        threadId,
+        run: makeRun(threadId, runId, now, {
+          providerThreadId,
+          rootNodeId,
+          status: "completed",
+          completedAt: now,
+        }),
+        rootNodeId,
+        scopeId,
+        providerThreadId,
+        now,
+        readyBaseline: baseline,
+        runIn: "host",
+      });
+
+      const placements: Array<boolean> = [];
+      const layerCapture = Layer.fresh(CheckpointCaptureService.layer).pipe(
+        Layer.provide(
+          Layer.mergeAll(
+            IdAllocator.layer,
+            decoratedCheckpointServiceLayer({
+              materializeBaselineCheckpoint: () => Effect.die("the baseline is already ready"),
+              capture: () =>
+                Effect.gen(function* () {
+                  placements.push(yield* GitOnHost);
+                  return makeCheckpoint(threadId, scopeId, 1, now, {
+                    id: CheckpointId.make("checkpoint:capture-host-1"),
+                    runId,
+                    nodeId: rootNodeId,
+                    parentCheckpointId: baseline.id,
+                    appRunOrdinal: 1,
+                    ref: CheckpointRef.make("checkpoint-ref:capture-host-1"),
+                  });
+                }),
+            }),
+            observeEventSink(yield* EventSink.EventSinkV2),
+          ),
+        ),
+      );
+
+      yield* CheckpointCaptureService.CheckpointCaptureServiceV2.use((service) =>
+        service.execute({ threadId, runId, scopeId }),
+      ).pipe(Effect.provide(layerCapture));
+
+      assert.deepEqual(placements, [true]);
+    }).pipe(Effect.provide(IdAllocator.layer)),
   );
 
   // Stop can be accepted while the provider's successful terminal is being written: the run is

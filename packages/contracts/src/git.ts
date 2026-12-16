@@ -10,6 +10,7 @@ import {
   ThreadId,
   TrimmedNonEmptyString,
 } from "./baseSchemas.ts";
+import { ThreadRunIn } from "./projectRuntimes.ts";
 import { SourceControlProviderError, SourceControlProviderInfo } from "./sourceControl.ts";
 import { VcsDriverKind } from "./vcs.ts";
 
@@ -110,6 +111,8 @@ export type GitResolvedPullRequest = typeof GitResolvedPullRequest.Type;
 
 export const VcsStatusInput = Schema.Struct({
   cwd: NonBlankString,
+  threadId: Schema.optional(ThreadId),
+  runIn: Schema.optional(ThreadRunIn),
 });
 export type VcsStatusInput = typeof VcsStatusInput.Type;
 
@@ -131,6 +134,8 @@ export type VcsStatusSubscriptionInput = typeof VcsStatusSubscriptionInput.Type;
 
 export const VcsPullInput = Schema.Struct({
   cwd: NonBlankString,
+  threadId: Schema.optional(ThreadId),
+  runIn: Schema.optional(ThreadRunIn),
 });
 export type VcsPullInput = typeof VcsPullInput.Type;
 
@@ -144,12 +149,15 @@ export const GitRunStackedActionInput = Schema.Struct({
   expectedBranch: Schema.optional(GitRefName),
   filePaths: Schema.optional(Schema.Array(GitFilePath).check(Schema.isMinLength(1))),
   threadId: Schema.optional(ThreadId),
+  runIn: Schema.optional(ThreadRunIn),
   projectId: Schema.optional(ProjectId),
 });
 export type GitRunStackedActionInput = typeof GitRunStackedActionInput.Type;
 
 export const VcsListRefsInput = Schema.Struct({
   cwd: NonBlankString,
+  threadId: Schema.optional(ThreadId),
+  runIn: Schema.optional(ThreadRunIn),
   query: Schema.optional(GitRefName.check(Schema.isMaxLength(4_096))),
   cursor: Schema.optional(NonNegativeInt),
   includeMatchingRemoteRefs: Schema.optional(Schema.Boolean),
@@ -163,6 +171,8 @@ export type VcsListRefsInput = typeof VcsListRefsInput.Type;
 
 export const VcsCreateWorktreeInput = Schema.Struct({
   cwd: NonBlankString,
+  threadId: Schema.optional(ThreadId),
+  runIn: Schema.optional(ThreadRunIn),
   refName: GitRefName,
   newRefName: Schema.optional(GitRefName),
   baseRefName: Schema.optional(GitRefName),
@@ -172,6 +182,8 @@ export type VcsCreateWorktreeInput = typeof VcsCreateWorktreeInput.Type;
 
 export const GitPullRequestRefInput = Schema.Struct({
   cwd: NonBlankString,
+  threadId: Schema.optional(ThreadId),
+  runIn: Schema.optional(ThreadRunIn),
   reference: GitPullRequestReference,
 });
 export type GitPullRequestRefInput = typeof GitPullRequestRefInput.Type;
@@ -181,11 +193,14 @@ export const GitPreparePullRequestThreadInput = Schema.Struct({
   reference: GitPullRequestReference,
   mode: GitPreparePullRequestThreadMode,
   threadId: Schema.optional(ThreadId),
+  runIn: Schema.optional(ThreadRunIn),
 });
 export type GitPreparePullRequestThreadInput = typeof GitPreparePullRequestThreadInput.Type;
 
 export const VcsRemoveWorktreeInput = Schema.Struct({
   cwd: NonBlankString,
+  threadId: Schema.optional(ThreadId),
+  runIn: Schema.optional(ThreadRunIn),
   path: NonBlankString,
   force: Schema.optional(Schema.Boolean),
 });
@@ -193,6 +208,8 @@ export type VcsRemoveWorktreeInput = typeof VcsRemoveWorktreeInput.Type;
 
 export const VcsCreateRefInput = Schema.Struct({
   cwd: NonBlankString,
+  threadId: Schema.optional(ThreadId),
+  runIn: Schema.optional(ThreadRunIn),
   refName: GitRefName,
   switchRef: Schema.optional(Schema.Boolean),
 });
@@ -205,12 +222,16 @@ export type VcsCreateRefResult = typeof VcsCreateRefResult.Type;
 
 export const VcsSwitchRefInput = Schema.Struct({
   cwd: NonBlankString,
+  threadId: Schema.optional(ThreadId),
+  runIn: Schema.optional(ThreadRunIn),
   refName: GitRefName,
 });
 export type VcsSwitchRefInput = typeof VcsSwitchRefInput.Type;
 
 export const VcsInitInput = Schema.Struct({
   cwd: NonBlankString,
+  threadId: Schema.optional(ThreadId),
+  runIn: Schema.optional(ThreadRunIn),
   kind: Schema.optional(VcsDriverKind),
 });
 export type VcsInitInput = typeof VcsInitInput.Type;
@@ -232,6 +253,7 @@ const VcsStatusLocalShape = {
   hasPrimaryRemote: Schema.Boolean,
   isDefaultRef: Schema.Boolean,
   refName: Schema.NullOr(GitRefName),
+  headSha: Schema.optional(TrimmedNonEmptyString),
   hasWorkingTreeChanges: Schema.Boolean,
   workingTree: Schema.Struct({
     // Absolute worktree root on the environment that every files[].path is
@@ -394,6 +416,7 @@ export const GitCommandFailureReason = Schema.Literals([
   "host_key_unverified",
   "not_a_repository",
   "path_already_exists",
+  "push_hook_failed",
   "push_rejected_by_remote",
   "push_rejected_non_fast_forward",
   "ref_name_conflict",

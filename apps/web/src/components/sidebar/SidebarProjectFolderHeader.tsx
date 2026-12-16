@@ -1,15 +1,12 @@
 import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/models";
-import {
-  scopedThreadKey,
-  scopeProjectRef,
-  scopeThreadRef,
-} from "@t3tools/client-runtime/environment";
+import { scopedThreadKey, scopeThreadRef } from "@t3tools/client-runtime/environment";
 import { groupIconFallbacks } from "@t3tools/client-runtime/state/project-grouping";
 import type { ContextMenuSource } from "@t3tools/contracts";
 import { ChevronDownIcon, PinIcon, PlusIcon } from "lucide-react";
 import { msg, T, useGT, useMessages, Var } from "gt-react";
 import { memo, useState } from "react";
 
+import { observeResize } from "~/lib/observeResize";
 import { cn } from "~/lib/utils";
 import { textDirection } from "~/textDirection";
 import { contextMenuSourceOf } from "../../contextMenuSource";
@@ -17,7 +14,6 @@ import type { SidebarProjectSnapshot } from "../../sidebarProjectGrouping";
 import { useUiStateStore } from "../../uiStateStore";
 import { resolveSidebarFolderDot, resolveThreadLastVisitedAt } from "../Sidebar.logic";
 import { ProjectFavicon } from "../ProjectFavicon";
-import { RuntimeIndicator } from "../runtime/RuntimeIndicator";
 import { RuntimeQueueCounts } from "../runtime/RuntimeQueueCounts";
 import { Button } from "../ui/button";
 import { SharedTooltipTrigger } from "../ui/shared-tooltip";
@@ -71,6 +67,7 @@ export const SidebarProjectFolderHeader = memo(function SidebarProjectFolderHead
   const m = useMessages();
   const { group, collapsed, hiddenThreads } = props;
   const [dragOver, setDragOver] = useState(false);
+  const [cutOffName, setCutOffName] = useState<string | null>(null);
   const canDrop =
     props.onDragProject &&
     props.draggedProject &&
@@ -148,12 +145,25 @@ export const SidebarProjectFolderHeader = memo(function SidebarProjectFolderHead
           fallbackProjects={groupIconFallbacks(group.memberProjects, group)}
           className="pointer-events-none size-4 shrink-0"
         />
-        <span
-          className="min-w-0 flex-1 truncate text-sm font-medium text-sidebar-foreground/90"
-          dir={textDirection(group.displayName)}
+        <SharedTooltipTrigger
+          render={
+            <span
+              ref={(name) => {
+                if (name === null) return;
+                return observeResize(name, () =>
+                  setCutOffName(name.scrollWidth > name.clientWidth ? group.displayName : null),
+                );
+              }}
+              className="min-w-0 flex-1 truncate text-sm font-medium text-sidebar-foreground/90"
+              dir={textDirection(group.displayName)}
+            />
+          }
+          label={group.displayName}
+          align="start"
+          disabled={cutOffName !== group.displayName}
         >
           {group.displayName}
-        </span>
+        </SharedTooltipTrigger>
         {group.pinned ? (
           <PinIcon
             aria-label={gt`Pinned`}
@@ -162,7 +172,6 @@ export const SidebarProjectFolderHeader = memo(function SidebarProjectFolderHead
           />
         ) : null}
         <RuntimeQueueCounts projectRefs={group.memberProjectRefs} className="text-xs" />
-        <RuntimeIndicator projectRef={scopeProjectRef(group.environmentId, group.id)} />
         {dot ? (
           <span className={cn("size-1.5 shrink-0 rounded-full", FOLDER_DOT_CLASS_NAME[dot])}>
             <span className="sr-only">{m(FOLDER_DOT_LABEL[dot])}</span>

@@ -13,6 +13,7 @@ import {
   type RuntimeMode,
   type ServerSettings,
   type ThreadId,
+  type ThreadRunIn,
 } from "@t3tools/contracts";
 import type * as ProviderAdapter from "@t3tools/provider-core/server/ProviderAdapter";
 import * as HostProcess from "@t3tools/shared/HostProcess";
@@ -29,7 +30,7 @@ import * as NetService from "@t3tools/shared/Net";
 import * as ServerSecretStore from "../auth/ServerSecretStore.ts";
 import * as ServerConfig from "../config.ts";
 import * as ServerEnvironment from "../environment/ServerEnvironment.ts";
-import { CodexProviderCapabilitiesV2 } from "../orchestration-v2/Adapters/CodexAdapterV2.ts";
+import { CodexProviderCapabilities } from "../orchestration-v2/Adapters/CodexAdapterSupport.ts";
 import * as EventSink from "../orchestration-v2/EventSink.ts";
 import * as Orchestrator from "../orchestration-v2/Orchestrator.ts";
 import * as ProjectStore from "../orchestration-v2/ProjectStore.ts";
@@ -61,10 +62,10 @@ export const devRuntime = (extra: Partial<ProjectRuntimeConfig> = {}): ProjectRu
 const adapter = {
   instanceId: providerInstanceId,
   driver: ProviderDriverKind.make("codex"),
-  getCapabilities: () => Effect.succeed(CodexProviderCapabilitiesV2),
+  getCapabilities: () => Effect.succeed(CodexProviderCapabilities),
   planSelectionTransition: () => Effect.succeed({ type: "apply_on_next_turn" as const }),
   openSession: () => Effect.die("No provider process in project runtime tests"),
-} as ProviderAdapter.ProviderAdapterV2["Service"];
+} as ProviderAdapter.ProviderAdapter["Service"];
 
 const layerDatabase = SqlitePersistence.layerMemory;
 
@@ -202,6 +203,7 @@ export const createThread = (input: {
   readonly projectId: ProjectId;
   readonly worktreePath?: string | null;
   readonly runtimeMode?: RuntimeMode;
+  readonly runIn?: ThreadRunIn;
 }) =>
   Effect.flatMap(Orchestrator.OrchestratorV2, (orchestrator) =>
     orchestrator.dispatch({
@@ -215,6 +217,7 @@ export const createThread = (input: {
       interactionMode: "default",
       branch: null,
       worktreePath: input.worktreePath ?? null,
+      ...(input.runIn === undefined ? {} : { runIn: input.runIn }),
       createdBy: "user",
       creationSource: "web",
     }),

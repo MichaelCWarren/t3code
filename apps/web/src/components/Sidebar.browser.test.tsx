@@ -21,6 +21,8 @@ import {
   IssueTrackerKind,
   ProjectId,
   ProviderInstanceId,
+  RUN_IN_HOST,
+  SourceControlProviderKind,
   RunId,
   ThreadId,
   type ScopedThreadRef,
@@ -51,6 +53,7 @@ import {
 import { projectFaviconUrlAtom } from "../state/assets";
 import { useEnvironmentIdentities } from "../state/environments";
 import { useOrchestrationCommand } from "../state/use-orchestration-command";
+import { useProjectRuntime } from "./runtime/useProjectRuntime";
 import { useThreadRunningTerminalIds } from "../state/terminalSessions";
 import { useTerminalUiStateStore } from "../terminalUiStateStore";
 import { useThreadSelectionStore } from "../threadSelectionStore";
@@ -69,6 +72,7 @@ vi.mock(import("../state/olderSettledShelf"), async (original) => {
 vi.mock("../state/assets", { spy: true });
 vi.mock("../state/entities", { spy: true });
 vi.mock("../state/environments", { spy: true });
+vi.mock("./runtime/useProjectRuntime", { spy: true });
 vi.mock("../hooks/useHandleNewThread", { spy: true });
 vi.mock("../hooks/useNowMinute", { spy: true });
 vi.mock("../hooks/useThreadRouteTarget", { spy: true });
@@ -833,6 +837,43 @@ describe("sidebar settled pagination", () => {
   });
 });
 
+describe("sidebar settled placement", () => {
+  // regression: #57384 a settled thread showed in Active while its environment's config was missing
+  it("keeps a settled thread in Settled while its environment's config has not loaded", async () => {
+    const activeProject = project("active");
+    vi.mocked(useProjects).mockReturnValue([activeProject]);
+    vi.mocked(useQuietThreadShells).mockReturnValue([
+      makeThreadFixture({
+        environmentId: activeProject.environmentId,
+        projectId: activeProject.id,
+        id: ThreadId.make("settled-thread"),
+        title: "Settled thread",
+        settledOverride: "settled",
+        settledAt: "2026-01-01T00:00:00.000Z",
+      }),
+    ]);
+    vi.mocked(useServerConfigs).mockReturnValue(new Map());
+    await using screen = await render(
+      <SidebarProvider>
+        <Sidebar routeReveal={{ observedKey: null, pendingKey: null }} />
+      </SidebarProvider>,
+    );
+    const shelf = () =>
+      screen.container.querySelector<HTMLElement>('[data-sidebar-row="shelf:settled"]');
+    await expect.poll(shelf).not.toBeNull();
+    if (shelf()!.getAttribute("aria-expanded") === "false") await act(() => shelf()!.click());
+
+    await expect
+      .poll(
+        () =>
+          screen.container.querySelectorAll(
+            '[data-sidebar-parent="shelf:settled"][data-sidebar-row]:not([data-sidebar-row="settled:more"])',
+          ).length,
+      )
+      .toBe(1);
+  });
+});
+
 async function useDesktopViewport() {
   const viewport = { width: window.innerWidth, height: window.innerHeight };
   await page.viewport(1280, 800);
@@ -1353,6 +1394,112 @@ describe("sidebar thread card layout", () => {
   });
 });
 
+describe("sidebar runtime box", () => {
+  it.each([
+    { name: "multi-line rows", boringSidebarMultilineRows: true },
+    { name: "single-line rows", boringSidebarMultilineRows: false },
+  ])(
+    "shows the runtime box on a runtime thread only, $name",
+    async ({ boringSidebarMultilineRows }) => {
+      await using _viewport = await useDesktopViewport();
+      using stack = new DisposableStack();
+      const previousSettings = getClientSettings();
+      stack.defer(() => __setClientSettingsForTests(previousSettings));
+      __setClientSettingsForTests({
+        ...DEFAULT_CLIENT_SETTINGS,
+        boringSidebarEnabled: true,
+        boringSidebarMultilineRows,
+      });
+      const proj = project("t3code");
+      const runtimeThread = makeThreadFixture({
+        environmentId: proj.environmentId,
+        id: ThreadId.make("thread-runtime"),
+        projectId: proj.id,
+        title: "Thread in the runtime",
+      });
+      const hostThread = makeThreadFixture({
+        environmentId: proj.environmentId,
+        id: ThreadId.make("thread-host"),
+        projectId: proj.id,
+        title: "Thread on the host",
+        runIn: RUN_IN_HOST,
+      });
+
+      vi.mocked(useProjectRuntime).mockImplementation((projectRef) =>
+        projectRef?.projectId === proj.id
+          ? {
+              runtimeId: "devbox",
+              displayName: "Devbox",
+              state: "running",
+              source: "chosen",
+              since: "2026-12-01T00:00:00.000Z",
+              message: undefined,
+              progress: undefined,
+              pathCheck: undefined,
+              stoppedBy: undefined,
+              config: { displayName: "Devbox" } as never,
+            }
+          : null,
+      );
+      stack.defer(() => vi.mocked(useProjectRuntime).mockRestore());
+      vi.mocked(useEnvironmentIdentities).mockReturnValue([
+        { environmentId: proj.environmentId, label: "This Mac" },
+      ]);
+      stack.defer(() => vi.mocked(useEnvironmentIdentities).mockRestore());
+      vi.mocked(useProjects).mockReturnValue([proj]);
+      vi.mocked(useQuietThreadShells).mockReturnValue([runtimeThread, hostThread]);
+      vi.mocked(useThreadRouteTarget).mockReturnValue(null);
+      vi.mocked(useHandleNewThread).mockReturnValue({
+        activeDraftThread: null,
+        activeThread: null,
+        defaultProjectRef: { environmentId: proj.environmentId, projectId: proj.id },
+        defaultProjectFallbackReady: true,
+        handleNewThread: vi.fn().mockResolvedValue(null),
+        routeDraftId: null,
+        routeThreadRef: null,
+      });
+
+      await using screen = await render(
+        <SidebarProvider>
+          <div className="flex w-64 min-w-0 flex-col overflow-hidden">
+            <Sidebar routeReveal={{ observedKey: null, pendingKey: null }} />
+          </div>
+        </SidebarProvider>,
+      );
+
+      const folder = screen.container.querySelector<HTMLElement>(
+        '[data-testid="sidebar-project-folder"]',
+      )!;
+      const folderToggle = folder.querySelector<HTMLElement>("[data-project-folder]")!;
+      if (folderToggle.getAttribute("aria-expanded") !== "true") {
+        await userEvent.click(folderToggle);
+      }
+
+      await expect.element(screen.getByText(runtimeThread.title)).toBeVisible();
+      await expect.element(screen.getByText(hostThread.title)).toBeVisible();
+
+      const runtimeRow = screen.container.querySelector<HTMLElement>(
+        '[data-thread-item$="thread-runtime"]',
+      )!;
+      const hostRow = screen.container.querySelector<HTMLElement>(
+        '[data-thread-item$="thread-host"]',
+      )!;
+
+      const box = runtimeRow.querySelector('[role="img"][aria-label="Devbox"]');
+      expect(box).not.toBeNull();
+      expect(hostRow.querySelector('[aria-label="Devbox"]')).toBeNull();
+      expect(folder.querySelector('[aria-label="Devbox"]')).toBeNull();
+
+      if (boringSidebarMultilineRows) {
+        const machineLabel = [...runtimeRow.querySelectorAll("span")].find(
+          (span) => span.textContent === "This Mac" && span.children.length === 0,
+        );
+        expect(box!.parentElement).toBe(machineLabel!.parentElement);
+      }
+    },
+  );
+});
+
 describe("sidebar thread group collapse", () => {
   // regression: #51884 toggling a group in Snoozed collapsed the same group in Active above it
   it("expands a group in Snoozed without collapsing it in Active", async () => {
@@ -1450,5 +1597,48 @@ describe("sidebar thread hover card", () => {
         (element) => element.textContent === machineName,
       );
     await expect.poll(() => cardLine()?.getAttribute("dir")).toBe("rtl");
+  });
+});
+
+describe("sidebar thread project name", () => {
+  // regression: #57096 a thread in a repository's subfolder project showed the repository's name
+  it("names a subfolder project, not its repository group, on the thread row", async () => {
+    const repositoryIdentity = {
+      canonicalKey: "github.com/example-org/demo-repo",
+      locator: {
+        source: "git-remote" as const,
+        remoteName: "origin",
+        remoteUrl: "https://github.com/example-org/demo-repo.git",
+      },
+      provider: SourceControlProviderKind.make("github"),
+      owner: "example-org",
+      name: "demo-repo",
+      displayName: "example-org/demo-repo",
+      rootPath: "/projects/demo-repo",
+    };
+    const root = {
+      ...project("demo-repo"),
+      workspaceRoot: "/projects/demo-repo",
+      repositoryIdentity,
+    };
+    const storefront = {
+      ...project("storefront"),
+      workspaceRoot: "/projects/demo-repo/apps/storefront",
+      repositoryIdentity,
+    };
+    vi.mocked(useProjects).mockReturnValue([root, storefront]);
+    vi.mocked(useQuietThreadShells).mockReturnValue([threadShell(storefront.id, 0)]);
+    vi.mocked(useThreadRouteTarget).mockReturnValue(null);
+
+    await using screen = await render(
+      <SidebarProvider>
+        <Sidebar routeReveal={{ observedKey: null, pendingKey: null }} />
+      </SidebarProvider>,
+    );
+
+    await expect.element(screen.getByText("Thread 0").first()).toBeVisible();
+    await expect
+      .element(screen.getByRole("button", { name: "Thread 0, storefront" }))
+      .toBeInTheDocument();
   });
 });

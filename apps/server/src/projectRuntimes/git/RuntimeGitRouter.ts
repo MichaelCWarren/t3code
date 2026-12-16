@@ -1,9 +1,12 @@
 import {
+  RUN_IN_HOST,
   RuntimeMissingError,
   type ProjectId,
   type ProjectRuntimeId,
   type ProjectRuntimeTarget,
   type ServerSettings,
+  type ThreadId,
+  type ThreadRunIn,
 } from "@t3tools/contracts";
 import { hasProjectRuntimes, projectRuntimeRoutes } from "@t3tools/shared/projectRuntimes";
 import * as Clock from "effect/Clock";
@@ -156,10 +159,32 @@ export const GitRuntimeRouterSlot = Context.Reference<{ current: GitRuntimeRoute
   { defaultValue: () => ({ current: undefined }) },
 );
 
-/** The worktree check needs git on the host even for a project that runs git in a runtime. */
+/** Git for this call runs on the host, as for a host thread, even for a project that runs git in a runtime. */
 export const GitOnHost = Context.Reference<boolean>("t3/projectRuntimes/git/GitOnHost", {
   defaultValue: () => false,
 });
+
+/** Always sets `GitOnHost`, so a host caller's value never leaks into a project-placed thread. */
+export const withThreadGitPlacement =
+  (thread: { readonly runIn?: ThreadRunIn | undefined } | null | undefined) =>
+  <A, E, R>(effect: Effect.Effect<A, E, R>): Effect.Effect<A, E, R> =>
+    effect.pipe(Effect.provideService(GitOnHost, thread?.runIn === RUN_IN_HOST));
+
+/** Places git by the stored thread; `fallback`, a new thread's launch request, applies when none is stored. */
+export const withStoredThreadGitPlacement =
+  <E1, R1>(
+    getThreadShell: (
+      threadId: ThreadId,
+    ) => Effect.Effect<{ readonly runIn?: ThreadRunIn | undefined } | null, E1, R1>,
+    threadId: ThreadId | undefined,
+    fallback?: { readonly runIn?: ThreadRunIn | undefined },
+  ) =>
+  <A, E, R>(effect: Effect.Effect<A, E, R>): Effect.Effect<A, E | E1, R | R1> =>
+    threadId === undefined
+      ? withThreadGitPlacement(fallback)(effect)
+      : Effect.flatMap(getThreadShell(threadId), (shell) =>
+          withThreadGitPlacement(shell ?? fallback)(effect),
+        );
 
 /** Git no person is waiting on: it never starts a runtime. */
 export const BackgroundGit = Context.Reference<boolean>("t3/projectRuntimes/git/BackgroundGit", {
@@ -635,11 +660,20 @@ export const layer = Layer.effectDiscard(
   }),
 );
 
+/**
+ * Adds no service requirement: the installed router, or undefined when none is installed or the
+ * call runs with `GitOnHost`. Untraced because it runs on every git spawn.
+ */
+export const runtimeGitRouter = Effect.gen(function* () {
+  if (yield* GitOnHost) return undefined;
+  return (yield* GitRuntimeRouterSlot).current;
+});
+
 /** Adds no service requirement: it reads the installed router, or answers `undefined` for the host. */
 export const runtimeGitTempDirectory = Effect.fn("RuntimeGitRouter.tempDirectory")(function* (
   cwd: string,
 ) {
-  const router = (yield* GitRuntimeRouterSlot).current;
+  const router = yield* runtimeGitRouter;
   return router === undefined ? undefined : yield* router.tempDirectory(cwd);
 });
 
@@ -647,7 +681,7 @@ export const runtimeGitTempDirectory = Effect.fn("RuntimeGitRouter.tempDirectory
 export const runsGitInRuntime = Effect.fn("RuntimeGitRouter.runsGitInRuntime")(function* (
   cwd: string,
 ) {
-  const router = (yield* GitRuntimeRouterSlot).current;
+  const router = yield* runtimeGitRouter;
   return router !== undefined && (yield* router.routesReadsToRuntime(cwd));
 });
 
@@ -655,7 +689,7 @@ export const runsGitInRuntime = Effect.fn("RuntimeGitRouter.runsGitInRuntime")(f
 export const runtimeGitSkipsBackground = Effect.fn("RuntimeGitRouter.skipsBackground")(function* (
   cwd: string,
 ) {
-  const router = (yield* GitRuntimeRouterSlot).current;
+  const router = yield* runtimeGitRouter;
   return (
     router !== undefined && router.active(["status"], cwd) && (yield* router.backgroundBlocked(cwd))
   );
@@ -665,7 +699,7 @@ export const runtimeGitSkipsBackground = Effect.fn("RuntimeGitRouter.skipsBackgr
 export const runtimeGitVersionKey = Effect.fn("RuntimeGitRouter.versionKey")(function* (
   cwd: string,
 ) {
-  const router = (yield* GitRuntimeRouterSlot).current;
+  const router = yield* runtimeGitRouter;
   if (router === undefined || !router.active(["status"], cwd)) return "host";
   return yield* router.versionKey(cwd);
 });
@@ -674,14 +708,14 @@ export const runtimeGitVersionKey = Effect.fn("RuntimeGitRouter.versionKey")(fun
 export const runtimeGitStartRefusal = Effect.fn("RuntimeGitRouter.startRefusal")(function* (
   cwd: string,
 ) {
-  const router = (yield* GitRuntimeRouterSlot).current;
+  const router = yield* runtimeGitRouter;
   return router === undefined ? undefined : yield* router.startRefusal(cwd);
 });
 
 /** Adds no service requirement: undefined when no router is installed. */
 export const runtimeForWorktreeLayout = Effect.fn("RuntimeGitRouter.worktreeLayoutTarget")(
   function* (cwd: string) {
-    const router = (yield* GitRuntimeRouterSlot).current;
+    const router = yield* runtimeGitRouter;
     return router === undefined ? undefined : yield* router.worktreeLayoutTarget(cwd);
   },
 );

@@ -36,12 +36,14 @@ import { runtimeKey } from "../runtimeExec.ts";
 import { RuntimeService } from "../RuntimeService.ts";
 import {
   BackgroundGit,
+  GitOnHost,
   GitRoutedLike,
   GitRuntimeRouterSlot,
   RuntimeGitUnavailableError,
   ScratchGit,
   make,
   runsGitInRuntime,
+  runtimeForWorktreeLayout,
   runtimeGitSkipsBackground,
   runtimeGitStartRefusal,
   runtimeGitTempDirectory,
@@ -1022,5 +1024,28 @@ describe("RuntimeGitRouter worktree layout target", () => {
       assert.isUndefined(yield* harness.router.worktreeLayoutTarget(fixture.other));
       const none = yield* makeHarness({ runtime: runtimeWith({ git: "none" }) });
       assert.isUndefined(yield* none.router.worktreeLayoutTarget(fixture.main));
+    }));
+});
+
+describe("RuntimeGitRouter under GitOnHost", () => {
+  test("every slot helper answers as without a router while GitOnHost is true", () =>
+    Effect.gen(function* () {
+      const stopped = yield* makeHarness({ state: "stopped", startBlocker: "start-not-approved" });
+      const running = yield* makeHarness({ state: "running" });
+      const onHost = <A, E, R>(effect: Effect.Effect<A, E, R>, harness: typeof stopped) =>
+        effect.pipe(
+          Effect.provideService(GitRuntimeRouterSlot, { current: harness.router }),
+          Effect.provideService(GitOnHost, true),
+        );
+      assert.isFalse(yield* onHost(runsGitInRuntime(fixture.main), running));
+      assert.equal(yield* onHost(runtimeGitVersionKey(fixture.main), running), "host");
+      assert.isFalse(yield* onHost(runtimeGitSkipsBackground(fixture.main), stopped));
+      assert.isUndefined(yield* onHost(runtimeGitTempDirectory(fixture.main), stopped));
+      assert.isUndefined(yield* onHost(runtimeGitStartRefusal(fixture.main), stopped));
+      assert.isUndefined(yield* onHost(runtimeForWorktreeLayout(fixture.main), stopped));
+      assert.deepStrictEqual(stopped.ensureInputs, []);
+      assert.deepStrictEqual(stopped.worktreeChanges, []);
+      assert.deepStrictEqual(running.ensureInputs, []);
+      assert.deepStrictEqual(running.worktreeChanges, []);
     }));
 });

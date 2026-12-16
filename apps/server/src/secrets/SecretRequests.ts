@@ -492,12 +492,16 @@ const make = Effect.gen(function* () {
     Effect.withSpan("SecretRequests.sweepExpiredFiles"),
   );
   const sweep = Effect.andThen(sweepExpired, sweepExpiredFiles);
-  const sweepRuntimeFiles = runtimes.runningTargets.pipe(
+  const sweepRuntimeFiles = runtimes.knownTargets.pipe(
     Effect.flatMap((targets) =>
-      Effect.forEach(targets, (target) => inRuntime(sweepRuntimeSecretFiles(target)), {
-        concurrency: 4,
-        discard: true,
-      }),
+      Effect.forEach(
+        targets.filter((target) => target.state === "running"),
+        (target) => inRuntime(sweepRuntimeSecretFiles(target)),
+        {
+          concurrency: 4,
+          discard: true,
+        },
+      ),
     ),
     Effect.withSpan("SecretRequests.sweepRuntimeFiles"),
   );

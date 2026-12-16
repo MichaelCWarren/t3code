@@ -32,6 +32,7 @@ import * as TestClock from "effect/testing/TestClock";
 
 import * as BackgroundPolicy from "../background/BackgroundPolicy.ts";
 import * as GitManager from "../git/GitManager.ts";
+import { GitOnHost } from "../projectRuntimes/git/RuntimeGitRouter.ts";
 import * as SqlitePersistence from "../persistence/Sqlite.ts";
 import * as RepositoryIdentityResolver from "../project/RepositoryIdentityResolver.ts";
 import * as PullRequestService from "../pullRequest/PullRequestService.ts";
@@ -418,6 +419,48 @@ describe("ThreadPullRequestServiceV2 reads", () => {
         expect(yield* Queue.size(notified)).toBe(0);
       }).pipe(Effect.provide(dependencies));
     }),
+  );
+
+  it.effect(
+    "looks up a host thread's branch apart from a project thread on the same checkout",
+    () =>
+      Effect.gen(function* () {
+        const settled = {
+          settledOverride: "settled",
+          settledAt: NOW,
+          branch: "feature/shared",
+        } as const;
+        const hostThread = makeThread("host-thread", { ...settled, runIn: "host" });
+        const projectThread = makeThread("project-thread", settled);
+        const project = defaultProject({ id: hostThread.projectId });
+        const activation = yield* Deferred.make<void>();
+        const sweepStarted = yield* Deferred.make<void>();
+        const placements: Array<boolean> = [];
+        const dependencies = makeHarnessLayer({
+          projects: [project],
+          threads: [hostThread, projectThread],
+          onPullRequestSnapshot: () =>
+            Deferred.succeed(sweepStarted, undefined).pipe(Effect.asVoid),
+          gitManager: {
+            branchPullRequest: () =>
+              Effect.gen(function* () {
+                placements.push(yield* GitOnHost);
+                return null;
+              }),
+          },
+          resolveRepositoryIdentity: () => Effect.succeed(acmeIdentity),
+          activation: Deferred.await(activation),
+        });
+        yield* Effect.gen(function* () {
+          const service = yield* ThreadPullRequestService.make;
+          yield* service.start();
+          yield* Deferred.succeed(activation, undefined);
+          yield* Deferred.await(sweepStarted);
+          yield* service.drain;
+        }).pipe(Effect.provide(dependencies));
+
+        expect([...placements].toSorted()).toEqual([false, true]);
+      }),
   );
 
   it.effect.each([

@@ -37,6 +37,7 @@ export function useSelectedThreadGitState(repository?: GitRepositoryTarget) {
     environmentId: selectedThread?.environmentId ?? null,
     cwd: selectedThreadCwd,
     query: null,
+    thread: selectedThread,
   };
   const selectedThreadBranchState = useBranches(selectedThreadBranchTarget);
   const selectedThreadBranches = useMemo(

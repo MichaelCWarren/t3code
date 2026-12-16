@@ -1,4 +1,11 @@
-import type { OrchestrationV2Command, ProjectId, ServerSettings } from "@t3tools/contracts";
+import {
+  RUN_IN_HOST,
+  type OrchestrationV2Command,
+  type OrchestrationV2ThreadLaunchInput,
+  type ProjectId,
+  type ServerSettings,
+  type ThreadRunIn,
+} from "@t3tools/contracts";
 import { hasProjectRuntimes } from "@t3tools/shared/projectRuntimes";
 import * as Cause from "effect/Cause";
 import * as Context from "effect/Context";
@@ -11,6 +18,8 @@ import { ProjectionStoreV2 } from "../orchestration-v2/ProjectionStore.ts";
 import { ServerSettingsService } from "../serverSettings.ts";
 import { RuntimeService } from "./RuntimeService.ts";
 import { RuntimeStartApprovals } from "./RuntimeStartApprovals.ts";
+
+type LaunchInput = Pick<OrchestrationV2ThreadLaunchInput, "projectId" | "threadId" | "runIn">;
 
 /**
  * Records a person's approval of a project's runtime definition, and clears a person's Stop.
@@ -33,7 +42,7 @@ export class RuntimeStartApprovalWrites extends Context.Service<
     ) => Effect.Effect<A, E, R>;
     /** Launching a thread from a client approves the project's runtime the same way. */
     readonly withLaunchApproval: <A, E, R>(
-      projectId: ProjectId,
+      input: LaunchInput,
       launch: Effect.Effect<A, E, R>,
     ) => Effect.Effect<A, E, R>;
   }
@@ -180,8 +189,13 @@ const make = Effect.gen(function* () {
     );
   });
 
+  const projectUnlessHostThread = (shell: {
+    readonly projectId: ProjectId;
+    readonly runIn?: ThreadRunIn | undefined;
+  }) => (shell.runIn === RUN_IN_HOST ? null : shell.projectId);
+
   const projectOfPersonCommand = (command: OrchestrationV2Command) => {
-    if (command.type === "thread.create") return Effect.succeed(command.projectId);
+    if (command.type === "thread.create") return Effect.succeed(projectUnlessHostThread(command));
     if (
       command.type !== "message.dispatch" ||
       command.guestMessageId !== undefined ||
@@ -194,7 +208,15 @@ const make = Effect.gen(function* () {
     }
     return projection
       .getThreadShell(command.threadId)
-      .pipe(Effect.map((shell) => shell?.projectId ?? null));
+      .pipe(Effect.map((shell) => (shell === null ? null : projectUnlessHostThread(shell))));
+  };
+
+  const projectOfLaunch = (input: LaunchInput) => {
+    if (input.threadId === undefined) return Effect.succeed(projectUnlessHostThread(input));
+    // A client-chosen threadId with no shell yet is a new thread.
+    return projection
+      .getThreadShell(input.threadId)
+      .pipe(Effect.map((shell) => projectUnlessHostThread(shell ?? input)));
   };
 
   // A runtime removed and added again under the same id asks again.
@@ -239,8 +261,8 @@ const make = Effect.gen(function* () {
       A,
       E,
       R,
-    >(projectId: ProjectId, launch: Effect.Effect<A, E, R>) {
-      return yield* withApproval(Effect.succeed(projectId), launch);
+    >(input: LaunchInput, launch: Effect.Effect<A, E, R>) {
+      return yield* withApproval(projectOfLaunch(input).pipe(logAndIgnore(null)), launch);
     }),
   });
 });

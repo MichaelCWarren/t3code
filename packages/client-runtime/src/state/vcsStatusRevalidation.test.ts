@@ -1,4 +1,4 @@
-import { EnvironmentId } from "@t3tools/contracts";
+import { EnvironmentId, RUN_IN_HOST, ThreadId } from "@t3tools/contracts";
 import * as Effect from "effect/Effect";
 import { Atom, AtomRegistry } from "effect/reactivity";
 import { describe, expect, it, vi } from "vite-plus/test";
@@ -49,6 +49,30 @@ describe("createVcsStatusRevalidationAtomFamily", () => {
     expect(run).toHaveBeenCalledTimes(3);
     first();
     second();
+  });
+
+  it("shares one refresh per placement and sends the latest thread id", () => {
+    const { registry, family, run } = setup({ connected: true });
+    const host1 = { id: ThreadId.make("host-1"), runIn: RUN_IN_HOST } as const;
+    const host2 = { id: ThreadId.make("host-2"), runIn: RUN_IN_HOST } as const;
+    const projectDefault = { id: ThreadId.make("default-1") } as const;
+    const mount = (thread: typeof host1 | typeof projectDefault) =>
+      registry.mount(family({ environmentId, cwd: "/repo", thread }));
+
+    const unmounts = [mount(host1), mount(host2)];
+    expect(run).toHaveBeenCalledTimes(1);
+    expect(run).toHaveBeenLastCalledWith(expect.anything(), {
+      environmentId,
+      input: { cwd: "/repo", threadId: host1.id, runIn: RUN_IN_HOST },
+    });
+
+    unmounts.push(mount(projectDefault));
+    expect(run).toHaveBeenCalledTimes(2);
+    expect(run).toHaveBeenLastCalledWith(expect.anything(), {
+      environmentId,
+      input: { cwd: "/repo", threadId: projectDefault.id },
+    });
+    for (const unmount of unmounts) unmount();
   });
 
   it("debounces wake signals and stops listening with the last subscriber", () => {

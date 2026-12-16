@@ -1,6 +1,7 @@
 import type { ContextMenuItem, ScopedThreadRef } from "@t3tools/contracts";
 import {
   ArchiveIcon,
+  BoxIcon,
   CheckIcon,
   CircleCheckIcon,
   ClockIcon,
@@ -9,6 +10,7 @@ import {
   FolderPlusIcon,
   GitBranchIcon,
   HashIcon,
+  LaptopIcon,
   type LucideIcon,
   ListTreeIcon,
   UngroupIcon,
@@ -38,6 +40,7 @@ const ICONS: Record<string, LucideIcon> = {
   "list-tree": ListTreeIcon,
   ungroup: UngroupIcon,
   archive: ArchiveIcon,
+  box: BoxIcon,
   "circle-check": CircleCheckIcon,
   clock: ClockIcon,
   copy: CopyIcon,
@@ -45,6 +48,7 @@ const ICONS: Record<string, LucideIcon> = {
   "folder-plus": FolderPlusIcon,
   "git-branch": GitBranchIcon,
   hash: HashIcon,
+  laptop: LaptopIcon,
   "mail-open": MailOpenIcon,
   "message-square": MessageSquareIcon,
   "message-square-plus": MessageSquarePlusIcon,

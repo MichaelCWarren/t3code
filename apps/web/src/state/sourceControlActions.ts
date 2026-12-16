@@ -9,6 +9,8 @@ import {
   VcsActionUnavailableError,
   type VcsActionOperation,
   type RunVcsStackedActionInput,
+  type VcsThread,
+  vcsPlacementInput,
 } from "@t3tools/client-runtime/state/vcs";
 import {
   AuthOrchestrationOperateScope,
@@ -25,7 +27,7 @@ import * as Cause from "effect/Cause";
 import { AsyncResult } from "effect/reactivity";
 
 import { appAtomRegistry } from "../rpc/atomRegistry";
-import { m } from "../i18n/messages";
+
 import { gitEnvironment } from "./git";
 import { useEnvironmentQuery } from "./query";
 import { readEnvironmentScope, useEnvironmentScope } from "./session";
@@ -44,6 +46,7 @@ export type SourceControlActionKind =
 export interface SourceControlActionScope {
   readonly environmentId: EnvironmentId | null;
   readonly cwd: string | null;
+  readonly thread?: VcsThread | null;
 }
 
 interface SourceControlActionState<
@@ -82,6 +85,7 @@ function useAction<
   readonly action: (...args: TArgs) => Promise<R>;
   readonly managedExternally?: boolean;
 }): SourceControlActionState<TArgs, R> {
+  const m = useMessages();
   const isAllowed = useEnvironmentScope(input.scope.environmentId, AuthSourceControlWriteScope);
   const operation = ACTION_OPERATION[input.kind];
   const state = useAtomValue(vcsActionManager.stateAtom(input.scope));
@@ -173,7 +177,7 @@ export function useVcsInitAction(scope: SourceControlActionScope) {
     }
     return init({
       environmentId: target.environmentId,
-      input: { cwd: target.cwd },
+      input: { cwd: target.cwd, ...vcsPlacementInput(scope.thread) },
     });
   };
   return useAction({ kind: "init", label: msg("Initializing repository"), scope, action });
@@ -196,7 +200,7 @@ export function useVcsPullAction(scope: SourceControlActionScope) {
     }
     return pull({
       environmentId: target.environmentId,
-      input: { cwd: target.cwd },
+      input: { cwd: target.cwd, ...vcsPlacementInput(scope.thread) },
     });
   };
   return useAction({
@@ -244,6 +248,7 @@ export function useSourceControlPublishRepositoryAction(scope: SourceControlActi
     provider: SourceControlProviderKind;
     repository: string;
     visibility: SourceControlRepositoryVisibility;
+    expectedHost?: string;
     remoteName: string;
     protocol: SourceControlCloneProtocol;
   }) => {
@@ -280,6 +285,7 @@ export function useSourceControlPublishRepositoryAction(scope: SourceControlActi
 }
 
 export function usePreparePullRequestThreadAction(scope: SourceControlActionScope) {
+  const m = useMessages();
   const preparePullRequestThread = useAtomCommand(gitEnvironment.preparePullRequestThread, {
     reportFailure: false,
   });
@@ -320,6 +326,7 @@ export function usePreparePullRequestThreadAction(scope: SourceControlActionScop
         cwd: target.cwd,
         reference: input.reference,
         mode: input.mode,
+        ...vcsPlacementInput(scope.thread),
         ...(input.threadId ? { threadId: input.threadId } : {}),
       },
     });
@@ -336,6 +343,7 @@ export interface PullRequestResolutionTarget {
   readonly environmentId: EnvironmentId | null;
   readonly cwd: string | null;
   readonly reference: string | null;
+  readonly thread?: VcsThread | null;
 }
 
 export function readCachedPullRequestResolution(
@@ -348,7 +356,11 @@ export function readCachedPullRequestResolution(
     appAtomRegistry.get(
       gitEnvironment.pullRequestResolution({
         environmentId: target.environmentId,
-        input: { cwd: target.cwd, reference: target.reference },
+        input: {
+          cwd: target.cwd,
+          reference: target.reference,
+          ...vcsPlacementInput(target.thread),
+        },
       }),
     ),
     () => null,
@@ -364,6 +376,7 @@ export function usePullRequestResolutionState(target: PullRequestResolutionTarge
           input: {
             cwd: target.cwd,
             reference: target.reference,
+            ...vcsPlacementInput(target.thread),
           },
         })
       : null,

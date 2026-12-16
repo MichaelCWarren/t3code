@@ -1,5 +1,6 @@
 import { resolveFilesystemReadAccess } from "@t3tools/client-runtime/state/filesystem";
 import { environmentSession } from "../../state/session";
+import type { VcsThread } from "@t3tools/client-runtime/state/vcs";
 import type { EnvironmentId } from "@t3tools/contracts";
 import { AppBar } from "../../components/ui/AppBar";
 import { ScreenContent } from "../../components/ui/ScreenContent";
@@ -16,13 +17,18 @@ import { preloadWorkspaceFileContents } from "./preload-workspace-file";
 
 export function ThreadFileNavigatorPane(props: {
   readonly cwd: string;
+  readonly thread: VcsThread | null;
   readonly environmentId: EnvironmentId;
   readonly projectName: string;
   readonly selectedPath: string | null;
   readonly onSelectFile: (path: string) => void;
 }) {
   const gt = useGT();
-  const workspaceKey = JSON.stringify([props.environmentId, props.cwd]);
+  const workspaceKey = JSON.stringify([
+    props.environmentId,
+    props.cwd,
+    props.thread?.id ?? props.thread?.runIn ?? null,
+  ]);
   // The pane stays mounted across thread switches; a query only filters the workspace it was typed in.
   const [search, setSearch] = useState({ workspaceKey, query: "" });
   const searchQuery = search.workspaceKey === workspaceKey ? search.query : "";
@@ -47,6 +53,7 @@ export function ThreadFileNavigatorPane(props: {
     environmentId: props.environmentId,
     cwd: canReadFiles ? props.cwd : null,
     searchQuery,
+    thread: props.thread,
   });
   const handlePreviewFile = (relativePath: string) => {
     preloadWorkspaceFileContents({

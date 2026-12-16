@@ -5,6 +5,8 @@ import {
   type McpGatewayServer,
   type McpServerConfig,
   type McpServerTransport,
+  type ProjectId,
+  type ServerSettings,
 } from "@t3tools/contracts";
 import { fileDisplayName } from "@t3tools/shared/path";
 
@@ -40,6 +42,19 @@ export function configOf(
   name: string,
 ): McpServerConfig | undefined {
   return Object.hasOwn(configs, name) ? configs[name] : undefined;
+}
+
+/** A project's own servers. An entry without a transport only switches the environment's server. */
+export function projectMcpServerConfigs(
+  settings: Pick<ServerSettings, "projectSettingsOverrides"> | null,
+  projectId: ProjectId,
+): Readonly<Record<string, McpServerConfig>> {
+  return Object.fromEntries(
+    Object.entries(settings?.projectSettingsOverrides[projectId]?.mcpServers ?? {}).flatMap(
+      ([name, { enabled, transport }]) =>
+        transport === undefined ? [] : [[name, { enabled, transport }]],
+    ),
+  );
 }
 
 /**
@@ -225,15 +240,19 @@ export function sortAgentMcpServers(
   );
 }
 
+const joinSourceParts = (parts: ReadonlyArray<string | undefined>) =>
+  parts.filter((part) => part !== undefined).join(" · ");
+
 /** Short label for the From column, using project folder names instead of full paths. */
 export function formatAgentSourcesCompact(sources: ReadonlyArray<AgentMcpServerSource>): string {
   const labels: Array<string> = [];
   const seen = new Set<string>();
   for (const source of sources) {
-    const label =
-      source.project === undefined
-        ? source.agent
-        : `${source.agent} · ${fileDisplayName(source.project)}`;
+    const label = joinSourceParts([
+      source.agent,
+      source.runtime?.displayName,
+      source.project === undefined ? undefined : fileDisplayName(source.project),
+    ]);
     if (!seen.has(label)) {
       seen.add(label);
       labels.push(label);
@@ -247,10 +266,13 @@ export function formatAgentSourcesDetail(sources: ReadonlyArray<AgentMcpServerSo
   const lines: Array<string> = [];
   const seen = new Set<string>();
   for (const source of sources) {
-    const line =
-      source.project === undefined
-        ? `${source.agent} (${source.file})`
-        : `${source.agent} · ${source.project} (${source.file})`;
+    const parts = [
+      source.agent,
+      source.runtime?.displayName,
+      source.runtime?.projectTitle,
+      source.project,
+    ];
+    const line = `${joinSourceParts(parts)} (${source.file})`;
     if (!seen.has(line)) {
       seen.add(line);
       lines.push(line);

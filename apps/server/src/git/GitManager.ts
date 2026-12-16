@@ -41,6 +41,7 @@ import {
   PROVIDER_DISPLAY_NAMES,
   ProviderDriverKind,
   type PullRequestDetail,
+  type PullRequestDiffResult,
   type PullRequestRef,
   SourceControlProviderError,
   type SourceControlWritingStyleSettings,
@@ -92,6 +93,8 @@ import * as ProjectionStore from "../orchestration-v2/ProjectionStore.ts";
 import * as ProjectStore from "../orchestration-v2/ProjectStore.ts";
 import * as ProjectSetupScriptRunner from "../project/ProjectSetupScriptRunner.ts";
 import { makeFindOwningProject } from "../project/owningProject.ts";
+import { GitOnHost } from "../projectRuntimes/git/RuntimeGitRouter.ts";
+import type { ProviderChangeRequestActivity } from "@t3tools/source-control-core/server/PullRequestProvider";
 import * as PullRequestService from "../pullRequest/PullRequestService.ts";
 import { createdPullRequestKey } from "./linkCreatedPullRequest.ts";
 import * as ProviderRegistry from "../provider/ProviderRegistry.ts";
@@ -261,6 +264,19 @@ export class GitManager extends Context.Service<
       readonly cwd: string;
       readonly reference: PullRequestRef;
     }) => Effect.Effect<PullRequestDetail, PullRequestService.PullRequestError>;
+    /** `pullRequestDetail` with the conversation, and the diff when given a cursor, read after it. */
+    readonly pullRequestRead: (input: {
+      readonly cwd: string;
+      readonly reference: PullRequestRef;
+      readonly diff: { readonly cursor: string | undefined } | undefined;
+    }) => Effect.Effect<
+      {
+        readonly detail: PullRequestDetail;
+        readonly activity: ProviderChangeRequestActivity;
+        readonly diff: Option.Option<PullRequestDiffResult>;
+      },
+      PullRequestService.PullRequestError
+    >;
     readonly invalidateLocalStatus: (cwd: string) => Effect.Effect<void, never>;
     readonly invalidateRemoteStatus: (cwd: string) => Effect.Effect<void, never>;
     readonly invalidateStatus: (cwd: string) => Effect.Effect<void, never>;
@@ -1224,7 +1240,15 @@ export const make = Effect.gen(function* () {
       .execute({
         operation: "GitManager.readRecentCommitSubjects",
         cwd,
-        args: ["log", "-n", "20", "--no-merges", "--no-show-signature", "--pretty=format:%s"],
+        args: [
+          "log",
+          "-n",
+          "20",
+          "--no-merges",
+          "--no-show-signature",
+          "--encoding=UTF-8",
+          "--pretty=format:%s",
+        ],
       })
       .pipe(
         Effect.map((result) =>
@@ -1619,6 +1643,13 @@ export const make = Effect.gen(function* () {
   const canonicalizeExistingPath = (value: string) =>
     fileSystem.realPath(value).pipe(Effect.orElseSucceed(() => value));
   const normalizeStatusCacheKey = canonicalizeExistingPath;
+  // Cache.makeWith runs a missed lookup in the missing caller's context, so one shared key would
+  // let a host caller's git run (and be cached) for a project-default one.
+  const HOST_KEY_SUFFIX = "\u0000host";
+  const placementCacheKey = (cwd: string) =>
+    Effect.service(GitOnHost).pipe(Effect.map((onHost) => (onHost ? cwd + HOST_KEY_SUFFIX : cwd)));
+  const cwdOfPlacementKey = (key: string) => key.split("\u0000", 1)[0] ?? key;
+  const bothPlacementKeys = (cwd: string) => [cwd, cwd + HOST_KEY_SUFFIX];
   const nonRepositoryStatusDetails: GitVcsDriver.GitStatusDetails = {
     isRepo: false,
     hasOriginRemote: false,
@@ -1651,13 +1682,14 @@ export const make = Effect.gen(function* () {
       hasPrimaryRemote: details.hasOriginRemote,
       isDefaultRef: details.isDefaultBranch,
       refName: details.branch,
+      ...(details.headSha ? { headSha: details.headSha } : {}),
       hasWorkingTreeChanges: details.hasWorkingTreeChanges,
       workingTree: details.workingTree,
       ...(details.branchChanges ? { branchChanges: details.branchChanges } : {}),
     } satisfies VcsStatusLocalResult;
   });
   const makeLocalStatusResultCache = (includeBranchChanges: boolean) =>
-    Cache.makeWith((cwd: string) => readLocalStatus(cwd, includeBranchChanges), {
+    Cache.makeWith((key: string) => readLocalStatus(cwdOfPlacementKey(key), includeBranchChanges), {
       capacity: STATUS_RESULT_CACHE_CAPACITY,
       timeToLive: (exit) => (Exit.isSuccess(exit) ? STATUS_RESULT_CACHE_TTL : Duration.zero),
     });
@@ -1667,10 +1699,12 @@ export const make = Effect.gen(function* () {
   const invalidateLocalStatusResultCache = (cwd: string) =>
     normalizeStatusCacheKey(cwd).pipe(
       Effect.flatMap((cacheKey) =>
-        Effect.all([
-          Cache.invalidate(localStatusResultCache, cacheKey),
-          Cache.invalidate(localStatusWithoutBranchChangesCache, cacheKey),
-        ]),
+        Effect.forEach(bothPlacementKeys(cacheKey), (key) =>
+          Effect.all([
+            Cache.invalidate(localStatusResultCache, key),
+            Cache.invalidate(localStatusWithoutBranchChangesCache, key),
+          ]),
+        ),
       ),
     );
   const prLookupEpochByCwd = new Map<string, number>();
@@ -1753,15 +1787,17 @@ export const make = Effect.gen(function* () {
       remoteName?: string | null;
     },
   ) =>
-    [
-      cwd,
-      details.branch,
-      details.upstreamRef ?? "",
-      details.defaultBranch ?? "",
-      details.localBranchExists === false ? "0" : "1",
-      details.remoteName ?? "",
-      String(prLookupEpoch(cwd)),
-    ].join("\u0000");
+    placementCacheKey(
+      [
+        cwd,
+        details.branch,
+        details.upstreamRef ?? "",
+        details.defaultBranch ?? "",
+        details.localBranchExists === false ? "0" : "1",
+        details.remoteName ?? "",
+        String(prLookupEpoch(cwd)),
+      ].join("\u0000"),
+    );
   const prLookupFailureStreakByKey = new Map<string, number>();
   const nextPrLookupFailureTtl = (key: string) => {
     if (
@@ -1928,7 +1964,7 @@ export const make = Effect.gen(function* () {
   ) {
     // Upstream changes must not orphan the same branch's fallback value.
     const branchKey = `${cwd}\u0000${details.branch}`;
-    const cacheKey = prLookupCacheKey(cwd, details);
+    const cacheKey = yield* prLookupCacheKey(cwd, details);
     if (refreshMissingPullRequest) {
       const cached = yield* Cache.getOption(prLookupCache, cacheKey).pipe(
         Effect.orElseSucceed(() => Option.none()),
@@ -2054,13 +2090,20 @@ export const make = Effect.gen(function* () {
       pr,
     } satisfies VcsStatusRemoteResult;
   });
-  const remoteStatusResultCache = yield* Cache.makeWith((cwd: string) => readRemoteStatus(cwd), {
-    capacity: STATUS_RESULT_CACHE_CAPACITY,
-    timeToLive: (exit) => (Exit.isSuccess(exit) ? STATUS_RESULT_CACHE_TTL : Duration.zero),
-  });
+  const remoteStatusResultCache = yield* Cache.makeWith(
+    (key: string) => readRemoteStatus(cwdOfPlacementKey(key)),
+    {
+      capacity: STATUS_RESULT_CACHE_CAPACITY,
+      timeToLive: (exit) => (Exit.isSuccess(exit) ? STATUS_RESULT_CACHE_TTL : Duration.zero),
+    },
+  );
   const invalidateRemoteStatusResultCache = (cwd: string) =>
     normalizeStatusCacheKey(cwd).pipe(
-      Effect.flatMap((cacheKey) => Cache.invalidate(remoteStatusResultCache, cacheKey)),
+      Effect.flatMap((cacheKey) =>
+        Effect.forEach(bothPlacementKeys(cacheKey), (key) =>
+          Cache.invalidate(remoteStatusResultCache, key),
+        ),
+      ),
     );
 
   const readLookupRemotes = (cwd: string, operation: string) =>
@@ -3788,7 +3831,7 @@ export const make = Effect.gen(function* () {
         options?.includeBranchChanges === false
           ? localStatusWithoutBranchChangesCache
           : localStatusResultCache,
-        cacheKey,
+        yield* placementCacheKey(cacheKey),
       );
     },
   );
@@ -3798,7 +3841,7 @@ export const make = Effect.gen(function* () {
       if (options?.refreshUpstream === false || options?.refreshMissingPullRequest) {
         return yield* readRemoteStatus(cacheKey, options);
       }
-      return yield* Cache.get(remoteStatusResultCache, cacheKey);
+      return yield* Cache.get(remoteStatusResultCache, yield* placementCacheKey(cacheKey));
     },
   );
   const status: GitManager["Service"]["status"] = Effect.fn("status")(function* (input) {
@@ -4047,7 +4090,7 @@ export const make = Effect.gen(function* () {
       `defaultBranch\u0000${defaultRemoteName}`,
       gitCore.resolveDefaultBranchName(cacheCwd, defaultRemoteName),
     ).pipe(Effect.orElseSucceed(() => null));
-    const cacheKey = prLookupCacheKey(cacheCwd, {
+    const cacheKey = yield* prLookupCacheKey(cacheCwd, {
       branch,
       upstreamRef,
       defaultBranch,
@@ -4290,6 +4333,28 @@ export const make = Effect.gen(function* () {
     yield* pullRequests.invalidate({ reference });
     return yield* read;
   });
+
+  const pullRequestRead: GitManager["Service"]["pullRequestRead"] = Effect.fn(
+    "GitManager.pullRequestRead",
+  )(function* ({ cwd, reference, diff }) {
+    // Warms the conversation cache while the detail loads; the read below decides the result.
+    yield* pullRequests.activity(reference, "conversation").pipe(Effect.ignore, Effect.forkScoped);
+    // A detail refresh after this checkout's own push moves the cache keys, so the reads
+    // below never get the warm read when it could be stale.
+    const detail = yield* pullRequestDetail({ cwd, reference });
+    const [activity, diffResult] = yield* Effect.all(
+      [
+        pullRequests.activity(reference, "conversation"),
+        diff === undefined
+          ? Effect.succeedNone
+          : pullRequests
+              .diff({ ...reference, ...(diff.cursor === undefined ? {} : { cursor: diff.cursor }) })
+              .pipe(Effect.asSome),
+      ],
+      { concurrency: "unbounded" },
+    );
+    return { detail, activity, diff: diffResult };
+  }, Effect.scoped);
 
   const invalidateLocalStatus: GitManager["Service"]["invalidateLocalStatus"] = Effect.fn(
     "invalidateLocalStatus",
@@ -5176,6 +5241,7 @@ export const make = Effect.gen(function* () {
     commitPullRequest,
     checkedOutPullRequest,
     pullRequestDetail,
+    pullRequestRead,
     invalidateLocalStatus,
     invalidateRemoteStatus,
     invalidateStatus,

@@ -19,6 +19,7 @@ import {
   type ServerSettingsError,
 } from "@t3tools/contracts";
 import * as HostProcess from "@t3tools/shared/HostProcess";
+import * as NetService from "@t3tools/shared/Net";
 import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
 import * as Fiber from "effect/Fiber";
@@ -47,7 +48,11 @@ import {
   layer as resolverLayer,
   type ProjectRuntimeResolution,
 } from "./ProjectRuntimeResolver.ts";
-import { RuntimePortForwardError, RuntimePortRelay } from "./RuntimePortRelay.ts";
+import {
+  RuntimePortForwardError,
+  RuntimePortRelay,
+  layer as runtimePortRelayLayer,
+} from "./RuntimePortRelay.ts";
 import { RuntimeService, layer as runtimeServiceLayer } from "./RuntimeService.ts";
 import * as RuntimeStartApprovals from "./RuntimeStartApprovals.ts";
 import * as RuntimeStartApprovalWrites from "./RuntimeStartApprovalWrites.ts";
@@ -66,12 +71,8 @@ const countingExecArgs = (dir: string, runtimeHome?: string) =>
     `echo x >> ${dir}/checks; ${runtimeHome === undefined ? "" : `HOME=${runtimeHome} `}exec "$@"`,
   ) as ReadonlyArray<string> as [string, ...string[]];
 
-const idlePortRelay = Layer.succeed(
-  RuntimePortRelay,
-  RuntimePortRelay.of({
-    forward: () => Effect.die(new Error("unexpected port forward")),
-    closeRuntime: () => Effect.void,
-  }),
+const idlePortRelay = runtimePortRelayLayer.pipe(
+  Layer.provide(Layer.mergeAll(NetService.layer, processRunnerLayer)),
 );
 
 const environmentId = EnvironmentId.make("environment-runtime-service");
@@ -90,6 +91,7 @@ const buildBoxEnvironment = Layer.succeed(
 );
 
 const messageThreadId = ThreadId.make("thread-a");
+const hostThreadId = ThreadId.make("thread-host");
 
 /** Real project and projection stores holding the project and the thread messages are sent in. */
 const layerStores = <E, R>(
@@ -100,6 +102,11 @@ const layerStores = <E, R>(
     Effect.gen(function* () {
       yield* ProjectionStoreTestkit.createProject({ projectId, workspaceRoot });
       yield* ProjectionStoreTestkit.createThread({ threadId: messageThreadId, projectId });
+      yield* ProjectionStoreTestkit.createThread({
+        threadId: hostThreadId,
+        projectId,
+        runIn: "host",
+      });
     }).pipe(Effect.orDie),
   ).pipe(
     Layer.provideMerge(
@@ -984,9 +991,34 @@ it.live("launching a thread approves the runtime", () =>
   scenario({ approvals: {} }, ({ service, count }) =>
     Effect.gen(function* () {
       const writes = yield* RuntimeStartApprovalWrites.RuntimeStartApprovalWrites;
-      yield* writes.withLaunchApproval(projectId, Effect.void);
+      yield* writes.withLaunchApproval({ projectId }, Effect.void);
       assert.equal((yield* service.ensureReady({ projectId }))?.runtimeId, runtimeId);
       assert.equal(yield* count("starts"), 1);
+    }),
+  ),
+);
+
+it.live("a person acting in a host thread never approves the runtime", () =>
+  scenario({ approvals: {} }, ({ service, count }) =>
+    Effect.gen(function* () {
+      const writes = yield* RuntimeStartApprovalWrites.RuntimeStartApprovalWrites;
+      yield* writes.withClientCommandApproval(
+        { ...personMessage, threadId: hostThreadId } as OrchestrationV2Command,
+        Effect.void,
+      );
+      yield* writes.withClientCommandApproval(
+        {
+          type: "thread.create",
+          threadId: ThreadId.make("thread-new-host"),
+          projectId,
+          runIn: "host",
+        } as unknown as OrchestrationV2Command,
+        Effect.void,
+      );
+      yield* writes.withLaunchApproval({ projectId, runIn: "host" }, Effect.void);
+      yield* writes.withLaunchApproval({ projectId, threadId: hostThreadId }, Effect.void);
+      assert.equal(yield* reasonOf(service.ensureReady({ projectId })), "not-approved");
+      assert.equal(yield* count("starts"), 0);
     }),
   ),
 );
@@ -1087,6 +1119,37 @@ const itScenario = <A, E>(
   body: Parameters<typeof scenario<A, E>>[1],
   options: Parameters<typeof scenario>[0] = {},
 ) => it.effect(name, () => scenario({ running: true, ...options }, body));
+
+itScenario(
+  "knownTargets lists the resolved target with its last state and runs nothing",
+  ({ dir, service, count }) =>
+    Effect.gen(function* () {
+      const path = yield* Path.Path;
+      assert.deepEqual(yield* service.knownTargets, []);
+      yield* service.refresh;
+      const statuses = yield* count("statuses");
+      const targets = yield* service.knownTargets;
+      assert.deepEqual(
+        targets.map(({ runtimeId: id, runtime, projectRoot, projectTitle, state }) => ({
+          id,
+          displayName: runtime.displayName,
+          projectRoot,
+          projectTitle,
+          state,
+        })),
+        [
+          {
+            id: runtimeId,
+            displayName: "Test runtime",
+            projectRoot: path.join(dir, "app"),
+            projectTitle: projectId,
+            state: "running",
+          },
+        ],
+      );
+      assert.equal(yield* count("statuses"), statuses);
+    }),
+);
 
 itScenario(
   "a second ensureReady inside the ready window skips the status command",
@@ -1719,35 +1782,6 @@ it.live("a stopped runtime reads no listeners", () =>
       assert.deepEqual(yield* service.forwardedPorts, []);
       assert.equal(yield* count("listens"), 0);
       assert.deepEqual(forwardedPorts, []);
-    }),
-  ),
-);
-
-it.live("runningTargets lists a running runtime and runs no command", () =>
-  scenario({ running: true }, ({ dir, service, count }) =>
-    Effect.gen(function* () {
-      const path = yield* Path.Path;
-      yield* service.refresh;
-      const before = [yield* count("statuses"), yield* count("starts"), yield* count("checks")];
-      const targets = yield* service.runningTargets;
-      assert.equal(targets.length, 1);
-      assert.equal(targets[0]?.projectId, projectId);
-      assert.equal(targets[0]?.runtimeId, runtimeId);
-      assert.equal(targets[0]?.projectRoot, path.join(dir, "app"));
-      assert.deepEqual(
-        [yield* count("statuses"), yield* count("starts"), yield* count("checks")],
-        before,
-      );
-    }),
-  ),
-);
-
-it.live("runningTargets leaves out a stopped runtime and does not start it", () =>
-  scenario({ running: false }, ({ service, count }) =>
-    Effect.gen(function* () {
-      yield* service.refresh;
-      assert.deepEqual(yield* service.runningTargets, []);
-      assert.equal(yield* count("starts"), 0);
     }),
   ),
 );

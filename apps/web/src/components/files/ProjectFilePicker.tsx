@@ -10,6 +10,7 @@ import { useRightPanelStore } from "~/rightPanelStore";
 import { primaryServerKeybindingsAtom } from "~/state/server";
 
 import { PierreEntryIcon } from "../chat/PierreEntryIcon";
+import { useListingThread } from "../runtime/useProjectRuntime";
 import { CommandPaletteContent } from "../CommandPaletteContent";
 import { type CommandPaletteActionItem } from "../CommandPalette.logic";
 import { CommandPaletteResults } from "../CommandPaletteResults";
@@ -87,12 +88,13 @@ function OpenProjectFilePicker(props: ProjectFilePickerProps & { target: ActiveP
   const messages = useMessages();
   const [query, setQuery] = useState("");
   const [highlightedItemValue, setHighlightedItemValue] = useState<string | null>(null);
+  const listingThread = useListingThread(target.threadRef);
   const result = useProjectFilePickerQuery(
     target.environmentId,
     target.cwd,
     query,
     PROJECT_FILE_PICKER_RESULT_LIMIT,
-    undefined,
+    { thread: listingThread },
     messages,
   );
   const { resolvedTheme } = useTheme();

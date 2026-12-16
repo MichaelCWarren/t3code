@@ -1,5 +1,11 @@
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
-import { EventId, ProviderInstanceId, type ProjectId, type ThreadId } from "@t3tools/contracts";
+import {
+  EventId,
+  ProviderInstanceId,
+  type ProjectId,
+  type ThreadId,
+  type ThreadRunIn,
+} from "@t3tools/contracts";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
@@ -48,6 +54,7 @@ export const createThread = (input: {
   readonly threadId: ThreadId;
   readonly projectId: ProjectId;
   readonly worktreePath?: string | null;
+  readonly runIn?: ThreadRunIn;
 }) => {
   const providerInstanceId = ProviderInstanceId.make("codex");
   return Effect.flatMap(ProjectionStore.ProjectionStoreV2, (projection) =>
@@ -69,6 +76,7 @@ export const createThread = (input: {
         interactionMode: "default",
         branch: null,
         worktreePath: input.worktreePath ?? null,
+        ...(input.runIn === undefined ? {} : { runIn: input.runIn }),
         activeProviderThreadId: null,
         lineage: { parentThreadId: null, relationshipToParent: null, rootThreadId: input.threadId },
         forkedFrom: null,

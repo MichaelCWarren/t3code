@@ -9,6 +9,7 @@ import * as Schema from "effect/Schema";
 
 import * as ProjectEnrichment from "../project/ProjectEnrichmentService.ts";
 import * as ProjectService from "../project/ProjectService.ts";
+import { withThreadGitPlacement } from "../projectRuntimes/git/RuntimeGitRouter.ts";
 import * as PullRequestService from "../pullRequest/PullRequestService.ts";
 import * as VcsStatusBroadcaster from "../vcs/VcsStatusBroadcaster.ts";
 import * as WorkspaceEntries from "../workspace/WorkspaceEntries.ts";
@@ -80,13 +81,15 @@ const make = Effect.gen(function* () {
           (cause) => new RunFinalizationError({ ...input, operation: "capture-checkpoint", cause }),
         ),
       );
-    const refresh = yield* projections
-      .getCheckpointRefresh(input.threadId, input.runId)
-      .pipe(
-        Effect.mapError(
-          (cause) => new RunFinalizationError({ ...input, operation: "refresh-workspace", cause }),
-        ),
-      );
+    const [refresh, thread] = yield* Effect.all([
+      projections.getCheckpointRefresh(input.threadId, input.runId),
+      projections.getThreadShell(input.threadId),
+    ]).pipe(
+      Effect.mapError(
+        (cause) => new RunFinalizationError({ ...input, operation: "refresh-workspace", cause }),
+      ),
+    );
+    const placed = withThreadGitPlacement(thread);
     const cwd = refresh.scopes.find((scope) => scope.id === input.scopeId)?.cwd;
     if (cwd !== undefined) {
       // The refresh only updates the display, so the thread's next turn must not wait for it.
@@ -99,11 +102,14 @@ const make = Effect.gen(function* () {
               cause,
             }),
         }),
+        placed,
         FiberSet.run(refreshes),
       );
     }
     const cwds = refresh.scopes.flatMap((scope) => (scope.hasCheckpointForRun ? [scope.cwd] : []));
-    if (cwds.length > 0) yield* observer.refreshRepositories({ threadId: input.threadId, cwds });
+    if (cwds.length > 0) {
+      yield* observer.refreshRepositories({ threadId: input.threadId, cwds }).pipe(placed);
+    }
   });
   return RunFinalizationService.of({ finalize });
 });

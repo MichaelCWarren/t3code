@@ -56,6 +56,7 @@ export function GitConfirmSheet(props: GitConfirmSheetProps) {
       ? vcsEnvironment.status({
           environmentId: selectedThread.environmentId,
           input: { cwd: selectedThreadCwd },
+          thread: selectedThread,
         })
       : null,
   );

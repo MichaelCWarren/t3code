@@ -101,6 +101,7 @@ const projectForRepository = Effect.fnUntraced(function* (
         [shell.workspaceRoot, ...(shell.trackedFolders ?? []).map((f) => f.path)],
         (path) =>
           identities.resolve(path).pipe(
+            Effect.orElseSucceed(() => null),
             Effect.map((identity) => {
               if (
                 identity !== null &&
@@ -151,7 +152,7 @@ export const sourceControlMediaResponse = Effect.fn(
   let repository = asset.repository;
   if (repository === undefined) {
     const identities = yield* RepositoryIdentityResolver.RepositoryIdentityResolver;
-    const identity = yield* identities.resolve(asset.cwd);
+    const identity = yield* identities.resolve(asset.cwd).pipe(Effect.orElseSucceed(() => null));
     if (identity?.provider === media.definition.kind && identity.owner && identity.name) {
       repository = `${identity.owner}/${identity.name}`;
     }
