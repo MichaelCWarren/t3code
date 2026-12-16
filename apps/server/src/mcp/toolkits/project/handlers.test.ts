@@ -446,6 +446,47 @@ it.effect("a worker launched by a thread starts with that thread's tool override
   }),
 );
 
+it.effect("a worker launched by a host thread is a host thread only in that thread's project", () =>
+  Effect.gen(function* () {
+    const launchFrom = Effect.fn("test.launchFromHostThread")(function* (callerProject: string) {
+      const launched: Array<ThreadLaunch.ThreadLaunchInput> = [];
+      const { projectId, modelSelection, dependencies } = clientLaunchHarness({
+        runtimeModeCeiling: "full-access",
+        launched,
+        callerThread: {
+          id: ThreadId.make("thread:host-bot"),
+          projectId: ProjectId.make(callerProject),
+          modelSelection: {
+            instanceId: ProviderInstanceId.make("claudeAgent"),
+            model: "claude-opus",
+          },
+          runtimeMode: "full-access",
+          interactionMode: "default",
+          runIn: "host",
+          providerInstanceId: ProviderInstanceId.make("claudeAgent"),
+          activeRunId: "run:bot",
+          archivedAt: null,
+          deletedAt: null,
+        } as unknown as OrchestrationV2ThreadShell,
+      });
+      const toolkit = yield* ProjectToolkit.pipe(
+        Effect.provide(
+          McpToolAccess.HandlersLayer.layer(ProjectHandlers.layer).pipe(
+            Layer.provide(dependencies),
+          ),
+        ),
+      );
+      yield* toolkit
+        .handle("t3_thread_launch", { projectId, title: "Worker", modelSelection })
+        .pipe(Stream.unwrap, Stream.runCollect, Effect.provide(dependencies));
+      return launched[0];
+    });
+
+    expect((yield* launchFrom("project:client-target"))?.runIn).toBe("host");
+    expect((yield* launchFrom("project:other"))?.runIn).toBeUndefined();
+  }),
+);
+
 it.effect("a launch with a model its provider does not advertise creates no thread", () =>
   Effect.gen(function* () {
     const launched: Array<ThreadLaunch.ThreadLaunchInput> = [];

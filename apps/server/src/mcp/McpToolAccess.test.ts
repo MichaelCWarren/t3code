@@ -18,6 +18,7 @@ import * as Stream from "effect/Stream";
 import { McpSchema, McpServer, Tool, Toolkit } from "effect/ai";
 import * as PeerForwarding from "../peer/PeerForwarding.ts";
 import * as ThreadManagement from "../orchestration-v2/ThreadManagementService.ts";
+import { GitOnHost } from "../projectRuntimes/git/RuntimeGitRouter.ts";
 import * as McpHttpServer from "./McpHttpServer.ts";
 import * as McpInvocationContext from "./McpInvocationContext.ts";
 import * as McpToolAccess from "./McpToolAccess.ts";
@@ -507,6 +508,57 @@ it.effect("runs two history reads at a time, so a burst leaves SQLite readers fo
     Effect.provideService(McpInvocationContext.McpInvocationContext, fullAccessClient),
     Effect.provide(Layer.mock(ThreadManagement.ThreadManagementService)({})),
   ),
+);
+
+it.effect("runs a thread caller's tools with git on the host only for a host thread", () =>
+  Effect.gen(function* () {
+    const hostThreadId = ThreadId.make("thread:host-placed");
+    const lookups: Array<ThreadId> = [];
+    const placementShells = new Map([
+      [hostThreadId, { ...liveThreadShell(hostThreadId), runIn: "host" as const }],
+      [fullAccessThreadId, liveThreadShell(fullAccessThreadId)],
+    ]);
+    const PlacementToolkit = Toolkit.make(Tool.make("reads", probe));
+    const run = (scope: McpInvocationContext.McpInvocationScope) =>
+      Effect.gen(function* () {
+        const built = yield* PlacementToolkit.pipe(
+          Effect.provide(
+            McpToolAccess.HandlersLayer.layer(
+              McpToolAccess.toLayer(PlacementToolkit, {
+                reads: McpToolAccess.reads(() =>
+                  Effect.gen(function* () {
+                    return { ran: String(yield* GitOnHost) };
+                  }),
+                ),
+              }),
+            ),
+          ),
+        );
+        const { result } = yield* built
+          .handle("reads", {})
+          .pipe(Stream.unwrap, Stream.run(Sink.last()), Effect.flatMap(Effect.fromOption));
+        return result;
+      }).pipe(
+        Effect.provideService(McpInvocationContext.McpInvocationContext, scope),
+        Effect.provide(
+          Layer.mock(ThreadManagement.ThreadManagementService)({
+            getThreadShell: (threadId) =>
+              Effect.sync(() => {
+                lookups.push(threadId);
+                return placementShells.get(threadId) ?? null;
+              }),
+          }),
+        ),
+      );
+    const withRuntimes = (threadId: ThreadId) => ({ ...threadCaller(threadId), runtimes: true });
+
+    expect(yield* run(withRuntimes(hostThreadId))).toEqual({ ran: "true" });
+    expect(yield* run(threadCaller(hostThreadId))).toEqual({ ran: "false" });
+    expect(yield* run(withRuntimes(fullAccessThreadId))).toEqual({ ran: "false" });
+    lookups.length = 0;
+    expect(yield* run(fullAccessClient)).toEqual({ ran: "false" });
+    expect(lookups).toEqual([]);
+  }),
 );
 
 // Discovery hides these tools. The handler must refuse on its own if that ever changes.

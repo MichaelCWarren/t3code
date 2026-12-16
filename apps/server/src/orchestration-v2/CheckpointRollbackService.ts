@@ -23,6 +23,7 @@ import * as GitWorkflowService from "../git/GitWorkflowService.ts";
 import type * as ServerConfig from "../config.ts";
 import type * as ServerSettings from "../serverSettings.ts";
 import { makeIsManagedWorktreePath } from "../worktreesDirectory.ts";
+import { withThreadGitPlacement } from "../projectRuntimes/git/RuntimeGitRouter.ts";
 import * as TaskFolders from "../workspace/TaskFolders.ts";
 import {
   withCheckpointRestoreReservation,
@@ -687,9 +688,10 @@ export const layer: Layer.Layer<
         function* (input) {
           // Storage cleanup removes worktrees under the same lease.
           const thread = yield* projections.getThread(input.threadId);
-          if (thread.worktreePath === null) return yield* execute(input);
+          const placed = execute(input).pipe(withThreadGitPlacement(thread));
+          if (thread.worktreePath === null) return yield* placed;
           const worktreePath = path.resolve(thread.worktreePath);
-          const rollback = withWorkspaceLease(worktreePath, execute(input));
+          const rollback = withWorkspaceLease(worktreePath, placed);
           // Shared-workspace restores are rejected and conversation-only rewinds
           // touch no files; reserving for them would stall turn starts on the
           // slow provider rollback for nothing.

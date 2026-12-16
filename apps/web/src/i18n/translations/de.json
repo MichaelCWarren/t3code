@@ -23593,8 +23593,15 @@
   "8e7a65e6c7b04411": [["panel"], ": Panel-Befehl fehlgeschlagen"],
   "b6c1f67f31a8c111": [["running"], " laufend, ", ["queued"], " in der Warteschlange"],
   "7bf07c3937225bbe": ["Runtime: ", ["name"], ", ", ["state"]],
+  "b76f036d44b0fa00": "Wo dieser Thread läuft",
   "5a209a7b25fa4ad0": "Von einer Person gestoppt. T3 Code startet sie nicht von selbst, bis jemand sie startet oder in diesem Projekt eine Nachricht sendet.",
   "66ec6f07c11c23b7": "Von einem Agent gestoppt. T3 Code startet sie nicht von selbst, bis jemand sie startet oder in diesem Projekt eine Nachricht sendet.",
+  "c55e82182f693d22": [
+    "Alles in diesem Thread läuft auf dem Host, nicht in",
+    " ",
+    { "i": 1, "v": "v" },
+    "."
+  ],
   "d8f870dc7abb9d6f": "Runtime starten",
   "57ebf73ab6c55a26": "Runtime-Tab öffnen",
   "ffd760f65a190496": [["name"], " · ", ["state"]],
@@ -23899,5 +23906,8 @@
   ],
   "6199b7cd604a8549": "Globale Auswahl verwenden",
   "744c4ea36fb108ec": ["Aktives ", ["cli"], " Konto"],
-  "5d6028665b68c54f": "gh login konto persönlich arbeit organisation pro projekt github host"
+  "5d6028665b68c54f": "gh login konto persönlich arbeit organisation pro projekt github host",
+  "4e448986104bf41e": "Auf Host forken",
+  "cd30acaf57f616b3": ["Auf ", ["runtime"], " forken"],
+  "524e3952f1dafa38": "Thread konnte nicht geforkt werden"
 }

@@ -81,6 +81,7 @@ import {
 } from "@t3tools/client-runtime/user-message";
 import { canForkProjectedAssistantItem } from "@t3tools/client-runtime/state/thread-workflows";
 import type { WorkflowOpening } from "@t3tools/client-runtime/state/subagentRuntime";
+import { vcsPlacementInput } from "@t3tools/client-runtime/state/vcs";
 import {
   AuthFilesystemReadScope,
   idleCompactionOf,
@@ -3704,6 +3705,9 @@ export const ThreadFeed = memo(function ThreadFeed(props: ThreadFeedProps) {
     const basenameLookup = needsWorkspaceBasenameLookup(relativePath);
     const originalPath = resolveWorkspaceFilePath(workspaceRoot, relativePath);
     const queryOptions = { signal, reportFailure: false, reportDefect: false };
+    const threadShell = appAtomRegistry.get(
+      environmentThreadShells.threadShellAtom(scopeThreadRef(props.environmentId, props.threadId)),
+    );
     const searchRoot = (root: string) =>
       executeAtomQuery(
         appAtomRegistry,
@@ -3711,6 +3715,9 @@ export const ThreadFeed = memo(function ThreadFeed(props: ThreadFeedProps) {
           environmentId: props.environmentId,
           input: {
             cwd: root,
+            ...(root === workspaceRoot
+              ? vcsPlacementInput({ id: props.threadId, runIn: threadShell?.runIn })
+              : {}),
             query: workspaceLinkLookupQuery(relativePath, root) ?? relativePath,
             kind: "file",
             limit: WORKSPACE_BASENAME_LOOKUP_LIMIT,
@@ -3735,11 +3742,7 @@ export const ThreadFeed = memo(function ThreadFeed(props: ThreadFeedProps) {
       let match = pickWorkspaceLinkMatch(relativePath, workspaceRoot, own.entries);
       const otherProject = match === null;
       if (otherProject) {
-        const threadProjectId = appAtomRegistry.get(
-          environmentThreadShells.threadShellAtom(
-            scopeThreadRef(props.environmentId, props.threadId),
-          ),
-        )?.projectId;
+        const threadProjectId = threadShell?.projectId;
         const otherRoots = appAtomRegistry
           .get(environmentProjects.projectsAtom)
           .flatMap((project) =>

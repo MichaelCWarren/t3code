@@ -2,6 +2,8 @@ import { vi } from "vite-plus/test";
 import {
   EnvironmentId,
   AuthSourceControlWriteScope,
+  RUN_IN_HOST,
+  ThreadId,
   WS_METHODS,
   type VcsListRefsInput,
   type VcsListRefsResult,
@@ -117,6 +119,54 @@ function cacheWithRefs(
   });
 }
 
+const HOST_THREAD_1 = { id: ThreadId.make("host-thread-1"), runIn: RUN_IN_HOST } as const;
+const HOST_THREAD_2 = { id: ThreadId.make("host-thread-2"), runIn: RUN_IN_HOST } as const;
+const DEFAULT_THREAD = { id: ThreadId.make("default-thread") } as const;
+
+function makePlacementHarness(client: WsRpcProtocolClient) {
+  return Effect.gen(function* () {
+    const branchCapableSession: RpcSession = {
+      ...session(client),
+      initialConfig: Effect.succeed({
+        environment: { capabilities: { vcsBranchStatus: true } },
+      } as ServerConfig),
+    };
+    const supervisor = EnvironmentSupervisor.EnvironmentSupervisor.of({
+      target: TARGET,
+      state: yield* SubscriptionRef.make(CONNECTED_CONNECTION_STATE),
+      session: yield* SubscriptionRef.make(Option.some(branchCapableSession)),
+      prepared: yield* SubscriptionRef.make(Option.none<PreparedConnection>()),
+      connect: Effect.void,
+      disconnect: Effect.void,
+      retryNow: Effect.void,
+    } satisfies EnvironmentSupervisor.EnvironmentSupervisor["Service"]);
+    const followStream: EnvironmentRegistry.EnvironmentRegistry["Service"]["followStream"] = (
+      _environmentId,
+      stream,
+    ) => Stream.provideService(stream, EnvironmentSupervisor.EnvironmentSupervisor, supervisor);
+    const environmentRegistry = EnvironmentRegistry.EnvironmentRegistry.of({
+      followStream,
+    } as unknown as EnvironmentRegistry.EnvironmentRegistry["Service"]);
+    const atoms = createVcsEnvironmentAtoms(
+      Atom.runtime(
+        Layer.merge(
+          Layer.succeed(EnvironmentRegistry.EnvironmentRegistry, environmentRegistry),
+          Layer.succeed(Persistence.EnvironmentCacheStore, cacheWithRefs(Option.none())),
+        ),
+      ),
+    );
+    const registry = yield* Effect.acquireRelease(Effect.sync(AtomRegistry.make), (value) =>
+      Effect.sync(() => value.dispose()),
+    );
+    const mount = (atom: Atom.Atom<unknown>) =>
+      Effect.acquireRelease(
+        Effect.sync(() => registry.mount(atom)),
+        (unmount) => Effect.sync(unmount),
+      );
+    return { atoms, registry, mount };
+  });
+}
+
 describe("branch subscriptions", () => {
   it.effect.each([true, false])(
     "shares and releases branch streams across session replacement (capability %s)",
@@ -192,9 +242,80 @@ describe("branch subscriptions", () => {
         expect(yield* Queue.take(released)).toBe("external");
       }),
   );
+
+  it.effect("shares branch streams per placement, not per thread", () =>
+    Effect.gen(function* () {
+      const inputs: Array<{ readonly cwd: string; readonly threadId?: ThreadId }> = [];
+      const { atoms, mount } = yield* makePlacementHarness({
+        [WS_METHODS.subscribeVcsBranch]: (input: { readonly cwd: string }) => {
+          inputs.push(input);
+          return Stream.never;
+        },
+      } as unknown as WsRpcProtocolClient);
+      const environmentId = TARGET.environmentId;
+      const input = { cwd: "/repo" };
+      for (const thread of [HOST_THREAD_1, HOST_THREAD_2, DEFAULT_THREAD]) {
+        yield* mount(atoms.branch({ environmentId, input, thread }));
+      }
+      yield* Effect.yieldNow;
+
+      expect(inputs).toHaveLength(2);
+      expect(inputs.filter((entry) => entry.threadId === DEFAULT_THREAD.id)).toHaveLength(1);
+      expect([HOST_THREAD_1.id, HOST_THREAD_2.id]).toContain(
+        inputs.find((entry) => entry.threadId !== DEFAULT_THREAD.id)?.threadId,
+      );
+    }),
+  );
 });
 
 describe("status subscriptions", () => {
+  it.effect("shares status streams per placement, not per thread", () =>
+    Effect.gen(function* () {
+      const inputs: VcsStatusSubscriptionInput[] = [];
+      const { atoms, mount } = yield* makePlacementHarness({
+        [WS_METHODS.subscribeVcsStatus]: (input: VcsStatusSubscriptionInput) => {
+          inputs.push(input);
+          return Stream.never;
+        },
+      } as unknown as WsRpcProtocolClient);
+      const environmentId = TARGET.environmentId;
+      const input = { cwd: "/repo" };
+      for (const thread of [HOST_THREAD_1, HOST_THREAD_2, DEFAULT_THREAD, null]) {
+        yield* mount(atoms.status({ environmentId, input, thread }));
+      }
+      yield* Effect.yieldNow;
+
+      expect(inputs).toHaveLength(2);
+      expect(inputs.filter((entry) => entry.threadId === DEFAULT_THREAD.id)).toHaveLength(1);
+      expect(inputs.find((entry) => entry.threadId === DEFAULT_THREAD.id)?.runIn).toBeUndefined();
+      const hostInput = inputs.find((entry) => entry.threadId !== DEFAULT_THREAD.id);
+      expect([HOST_THREAD_1.id, HOST_THREAD_2.id]).toContain(hostInput?.threadId);
+      expect(hostInput?.runIn).toBe(RUN_IN_HOST);
+    }),
+  );
+  it.effect("sends a host draft's Host choice without a thread id", () =>
+    Effect.gen(function* () {
+      const inputs: VcsStatusSubscriptionInput[] = [];
+      const { atoms, mount } = yield* makePlacementHarness({
+        [WS_METHODS.subscribeVcsStatus]: (input: VcsStatusSubscriptionInput) => {
+          inputs.push(input);
+          return Stream.never;
+        },
+      } as unknown as WsRpcProtocolClient);
+      yield* mount(
+        atoms.status({
+          environmentId: TARGET.environmentId,
+          input: { cwd: "/repo" },
+          thread: { runIn: RUN_IN_HOST },
+        }),
+      );
+      yield* Effect.yieldNow;
+
+      expect(inputs).toHaveLength(1);
+      expect(inputs[0]?.runIn).toBe(RUN_IN_HOST);
+      expect(inputs[0]?.threadId).toBeUndefined();
+    }),
+  );
   it.effect("reload ref lists when the server's ref revision moves", () =>
     Effect.gen(function* () {
       const events = yield* Queue.unbounded<unknown>();
@@ -352,6 +473,32 @@ describe("status subscriptions", () => {
 });
 
 describe("cached VCS refs", () => {
+  it.effect("shares ref lists per placement, not per thread", () =>
+    Effect.gen(function* () {
+      const requests: VcsListRefsInput[] = [];
+      const { atoms, mount } = yield* makePlacementHarness({
+        [WS_METHODS.vcsListRefs]: (input: VcsListRefsInput) =>
+          Effect.sync(() => {
+            requests.push(input);
+            return LIVE_REFS;
+          }),
+      } as unknown as WsRpcProtocolClient);
+      const environmentId = TARGET.environmentId;
+      const input = { cwd: "/repo", limit: 100 };
+      for (const thread of [HOST_THREAD_1, HOST_THREAD_2]) {
+        yield* mount(atoms.listRefs({ environmentId, input, thread }));
+      }
+      yield* Effect.yieldNow;
+      expect(requests).toHaveLength(1);
+      expect([HOST_THREAD_1.id, HOST_THREAD_2.id]).toContain(requests[0]?.threadId);
+
+      yield* mount(atoms.listRefs({ environmentId, input, thread: DEFAULT_THREAD }));
+      yield* Effect.yieldNow;
+      expect(requests).toHaveLength(2);
+      expect(requests[1]?.threadId).toBe(DEFAULT_THREAD.id);
+    }),
+  );
+
   it.effect("bypasses the server ref snapshot when a mounted list is invalidated", () =>
     Effect.gen(function* () {
       const requests = yield* Queue.unbounded<VcsListRefsInput>();
@@ -663,6 +810,7 @@ describe("cached VCS refs", () => {
       const refsDigest = yield* Ref.make("digest-a");
       const receivedInputs: Array<{
         readonly cwd: string;
+        readonly threadId?: ThreadId;
         readonly localOnly?: boolean;
         readonly omitResult?: boolean;
       }> = [];
@@ -731,14 +879,14 @@ describe("cached VCS refs", () => {
       yield* Ref.set(refsDigest, "digest-b");
       yield* atoms.refreshLocalStatusForPicker.run(registry, {
         environmentId: TARGET.environmentId,
-        input: { cwd: "/repo" },
+        input: { cwd: "/repo", threadId: HOST_THREAD_1.id },
       });
       expect(yield* Ref.get(clears)).toBe(2);
       expect(registry.get(vcsRefsCacheStateAtom(TARGET)).revision).toBe(2);
       expect(receivedInputs).toEqual([
         { cwd: "/repo", omitResult: true },
         { cwd: "/repo", omitResult: true },
-        { cwd: "/repo", localOnly: true, omitResult: true },
+        { cwd: "/repo", threadId: HOST_THREAD_1.id, localOnly: true, omitResult: true },
       ]);
     }),
   );

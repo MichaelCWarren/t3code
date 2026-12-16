@@ -28,6 +28,7 @@ import {
   type RuntimeMode,
   type RuntimeRequestId,
   type ThreadGroup,
+  type ThreadRunIn,
   type ThreadId,
   type ThreadToolOverrides,
   type ThreadEnvMode,
@@ -195,6 +196,7 @@ interface StartThreadBootstrap {
     readonly createdAt: string;
     /** The group the new thread starts in. */
     readonly group?: ThreadGroup;
+    readonly runIn?: ThreadRunIn;
   };
   /**
    * Avoids a round trip to fetch thread metadata when preparing a worktree for a loaded thread.
@@ -279,7 +281,8 @@ export type StopThreadSessionInput = ThreadCommandInput;
 export interface ForkThreadFromRunInput extends CommandMetadata {
   readonly sourceThreadId: ThreadId;
   readonly targetThreadId: ThreadId;
-  readonly runId: RunId;
+  readonly runId?: RunId;
+  readonly runIn?: ThreadRunIn | null;
   readonly title?: string;
 }
 
@@ -936,6 +939,7 @@ export const startThreadTurn = Effect.fn("EnvironmentCommands.startThreadTurn")(
       interactionMode: input.interactionMode,
       workspaceStrategy,
       ...(bootstrap?.group === undefined ? {} : { group: bootstrap.group }),
+      ...(bootstrap?.runIn === undefined ? {} : { runIn: bootstrap.runIn }),
       initialMessage: {
         messageId: input.message.messageId,
         text: input.message.text,
@@ -1228,8 +1232,10 @@ export const forkThreadFromRun = Effect.fn("EnvironmentCommands.forkThreadFromRu
     creationSource: input.creationSource ?? "web",
     sourceThreadId: input.sourceThreadId,
     targetThreadId: input.targetThreadId,
-    sourcePoint: { type: "run", runId: input.runId },
+    sourcePoint:
+      input.runId === undefined ? { type: "latest_stable" } : { type: "run", runId: input.runId },
     ...(input.title === undefined ? {} : { title: input.title }),
+    ...(input.runIn === undefined ? {} : { runIn: input.runIn }),
   });
 });
 

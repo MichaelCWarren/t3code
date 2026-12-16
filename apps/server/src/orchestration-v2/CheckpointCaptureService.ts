@@ -17,6 +17,7 @@ import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 
+import { withThreadGitPlacement } from "../projectRuntimes/git/RuntimeGitRouter.ts";
 import * as CheckpointService from "./CheckpointService.ts";
 import * as EventSink from "./EventSink.ts";
 import * as IdAllocator from "@t3tools/provider-core/server/IdAllocator";
@@ -130,11 +131,15 @@ export const layer: Layer.Layer<
       const repositoryScopes =
         sideChat || context.thread === undefined
           ? []
-          : yield* checkpoints.repositoryScopes({ rootScope: scope, ...context.thread });
+          : yield* checkpoints
+              .repositoryScopes({ rootScope: scope, ...context.thread })
+              .pipe(withThreadGitPlacement(context.thread));
       const nested =
         repositoryScopes.length === 0
           ? undefined
-          : yield* checkpoints.nestedScopePaths([scope, ...repositoryScopes]);
+          : yield* checkpoints
+              .nestedScopePaths([scope, ...repositoryScopes])
+              .pipe(withThreadGitPlacement(context.thread));
       const excluded = (target: OrchestrationV2CheckpointScope) => {
         const excludePaths = nested?.get(target.id);
         return excludePaths === undefined ? {} : { excludePaths };
@@ -210,7 +215,7 @@ export const layer: Layer.Layer<
             }),
           ],
           { concurrency: 2 },
-        );
+        ).pipe(withThreadGitPlacement(context.thread));
       const commandId = CommandId.make(`command:effect:checkpoint.capture:${run.id}`);
       const checkpointEvent = (payload: OrchestrationV2Checkpoint) =>
         Effect.map(ids.allocate.event({ threadId: input.threadId, commandId }), (id) => ({

@@ -5,6 +5,7 @@ import type {
   ReviewDiffPreviewInput,
   ReviewDiffPreviewSource,
 } from "@t3tools/contracts";
+import { vcsPlacementInput } from "@t3tools/client-runtime/state/vcs";
 import * as Option from "effect/Option";
 import * as AsyncResult from "effect/reactivity/AsyncResult";
 import * as Atom from "effect/reactivity/Atom";
@@ -223,6 +224,7 @@ function reviewFileQueries({
                 ...(previewInput ? { preview: previewInput } : {}),
                 request: {
                   cwd,
+                  ...vcsPlacementInput({ id: previewInput?.threadId, runIn: previewInput?.runIn }),
                   ...(baseRef ? { baseRef } : {}),
                   ...(source.kind === "commit" ? { commitSha: source.id } : {}),
                   ...(source.mergeBase ? { mergeBase: source.mergeBase } : {}),

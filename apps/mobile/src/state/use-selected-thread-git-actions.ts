@@ -110,6 +110,7 @@ export function useSelectedThreadGitActions(repository?: GitRepositoryTarget) {
     environmentId: selectedThread?.environmentId ?? null,
     cwd: selectedThreadGitRootCwd,
     query: null,
+    thread: selectedThread,
   };
   const branchState = useBranches(branchTarget);
   const updateThreadGitContext = async (
@@ -156,7 +157,7 @@ export function useSelectedThreadGitActions(repository?: GitRepositoryTarget) {
     const execute = () =>
       refreshStatus({
         environmentId: selectedThread.environmentId,
-        input: { cwd, omitResult: true },
+        input: { cwd, omitResult: true, threadId: selectedThread.id },
       });
     const result = options?.quiet
       ? await execute()
@@ -180,7 +181,11 @@ export function useSelectedThreadGitActions(repository?: GitRepositoryTarget) {
   useAtomMount(
     selectedThreadStatusRevalidation(
       selectedThread && selectedThreadProject && selectedThreadCwd
-        ? { environmentId: selectedThread.environmentId, cwd: selectedThreadCwd }
+        ? {
+            environmentId: selectedThread.environmentId,
+            cwd: selectedThreadCwd,
+            thread: selectedThread,
+          }
         : null,
     ),
   );
@@ -243,7 +248,7 @@ export function useSelectedThreadGitActions(repository?: GitRepositoryTarget) {
   };
 
   const refreshSelectedThreadBranches = async (): Promise<ReadonlyArray<VcsRef> | null> => {
-    const { environmentId, cwd } = branchTarget;
+    const { environmentId, cwd, thread } = branchTarget;
     if (environmentId === null || cwd === null) return null;
     // Auto feature branch names must avoid every local ref, not just the first page.
     const refs: VcsRef[] = [];
@@ -251,7 +256,14 @@ export function useSelectedThreadGitActions(repository?: GitRepositoryTarget) {
     while (cursor !== null) {
       const page = await readRefs({
         environmentId,
-        input: { cwd, refKind: "local", limit: 100, cursor, refresh: cursor === 0 },
+        input: {
+          cwd,
+          refKind: "local",
+          limit: 100,
+          cursor,
+          refresh: cursor === 0,
+          threadId: thread?.id,
+        },
       });
       if (AsyncResult.isFailure(page)) {
         const error = Cause.squash(page.cause);
@@ -298,7 +310,7 @@ export function useSelectedThreadGitActions(repository?: GitRepositoryTarget) {
       async ({ thread, cwd }) => {
         const result = await switchRef({
           environmentId: thread.environmentId,
-          input: { cwd, refName: branch },
+          input: { cwd, refName: branch, threadId: thread.id },
         });
         if (AsyncResult.isFailure(result)) {
           return result;
@@ -324,7 +336,7 @@ export function useSelectedThreadGitActions(repository?: GitRepositoryTarget) {
       async ({ thread, cwd }) => {
         const result = await createRef({
           environmentId: thread.environmentId,
-          input: { cwd, refName: branch, switchRef: true },
+          input: { cwd, refName: branch, switchRef: true, threadId: thread.id },
         });
         if (AsyncResult.isFailure(result)) {
           return result;
@@ -360,6 +372,7 @@ export function useSelectedThreadGitActions(repository?: GitRepositoryTarget) {
             refName: nextWorktree.baseBranch,
             newRefName: sanitizeFeatureBranchName(nextWorktree.newBranch),
             path: null,
+            threadId: thread.id,
           },
         });
         if (AsyncResult.isFailure(result)) {
@@ -386,7 +399,7 @@ export function useSelectedThreadGitActions(repository?: GitRepositoryTarget) {
       async ({ thread, cwd }) => {
         const result = await pull({
           environmentId: thread.environmentId,
-          input: { cwd },
+          input: { cwd, threadId: thread.id },
         });
         if (AsyncResult.isFailure(result)) {
           return result;

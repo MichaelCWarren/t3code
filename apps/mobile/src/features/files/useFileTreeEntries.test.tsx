@@ -68,6 +68,7 @@ vi.mock("@t3tools/client-runtime/state/runtime", () => ({
       mocks.state.requests.push({ query, signal: options.signal, resolve }),
     ),
 }));
+vi.mock("@t3tools/client-runtime/state/vcs", () => ({ vcsPlacementInput: () => ({}) }));
 vi.mock("../../state/atom-registry", () => ({ appAtomRegistry: { refresh: () => {} } }));
 vi.mock("../../state/projects", () => ({
   projectEnvironment: {

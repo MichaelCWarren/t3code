@@ -545,6 +545,7 @@ export function ReviewSheet(props: ReviewSheetProps) {
     threadKey: reviewCache.threadKey,
     environmentId,
     cwd: selectedThreadCwd,
+    threadId,
     selectedSection,
     draftMessage,
     draftContext,

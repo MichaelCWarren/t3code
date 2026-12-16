@@ -23,7 +23,9 @@ import {
   DispatchModeLimit,
   type DispatchModeRefusal,
 } from "../orchestration-v2/DispatchModeLimit.ts";
+import * as ThreadManagement from "../orchestration-v2/ThreadManagementService.ts";
 import * as PeerForwarding from "../peer/PeerForwarding.ts";
+import { withThreadGitPlacement } from "../projectRuntimes/git/RuntimeGitRouter.ts";
 import * as ToolFailures from "./ToolFailures.ts";
 import {
   assertFullAccessNamingLink,
@@ -462,6 +464,7 @@ const routed = Effect.fn("McpToolAccess.routed")(function* <Tools extends Record
 ) {
   // Optional so toolkits that never leave this environment build without it.
   const forwarding = yield* Effect.serviceOption(PeerForwarding.PeerForwarding);
+  const threads = yield* Effect.serviceOption(ThreadManagement.ThreadManagementService);
   const handlers: Record<string, unknown> = { ...checked };
   for (const [name, declaration] of Object.entries<Declaration<unknown>>(declarations)) {
     const tool = toolkit.tools[name];
@@ -503,9 +506,24 @@ const routed = Effect.fn("McpToolAccess.routed")(function* <Tools extends Record
   // The MCP result of a declared failure is its message, so its code is noted here for analytics.
   for (const [name, handle] of Object.entries(handlers)) {
     handlers[name] = (params: unknown) =>
-      (handle as (params: unknown) => Effect.Effect<unknown, Tool.Failure<Tools[keyof Tools]>>)(
-        params,
-      ).pipe(
+      Effect.gen(function* () {
+        const run = (
+          handle as (params: unknown) => Effect.Effect<unknown, Tool.Failure<Tools[keyof Tools]>>
+        )(params);
+        // A host thread's git runs on the host; outside clients and runtime-less setups skip the read.
+        const scope = yield* Effect.serviceOption(McpInvocationContext.McpInvocationContext);
+        if (
+          Option.isNone(threads) ||
+          Option.isNone(scope) ||
+          scope.value.thread === undefined ||
+          scope.value.runtimes !== true
+        )
+          return yield* run;
+        const shell = yield* threads.value
+          .getThreadShell(scope.value.thread.threadId)
+          .pipe(Effect.orElseSucceed(() => null));
+        return yield* run.pipe(withThreadGitPlacement(shell));
+      }).pipe(
         Effect.tapError(
           Effect.fnUntraced(function* (error) {
             const failure = yield* ToolFailures.ToolCallFailure;

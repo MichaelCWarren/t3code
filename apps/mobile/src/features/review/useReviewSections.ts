@@ -81,12 +81,20 @@ export function useReviewSections(input: {
     canReadFiles && enabled && environmentId !== undefined && selectedThreadCwd !== null
       ? reviewEnvironment.diffPreview({
           environmentId,
-          input: { cwd: selectedThreadCwd, sourceKind },
+          input: {
+            cwd: selectedThreadCwd,
+            sourceKind,
+            ...(threadId === undefined ? {} : { threadId }),
+          },
         })
       : null;
   const gitStatus = useEnvironmentQuery(
     enabled && environmentId !== undefined && selectedThreadCwd !== null
-      ? vcsEnvironment.status({ environmentId, input: { cwd: selectedThreadCwd } })
+      ? vcsEnvironment.status({
+          environmentId,
+          input: { cwd: selectedThreadCwd },
+          thread: selectedThread?.projection.thread,
+        })
       : null,
   );
   const workingTreeQuery = diffPreviewQuery("working-tree");
@@ -208,7 +216,11 @@ export function useReviewSections(input: {
       for (const sourceKind of refreshedKinds) {
         reviewEnvironment.markDiffPreviewUserRefresh(atomRegistry, {
           environmentId,
-          input: { cwd: selectedThreadCwd, sourceKind },
+          input: {
+            cwd: selectedThreadCwd,
+            sourceKind,
+            ...(threadId === undefined ? {} : { threadId }),
+          },
         });
       }
     }

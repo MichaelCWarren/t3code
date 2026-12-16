@@ -2806,6 +2806,7 @@ describe("OrchestratorMcpService provider resolution", () => {
             interactionMode: "default",
             branch: null,
             worktreePath: cwd,
+            runIn: "host",
           });
           yield* orchestrator.dispatch({
             type: "message.dispatch",
@@ -2831,6 +2832,10 @@ describe("OrchestratorMcpService provider resolution", () => {
           assert.equal(child.providerInstanceId, selection.instanceId);
           assert.equal(child.model, selection.model);
           assert.deepEqual(yield* service.createThreads(scope, request), first);
+          assert.equal(
+            (yield* orchestrator.getThreadProjection(child.threadId)).thread.runIn,
+            "host",
+          );
 
           // The creation receipt exists, but this prompt has not been accepted yet.
           const withPrompt = {

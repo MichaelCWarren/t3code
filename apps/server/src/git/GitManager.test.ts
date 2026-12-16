@@ -85,6 +85,7 @@ import * as ProviderRegistry from "../provider/ProviderRegistry.ts";
 import * as ServerSettings from "../serverSettings.ts";
 import * as SourceControlHost from "@t3tools/source-control-core/server/SourceControlHost";
 import * as GitManager from "./GitManager.ts";
+import { GitOnHost } from "../projectRuntimes/git/RuntimeGitRouter.ts";
 
 /** A change request the fake host reports. Omitted fields read as an open, undated request. */
 type FakeChangeRequest = Omit<ChangeRequest, "provider" | "state" | "updatedAt"> & {
@@ -1112,6 +1113,29 @@ it.layer(layerGitManagerTest)("GitManager", (it) => {
         { freshGitState: true },
       );
       expect(count("config -z --get-all remote.origin.url")).toBe(1);
+    }),
+  );
+
+  it.effect("caches local status per placement and invalidates both together", () =>
+    Effect.gen(function* () {
+      const repoDir = yield* makeTempDir("t3code-git-manager-");
+      yield* initRepo(repoDir);
+      const gitCommands: string[] = [];
+      const { manager } = yield* makeManager({ gitCommands });
+      const statusReads = () =>
+        gitCommands.filter((args) => args.includes(" status --porcelain=2")).length;
+      const onHost = <A, E, R>(effect: Effect.Effect<A, E, R>) =>
+        Effect.provideService(effect, GitOnHost, true);
+
+      yield* manager.localStatus({ cwd: repoDir });
+      yield* onHost(manager.localStatus({ cwd: repoDir }));
+      yield* onHost(manager.localStatus({ cwd: repoDir }));
+      expect(statusReads()).toBe(2);
+
+      yield* manager.invalidateLocalStatus(repoDir);
+      yield* manager.localStatus({ cwd: repoDir });
+      yield* onHost(manager.localStatus({ cwd: repoDir }));
+      expect(statusReads()).toBe(4);
     }),
   );
 

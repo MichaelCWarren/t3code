@@ -23630,8 +23630,15 @@
   "8e7a65e6c7b04411": [["panel"], " : échec de la commande du panneau"],
   "b6c1f67f31a8c111": [["running"], " en cours, ", ["queued"], " en file d’attente"],
   "7bf07c3937225bbe": ["Runtime: ", ["name"], ", ", ["state"]],
+  "b76f036d44b0fa00": "Où s’exécute ce fil",
   "5a209a7b25fa4ad0": "Arrêté par une personne. T3 Code ne le redémarrera pas de lui-même tant que quelqu’un ne l’aura pas démarré ou n’aura pas envoyé un message dans ce projet.",
   "66ec6f07c11c23b7": "Arrêté par un agent. T3 Code ne le redémarrera pas de lui-même tant que quelqu’un ne l’aura pas démarré ou n’aura pas envoyé un message dans ce projet.",
+  "c55e82182f693d22": [
+    "Tout dans ce fil s’exécute sur l’hôte, pas dans",
+    " ",
+    { "i": 1, "v": "v" },
+    "."
+  ],
   "d8f870dc7abb9d6f": "Démarrer le runtime",
   "57ebf73ab6c55a26": "Ouvrir l’onglet Runtime",
   "ffd760f65a190496": [["name"], " · ", ["state"]],
@@ -23941,5 +23948,8 @@
   ],
   "6199b7cd604a8549": "Utiliser le choix global",
   "744c4ea36fb108ec": ["Compte ", ["cli"], " actif"],
-  "5d6028665b68c54f": "gh identifiant compte personnel travail organisation par projet github hôte"
+  "5d6028665b68c54f": "gh identifiant compte personnel travail organisation par projet github hôte",
+  "4e448986104bf41e": "Forker vers l’hôte",
+  "cd30acaf57f616b3": ["Forker vers ", ["runtime"]],
+  "524e3952f1dafa38": "Impossible de forker le fil"
 }

@@ -20,7 +20,7 @@ import {
   parseThreadKey,
   threadKey,
 } from "@t3tools/client-runtime/state/entities";
-import type { ScopedProjectRef, ScopedThreadRef } from "@t3tools/contracts";
+import type { ScopedProjectRef, ScopedThreadRef, ServerConfig } from "@t3tools/contracts";
 import type {
   EnvironmentId,
   OrchestrationV2ProjectedTurnItem,
@@ -404,6 +404,12 @@ export function readEnvironmentSupportsServerBrowser(environmentId: EnvironmentI
     appAtomRegistry.get(environmentServerConfigsAtom).get(environmentId)?.environment.capabilities
       .serverBrowser === true
   );
+}
+
+export function readEnvironmentServerConfig(
+  environmentId: EnvironmentId,
+): ServerConfig | undefined {
+  return appAtomRegistry.get(environmentServerConfigsAtom).get(environmentId);
 }
 
 export function readEnvironmentServerConfigLoaded(environmentId: EnvironmentId): boolean {

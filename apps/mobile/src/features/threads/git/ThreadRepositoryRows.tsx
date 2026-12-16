@@ -23,6 +23,7 @@ import {
   type ScopedThreadRef,
   type TaskFolder,
 } from "@t3tools/contracts";
+import type { VcsThread } from "@t3tools/client-runtime/state/vcs";
 import { msg, T, useGT, useMessages, plural, part } from "gt-react-native";
 import { memo, useState } from "react";
 
@@ -39,6 +40,7 @@ import {
   useThreadRepositoryPins,
 } from "../../../state/thread-repository-pins";
 import { useAtomCommand } from "../../../state/use-atom-command";
+import { useQuietThreadShell } from "../../../state/entities";
 import { useQuietThreadStructure } from "../../../state/use-thread-detail";
 import { vcsEnvironment } from "../../../state/vcs";
 
@@ -64,6 +66,7 @@ function repositoryRowDescription(
 
 const RepositoryRow = memo(function RepositoryRow(props: {
   readonly environmentId: EnvironmentId;
+  readonly thread: VcsThread | null;
   readonly section: ThreadRepositorySection;
   readonly onOpen: (section: ThreadRepositorySection) => void;
 }) {
@@ -73,6 +76,7 @@ const RepositoryRow = memo(function RepositoryRow(props: {
     vcsEnvironment.status({
       environmentId: props.environmentId,
       input: { cwd: props.section.cwd, includeRemote: false },
+      thread: props.thread,
     }),
   );
   const summary = repositorySectionSummary(status.data);
@@ -165,6 +169,7 @@ export function ThreadRepositoryRows(props: {
   const { threadRef, taskFolder } = props;
   const gt = useGT();
   const structure = useQuietThreadStructure(threadRef);
+  const threadShell = useQuietThreadShell(threadRef);
   const pinned = useThreadRepositoryPins(threadRef);
   const canReadFiles = useEnvironmentScope(threadRef.environmentId, AuthFilesystemReadScope);
   const [showAll, setShowAll] = useState(false);
@@ -228,6 +233,7 @@ export function ThreadRepositoryRows(props: {
         <RepositoryRow
           key={section.key}
           environmentId={threadRef.environmentId}
+          thread={threadShell}
           section={section}
           onOpen={props.onOpen}
         />

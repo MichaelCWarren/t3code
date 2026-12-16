@@ -12,10 +12,12 @@ import {
   RuntimePanelState,
   RuntimePanelSubscriptionInput,
   RuntimePanelSummaryItem,
+  type RuntimeProjectState,
   type ThreadId,
 } from "@t3tools/contracts";
 import {
   expandProjectRuntimeArgs,
+  projectRuntimeById,
   projectRuntimePlaceholderValues,
 } from "@t3tools/shared/projectRuntimes";
 import { Schema } from "effect";
@@ -121,6 +123,25 @@ export function filterResultForThread(
     }))
     .filter((section) => section.rows.length > 0);
   return { sections, empty: sections.length === 0 };
+}
+
+export function projectRuntimeView(
+  pushed: RuntimeProjectState,
+  runtimes: Readonly<Record<string, ProjectRuntimeConfig>> | undefined,
+): ProjectRuntimeView {
+  const config = projectRuntimeById(runtimes, pushed.runtimeId);
+  return {
+    runtimeId: pushed.runtimeId,
+    displayName: config?.displayName ?? pushed.runtimeId,
+    state: pushed.state,
+    source: pushed.source,
+    since: pushed.since,
+    message: pushed.message,
+    progress: pushed.progress,
+    pathCheck: pushed.pathCheck,
+    stoppedBy: pushed.stoppedBy,
+    config,
+  };
 }
 
 export function runtimeLifecycleAction(

@@ -1858,3 +1858,73 @@ describe("composerDraftStore checkout pull request", () => {
     expect(toLink()).toBeNull();
   });
 });
+
+describe("composerDraftStore run in", () => {
+  const projectRef = scopeProjectRef(TEST_ENVIRONMENT_ID, ProjectId.make("project-run-in"));
+  const draftId = DraftId.make("draft-run-in");
+  const threadId = ThreadId.make("thread-run-in");
+
+  beforeEach(() => {
+    resetComposerDraftStore();
+  });
+
+  const store = () => useComposerDraftStore.getState();
+  const draft = () => store().getDraftSession(draftId);
+
+  function hostDraft() {
+    store().setProjectDraftThreadId(projectRef, draftId, { threadId });
+    store().setDraftThreadContext(draftId, { runIn: "host" });
+  }
+
+  it("stores Host, pins the draft to its machine, and clears on null", () => {
+    store().setProjectDraftThreadId(projectRef, draftId, { threadId });
+
+    store().setDraftThreadContext(draftId, { runIn: "host" });
+    expect(draft()?.runIn).toBe("host");
+    expect(draft()?.environmentSelection).toBe("manual");
+
+    store().setDraftThreadContext(draftId, { runIn: null });
+    expect(draft()?.runIn).toBeUndefined();
+  });
+
+  it("clears when the draft moves to another environment or project, and keeps it for the same project", () => {
+    hostDraft();
+    store().setDraftThreadContext(draftId, { branch: "main" });
+    expect(draft()?.runIn).toBe("host");
+    store().setDraftThreadContext(draftId, { projectRef });
+    expect(draft()?.runIn).toBe("host");
+
+    store().setDraftThreadContext(draftId, {
+      projectRef: scopeProjectRef(OTHER_TEST_ENVIRONMENT_ID, projectRef.projectId),
+    });
+    expect(draft()?.runIn).toBeUndefined();
+
+    hostDraft();
+    store().setLogicalProjectDraftThreadId(scopedProjectKey(projectRef), projectRef, draftId);
+    expect(draft()?.runIn).toBe("host");
+    const otherProjectRef = scopeProjectRef(TEST_ENVIRONMENT_ID, ProjectId.make("project-other"));
+    store().setLogicalProjectDraftThreadId(
+      scopedProjectKey(otherProjectRef),
+      otherProjectRef,
+      draftId,
+    );
+    expect(draft()?.runIn).toBeUndefined();
+  });
+
+  it("survives persistence and drops an unknown stored value", () => {
+    hostDraft();
+    const merge = useComposerDraftStore.persist.getOptions().merge!;
+    const persist = () =>
+      JSON.parse(JSON.stringify(partializeComposerDraftStoreState(store()))) as {
+        draftThreadsByThreadKey: Record<string, Record<string, unknown>>;
+      };
+    const reload = (persisted: unknown) =>
+      merge(persisted, useComposerDraftStore.getInitialState()).draftThreadsByThreadKey[draftId];
+
+    const persisted = persist();
+    expect(reload(persisted)?.runIn).toBe("host");
+
+    persisted.draftThreadsByThreadKey[draftId]!.runIn = "elsewhere";
+    expect(reload(persisted)?.runIn).toBeUndefined();
+  });
+});

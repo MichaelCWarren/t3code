@@ -5,7 +5,7 @@ import * as FileSystem from "effect/FileSystem";
 import * as Path from "effect/Path";
 import type { GitVcsDriver } from "../../vcs/GitVcsDriver.ts";
 import { runtimeHostLabel } from "../runtimePathCheck.ts";
-import { GitOnHost, GitRuntimeRouterSlot } from "./RuntimeGitRouter.ts";
+import { GitOnHost, runtimeGitRouter } from "./RuntimeGitRouter.ts";
 
 type Driver = GitVcsDriver["Service"];
 
@@ -33,7 +33,7 @@ export const runtimeWorktreeProblem = Effect.fn("runtimeWorktreeProblem")(functi
   readonly worktreePath: string;
   readonly listWorktrees: (cwd: string) => Effect.Effect<string, E>;
 }) {
-  const router = (yield* GitRuntimeRouterSlot).current;
+  const router = yield* runtimeGitRouter;
   const project = router === undefined ? undefined : yield* router.routedProject(input.cwd);
   if (project === undefined) return undefined;
   const fs = yield* FileSystem.FileSystem;
@@ -72,7 +72,7 @@ export const withRuntimeWorktreeCheck = Effect.fn("withRuntimeWorktreeCheck")(fu
   const platform = yield* HostProcess.Platform;
   const createWorktree: Driver["createWorktree"] = Effect.fn("createWorktree")(
     function* (input, options) {
-      const router = (yield* GitRuntimeRouterSlot).current;
+      const router = yield* runtimeGitRouter;
       const project = router === undefined ? undefined : yield* router.routedProject(input.cwd);
       if (project === undefined) return yield* git.createWorktree(input, options);
 

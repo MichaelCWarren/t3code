@@ -18,7 +18,7 @@ import {
 } from "@t3tools/contracts";
 import { makeDrainableWorker } from "@t3tools/shared/DrainableWorker";
 import * as Cause from "effect/Cause";
-import { BackgroundGit } from "../projectRuntimes/git/RuntimeGitRouter.ts";
+import { BackgroundGit, withThreadGitPlacement } from "../projectRuntimes/git/RuntimeGitRouter.ts";
 import * as Context from "effect/Context";
 import * as SecureRandom from "effect/crypto/SecureRandom";
 import * as DateTime from "effect/DateTime";
@@ -539,12 +539,15 @@ export const make = Effect.gen(function* () {
           reference.number,
           lookupCwdByThreadId.get(thread.id),
           thread.branch,
+          thread.runIn ?? null,
         ]);
       }
       if (thread.branch === null) return JSON.stringify(["none", thread.id]);
       const cwd = lookupCwdByThreadId.get(thread.id);
       return JSON.stringify(
-        cwd === undefined ? ["missing-project", thread.id] : ["branch", cwd, thread.branch],
+        cwd === undefined
+          ? ["missing-project", thread.id]
+          : ["branch", cwd, thread.branch, thread.runIn ?? null],
       );
     };
     const groups = Map.groupBy(lookupCandidates, lookupKey);
@@ -728,6 +731,7 @@ export const make = Effect.gen(function* () {
         Effect.gen(function* () {
           // A thread of a project whose folder is not a repository has no branch pull request.
           const pullRequest = yield* pullRequestFor(group).pipe(
+            withThreadGitPlacement(group[0]),
             Effect.catchIf(
               (error) => error._tag === "GitCommandError" && error.reason === "not_a_repository",
               () => Effect.void,

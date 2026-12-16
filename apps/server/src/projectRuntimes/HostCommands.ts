@@ -3,6 +3,7 @@ import {
   OrchestratorMcpFailure,
   type ProjectId,
   PROJECT_RUNTIME_HOST_COMMAND_DEFAULT_TIMEOUT_SECONDS,
+  RUN_IN_HOST,
   TurnItemId,
   type OrchestrationV2HostCommandStatus,
   type OrchestrationV2Run,
@@ -51,6 +52,9 @@ export class HostCommands extends Context.Service<
 
 const failure = (code: OrchestratorMcpFailure["code"], message: string) =>
   new OrchestratorMcpFailure({ code, message });
+
+const NO_HOST_COMMANDS_ON_HOST =
+  "This project runs on the host, so it has no host commands. Run the command directly.";
 
 interface RecordedResult {
   readonly exitCode?: number;
@@ -191,13 +195,13 @@ const make = Effect.gen(function* () {
     if (project === undefined) {
       return yield* failure("invalid_request", "This thread's project no longer exists.");
     }
+    if (parent.thread.runIn === RUN_IN_HOST) {
+      return yield* failure("invalid_request", NO_HOST_COMMANDS_ON_HOST);
+    }
     const workspaceRoot = project.workspaceRoot;
     const resolution = yield* resolver.resolve({ projectId, workspaceRoot });
     if (resolution.kind === "host") {
-      return yield* failure(
-        "invalid_request",
-        "This project runs on the host, so it has no host commands. Run the command directly.",
-      );
+      return yield* failure("invalid_request", NO_HOST_COMMANDS_ON_HOST);
     }
     if (resolution.kind === "missing") {
       return yield* failure("invalid_request", runtimeMissingError(projectId, resolution).message);

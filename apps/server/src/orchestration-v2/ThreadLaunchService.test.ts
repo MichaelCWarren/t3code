@@ -19,12 +19,14 @@ import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as Path from "effect/Path";
+import * as Queue from "effect/Queue";
 import * as Result from "effect/Result";
 import * as Stream from "effect/Stream";
 
 import * as CheckpointStore from "../checkpointing/CheckpointStore.ts";
 import * as ServerConfig from "../config.ts";
 import * as GitWorkflow from "../git/GitWorkflowService.ts";
+import { GitOnHost } from "../projectRuntimes/git/RuntimeGitRouter.ts";
 import * as SqlitePersistence from "../persistence/Sqlite.ts";
 import * as ManagedProjectFolders from "../project/ManagedProjectFolders.ts";
 import * as ProjectCloneTracker from "../project/ProjectCloneTracker.ts";
@@ -275,6 +277,7 @@ const withGitRepo = <A, E>(
 
 function launchInput(options: {
   readonly command: string;
+  readonly runIn?: "host";
   readonly thread?: string;
   readonly message?: string;
   readonly workspace?: ThreadLaunch.ThreadLaunchInput["workspaceStrategy"];
@@ -288,6 +291,7 @@ function launchInput(options: {
     runtimeMode: "full-access",
     interactionMode: "default",
     workspaceStrategy: options.workspace ?? { type: "root" },
+    ...(options.runIn === undefined ? {} : { runIn: options.runIn }),
     ...(options.message === undefined
       ? {}
       : {
@@ -381,6 +385,44 @@ it.live("bounds concurrent first launches to one thread per command and replays 
         yield* Deferred.succeed(allowSetup, undefined);
         const settled = yield* preparationSettled(threadId);
         assert.equal(settled.runs[0]?.status, "starting");
+      }).pipe(Effect.provide(fixture.layer));
+    }),
+  ),
+);
+
+it.live("prepares a host thread's worktree with git on the host and never leaks the caller's", () =>
+  withGitRepo("launch-placement-", ({ repo }) =>
+    Effect.gen(function* () {
+      const setups = yield* Queue.unbounded<boolean>();
+      const fixture = makeLaunchFixture({
+        workspaceRoot: repo,
+        runSetup: () =>
+          Effect.gen(function* () {
+            yield* Queue.offer(setups, yield* GitOnHost);
+            return { status: "no-script" as const };
+          }),
+      });
+      yield* Effect.gen(function* () {
+        const launches = yield* ThreadLaunch.ThreadLaunchService;
+        yield* launches.launch(
+          launchInput({
+            command: "command:launch:host",
+            runIn: "host",
+            message: "Host",
+            workspace: { type: "worktree", baseRef: "main", branch: "host-branch" },
+          }),
+        );
+        assert.isTrue(yield* Queue.take(setups));
+        yield* launches
+          .launch(
+            launchInput({
+              command: "command:launch:placed",
+              message: "Placed",
+              workspace: { type: "worktree", baseRef: "main", branch: "placed-branch" },
+            }),
+          )
+          .pipe(Effect.provideService(GitOnHost, true));
+        assert.isFalse(yield* Queue.take(setups));
       }).pipe(Effect.provide(fixture.layer));
     }),
   ),

@@ -17,6 +17,7 @@ import {
 import { canSnooze, effectiveSnoozed } from "@t3tools/client-runtime/state/thread-settled";
 import {
   AuthOrchestrationOperateScope,
+  RUN_IN_HOST,
   type ScopedThreadRef,
   type ThreadId,
   type ContextMenuSource,
@@ -30,6 +31,7 @@ import {
   canMarkLatestRunUnread,
   isThreadTriageAction,
   threadActionRequiresOperate,
+  threadForkTarget,
   type ThreadActionMenuId,
   type ThreadActionMenuState,
 } from "../components/threadActionMenu.logic";
@@ -48,11 +50,13 @@ import { threadEnvironment } from "../state/threads";
 import { threadTriagePermitted, useOrchestrationCommand } from "../state/use-orchestration-command";
 import { readEnvironmentScope } from "../state/session";
 import {
+  readEnvironmentServerConfig,
   readEnvironmentServerConfigLoaded,
   readEnvironmentSupportsAutoSettleOptOut,
   readThreadShell,
   useProjects,
 } from "../state/entities";
+import { useForkThread } from "./useForkThread";
 import { usePrimaryEnvironmentId } from "../state/environments";
 import { readLocalApi } from "../localApi";
 import { settleAndAdvance, snoozeAndAdvance } from "../settleAndAdvance";
@@ -91,6 +95,7 @@ export function useThreadActionMenu(input: {
 }) {
   const { threadRef, projectCwd, onStartRename, onFind, canShareWithGuest, shortcutLabel } = input;
   const router = useRouter();
+  const forkThread = useForkThread();
   const projects = useProjects();
   const primaryEnvironmentId = usePrimaryEnvironmentId();
   const projectGroupingSettings = useClientSettings(selectProjectGroupingSettings);
@@ -155,6 +160,10 @@ export function useThreadActionMenu(input: {
     const groups = joinableGroups([thread]);
     // The menu item the user reads decides the action, also when the pop-out closes meanwhile.
     const wasPoppedOut = isThreadPoppedOut(threadRef);
+    const forkTarget = threadForkTarget(
+      thread,
+      readEnvironmentServerConfig(threadRef.environmentId),
+    );
     const items = buildThreadActionMenuItems({
       canOperate: readEnvironmentScope(threadRef.environmentId, AuthOrchestrationOperateScope),
       canTriage: threadTriagePermitted(threadRef.environmentId),
@@ -183,6 +192,7 @@ export function useThreadActionMenu(input: {
       canContinueElsewhere:
         threadCanStartHandoff(thread.handoff) && readCanMoveThreads(threadRef.environmentId),
       canTurnIntoProject: canTurnThreadIntoProject(threadRef),
+      forkTarget,
       ...(shortcutLabel ? { shortcutLabel } : {}),
     });
     const run = async (action: ThreadActionMenuId) => {
@@ -277,6 +287,7 @@ export function useThreadActionMenu(input: {
               worktreePath: thread.worktreePath,
               envMode: thread.worktreePath ? "worktree" : "local",
               startFromOrigin: false,
+              runIn: thread.runIn ?? null,
             }),
           );
           if (result._tag === "Failure") {
@@ -334,6 +345,19 @@ export function useThreadActionMenu(input: {
         case "continue-elsewhere":
           openThreadHandoffDialog(threadRef);
           return;
+        case "fork-placement": {
+          if (forkTarget === null) return;
+          const failureMessage = m(msg("Failed to fork thread"));
+          const error = await forkThread({
+            environmentId: threadRef.environmentId,
+            sourceThreadId: threadRef.threadId,
+            sourceTitle: thread.title,
+            runIn: forkTarget.kind === "host" ? RUN_IN_HOST : null,
+            failureMessage,
+          });
+          if (error !== null) failureToast(failureMessage, new Error(error));
+          return;
+        }
         case "share-guest":
           openGuestShareDialog(threadRef);
           return;

@@ -90,6 +90,7 @@ const buildBoxEnvironment = Layer.succeed(
 );
 
 const messageThreadId = ThreadId.make("thread-a");
+const hostThreadId = ThreadId.make("thread-host");
 
 /** Real project and projection stores holding the project and the thread messages are sent in. */
 const layerStores = <E, R>(
@@ -100,6 +101,11 @@ const layerStores = <E, R>(
     Effect.gen(function* () {
       yield* ProjectionStoreTestkit.createProject({ projectId, workspaceRoot });
       yield* ProjectionStoreTestkit.createThread({ threadId: messageThreadId, projectId });
+      yield* ProjectionStoreTestkit.createThread({
+        threadId: hostThreadId,
+        projectId,
+        runIn: "host",
+      });
     }).pipe(Effect.orDie),
   ).pipe(
     Layer.provideMerge(
@@ -984,9 +990,34 @@ it.live("launching a thread approves the runtime", () =>
   scenario({ approvals: {} }, ({ service, count }) =>
     Effect.gen(function* () {
       const writes = yield* RuntimeStartApprovalWrites.RuntimeStartApprovalWrites;
-      yield* writes.withLaunchApproval(projectId, Effect.void);
+      yield* writes.withLaunchApproval({ projectId }, Effect.void);
       assert.equal((yield* service.ensureReady({ projectId }))?.runtimeId, runtimeId);
       assert.equal(yield* count("starts"), 1);
+    }),
+  ),
+);
+
+it.live("a person acting in a host thread never approves the runtime", () =>
+  scenario({ approvals: {} }, ({ service, count }) =>
+    Effect.gen(function* () {
+      const writes = yield* RuntimeStartApprovalWrites.RuntimeStartApprovalWrites;
+      yield* writes.withClientCommandApproval(
+        { ...personMessage, threadId: hostThreadId } as OrchestrationV2Command,
+        Effect.void,
+      );
+      yield* writes.withClientCommandApproval(
+        {
+          type: "thread.create",
+          threadId: ThreadId.make("thread-new-host"),
+          projectId,
+          runIn: "host",
+        } as unknown as OrchestrationV2Command,
+        Effect.void,
+      );
+      yield* writes.withLaunchApproval({ projectId, runIn: "host" }, Effect.void);
+      yield* writes.withLaunchApproval({ projectId, threadId: hostThreadId }, Effect.void);
+      assert.equal(yield* reasonOf(service.ensureReady({ projectId })), "not-approved");
+      assert.equal(yield* count("starts"), 0);
     }),
   ),
 );

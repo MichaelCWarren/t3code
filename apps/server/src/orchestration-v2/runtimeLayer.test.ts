@@ -41,7 +41,9 @@ import {
   type OrchestrationV2Run,
   type OrchestrationV2ShellSnapshot,
   type OrchestrationV2RuntimeRequest,
+  PROJECT_RUNTIME_PRESETS,
   ProjectId,
+  type ProjectRuntimeId,
   ProviderDriverKind,
   ProviderInstanceId,
   ProviderSessionId,
@@ -101,7 +103,10 @@ import * as RuntimeLayer from "./runtimeLayer.ts";
 import * as PreviewPortForward from "../preview/PreviewPortForward.ts";
 import * as RuntimeServiceTestkit from "../projectRuntimes/RuntimeService.testkit.ts";
 import { RuntimeProviderUnsupportedError } from "../projectRuntimes/sessions/errors.ts";
-import { RuntimeSessions } from "../projectRuntimes/sessions/RuntimeSessions.ts";
+import {
+  RuntimeSessions,
+  sharedProviderSessionId,
+} from "../projectRuntimes/sessions/RuntimeSessions.ts";
 import { shellStreamItemFromThreadShell } from "./ShellStream.ts";
 import { CodexProviderCapabilitiesV2 } from "./Adapters/CodexAdapterV2.ts";
 import * as ThreadManagementService from "./ThreadManagementService.ts";
@@ -118,6 +123,7 @@ import * as ResourceCleanupService from "./ResourceCleanupService.ts";
 import * as ThreadLaunchService from "./ThreadLaunchService.ts";
 import * as CommandReceiptStore from "./CommandReceiptStore.ts";
 import * as IdAllocator from "@t3tools/provider-core/server/IdAllocator";
+import { makeSubagentChildThread } from "@t3tools/provider-core/server/subagentProjection";
 import * as ThreadCommandExecutor from "./ThreadCommandExecutor.ts";
 import * as DelegatedTaskQuestionReactor from "./DelegatedTaskQuestionReactor.ts";
 import type * as ProviderAdapter from "@t3tools/provider-core/server/ProviderAdapter";
@@ -3089,6 +3095,165 @@ it.layer(layerTest)("OrchestrationV2LayerLive lifecycle", (it) => {
     }),
   );
 
+  it.effect("keeps a thread's runIn from create through every read, and lets a fork clear it", () =>
+    Effect.gen(function* () {
+      const orchestrator = yield* Orchestrator.OrchestratorV2;
+      const eventSink = yield* EventSink.EventSinkV2;
+      const projectId = ProjectId.make("runtime-layer-run-in-project");
+      const threadId = ThreadId.make("runtime-layer-run-in-thread");
+      yield* seedProject({
+        projectId,
+        title: "Run in project",
+        workspaceRoot: "/workspace/run-in",
+        defaultModelSelection: null,
+        createdAt: "2026-09-07T00:00:00.000Z",
+      });
+      yield* orchestrator.dispatch({
+        type: "thread.create",
+        createdBy: "user",
+        creationSource: "web",
+        commandId: CommandId.make("runtime-layer-run-in-create"),
+        threadId,
+        projectId,
+        title: "Host thread",
+        modelSelection,
+        runtimeMode: "full-access",
+        interactionMode: "default",
+        branch: null,
+        worktreePath: null,
+        runIn: "host",
+      });
+      const now = yield* DateTime.now;
+      const runId = RunId.make("runtime-layer-run-in-run");
+      yield* eventSink.write({
+        events: [
+          {
+            id: EventId.make("runtime-layer-run-in-run-created"),
+            type: "run.created",
+            threadId,
+            runId,
+            occurredAt: now,
+            payload: {
+              id: runId,
+              threadId,
+              ordinal: 1,
+              providerInstanceId: modelSelection.instanceId,
+              modelSelection,
+              providerThreadId: null,
+              userMessageId: MessageId.make("runtime-layer-run-in-message"),
+              rootNodeId: null,
+              activeAttemptId: null,
+              status: "completed",
+              requestedAt: now,
+              startedAt: now,
+              completedAt: now,
+              checkpointId: null,
+              contextHandoffId: null,
+            },
+          },
+        ],
+      });
+
+      assert.equal((yield* orchestrator.getThreadProjection(threadId)).thread.runIn, "host");
+      assert.equal(
+        (yield* orchestrator.getShellSnapshot()).threads.find((thread) => thread.id === threadId)
+          ?.runIn,
+        "host",
+      );
+      assert.equal((yield* orchestrator.getThreadShell(threadId))?.runIn, "host");
+
+      const forkThreadId = ThreadId.make("runtime-layer-run-in-fork");
+      yield* orchestrator.dispatch({
+        type: "thread.fork",
+        commandId: CommandId.make("runtime-layer-run-in-fork"),
+        sourceThreadId: threadId,
+        targetThreadId: forkThreadId,
+        sourcePoint: { type: "run", runId },
+        createdBy: "user",
+        creationSource: "web",
+        runIn: null,
+      });
+      assert.isFalse("runIn" in (yield* orchestrator.getThreadProjection(forkThreadId)).thread);
+    }),
+  );
+
+  it.effect("a host thread's delegated tasks and provider subagents are host threads", () =>
+    Effect.gen(function* () {
+      const orchestrator = yield* Orchestrator.OrchestratorV2;
+      const parentThreadId = ThreadId.make("runtime-layer-run-in-delegate-parent");
+      const projectId = ProjectId.make("runtime-layer-run-in-delegate-project");
+      yield* seedProject({
+        projectId,
+        title: "Run in delegate project",
+        workspaceRoot: "/workspace/run-in-delegate",
+        defaultModelSelection: null,
+        createdAt: "2026-09-07T00:00:00.000Z",
+      });
+      yield* orchestrator.dispatch({
+        type: "thread.create",
+        createdBy: "user",
+        creationSource: "web",
+        commandId: CommandId.make("runtime-layer-run-in-delegate-create"),
+        threadId: parentThreadId,
+        projectId,
+        title: "Host parent",
+        modelSelection,
+        runtimeMode: "full-access",
+        interactionMode: "default",
+        branch: null,
+        worktreePath: null,
+        runIn: "host",
+      });
+      yield* orchestrator.dispatch({
+        type: "message.dispatch",
+        createdBy: "user",
+        creationSource: "web",
+        commandId: CommandId.make("runtime-layer-run-in-delegate-first"),
+        threadId: parentThreadId,
+        messageId: MessageId.make("runtime-layer-run-in-delegate-first"),
+        text: "Delegate the research.",
+        attachments: [],
+        dispatchMode: { type: "start_immediately" },
+      });
+      const parent = yield* orchestrator.getThreadProjection(parentThreadId);
+      const parentRun = parent.runs[0]!;
+      yield* orchestrator.dispatch({
+        type: "delegated_task.request",
+        createdBy: "agent",
+        creationSource: "mcp",
+        commandId: CommandId.make("runtime-layer-run-in-delegate-task"),
+        parentThreadId,
+        parentRunId: parentRun.id,
+        parentNodeId: parentRun.rootNodeId!,
+        task: "Research the sources.",
+        modelSelection,
+        runtimeMode: "full-access",
+        interactionMode: "default",
+        completionWake: "settled_only",
+      });
+      const delegatedThreadId = (yield* orchestrator.getThreadProjection(parentThreadId))
+        .subagents[0]!.childThreadId!;
+      assert.equal(
+        (yield* orchestrator.getThreadProjection(delegatedThreadId)).thread.runIn,
+        "host",
+      );
+
+      const providerSubagent = makeSubagentChildThread({
+        parentThread: parent.thread,
+        childThreadId: ThreadId.make("runtime-layer-run-in-provider-subagent"),
+        parentNodeId: parentRun.rootNodeId!,
+        activeProviderThreadId: null,
+        providerInstanceId: modelSelection.instanceId,
+        modelSelection,
+        title: "Provider subagent",
+        now: parent.thread.createdAt,
+        createdBy: "agent",
+        creationSource: "provider",
+      });
+      assert.equal(providerSubagent.runIn, "host");
+    }),
+  );
+
   it.effect("applies lifecycle commands idempotently and emits archive/removal shell deltas", () =>
     Effect.gen(function* () {
       const orchestrator = yield* Orchestrator.OrchestratorV2;
@@ -5744,6 +5909,70 @@ it.layer(layerProviderUnsupportedInRuntime)("runtime failures at dispatch", (it)
       const error = settled.turnItems.find((item) => item.type === "error");
       if (error?.type !== "error") throw new Error("Expected the runtime error on the run");
       assert.equal(error.failure.code, "t3_runtime_provider_unsupported");
+    }),
+  );
+});
+
+const layerRuntimeTargetAvailable = layerTest.pipe(
+  Layer.provide(
+    Layer.succeed(RuntimeSessions, {
+      ...RuntimeSessions.defaultValue(),
+      target: ({ projectId }) =>
+        Effect.succeed({
+          projectId,
+          runtimeId: "dev" as ProjectRuntimeId,
+          projectRoot: "/project-root",
+          runtime: PROJECT_RUNTIME_PRESETS[0]!.runtime,
+        }),
+    }),
+  ),
+);
+
+it.layer(layerRuntimeTargetAvailable)("host thread provider sessions", (it) => {
+  it.effect("a host thread's provider thread gets the host session id", () =>
+    Effect.gen(function* () {
+      const orchestrator = yield* Orchestrator.OrchestratorV2;
+      const projectId = ProjectId.make("host-thread-session-project");
+      const threadId = ThreadId.make("host-thread-session");
+      yield* seedProject({
+        projectId,
+        title: "Runtime project",
+        workspaceRoot: "/tmp/t3-host-thread-session",
+        defaultModelSelection: null,
+        createdAt: DateTime.formatIso(yield* DateTime.now),
+      });
+      yield* orchestrator.dispatch({
+        type: "thread.create",
+        createdBy: "user",
+        creationSource: "web",
+        commandId: CommandId.make(`${threadId}:create`),
+        threadId,
+        projectId,
+        title: "Host thread",
+        modelSelection,
+        runtimeMode: "full-access",
+        interactionMode: "default",
+        branch: null,
+        worktreePath: null,
+        runIn: "host",
+      });
+      yield* orchestrator.dispatch({
+        type: "message.dispatch",
+        createdBy: "user",
+        creationSource: "web",
+        commandId: CommandId.make(`${threadId}:message`),
+        threadId,
+        messageId: MessageId.make(`${threadId}:message`),
+        text: "Start work.",
+        attachments: [],
+        dispatchMode: { type: "start_immediately" },
+      });
+
+      const projection = yield* orchestrator.getThreadProjection(threadId);
+      assert.equal(
+        projection.providerThreads[0]?.providerSessionId,
+        sharedProviderSessionId(modelSelection.instanceId, undefined),
+      );
     }),
   );
 });

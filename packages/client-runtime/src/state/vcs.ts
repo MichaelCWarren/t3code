@@ -1,6 +1,7 @@
 import {
   type EnvironmentId,
   type ThreadId,
+  type ThreadRunIn,
   type VcsListRefsInput,
   type VcsListRefsResult,
   type VcsRefreshStatusResponse,
@@ -33,6 +34,13 @@ import {
 } from "../rpc/client.ts";
 import { type AtomCommand, followStreamInEnvironment, runAtomCommand } from "./runtime.ts";
 import { vcsCommandConcurrency, vcsCommandScheduler } from "./vcsCommandScheduler.ts";
+import {
+  createVcsPlacementThreads,
+  vcsPlacementInput,
+  vcsPlacementKey,
+  type VcsRunIn,
+  type VcsThread,
+} from "./vcsPlacement.ts";
 import {
   invalidateCachedVcsRefs,
   invalidateCachedVcsRefsIfChanged,
@@ -291,14 +299,19 @@ export function createVcsEnvironmentAtoms<R, E>(
    * per-environment family can be collected between lookups, dropping every
    * cached page atom and collapsing paginated ref lists mid-scroll.
    */
+  const placementThreads = createVcsPlacementThreads();
   const listRefsFamily = Atom.family((key: string) => {
-    const [environmentId, input] = JSON.parse(key) as [EnvironmentId, VcsListRefsInput];
+    const [environmentId, input, runIn] = JSON.parse(key) as [
+      EnvironmentId,
+      Omit<VcsListRefsInput, "threadId" | "runIn">,
+      VcsRunIn,
+    ];
     return runtime
       .atom((get) => {
         const state = get(vcsRefsCacheStateAtom({ environmentId }));
         return cachedVcsRefsChanges(
           environmentId,
-          input,
+          placementThreads.withPlacement(environmentId, input.cwd, runIn, input),
           state.revision,
           state.persistedCacheReadable,
         );
@@ -310,8 +323,12 @@ export function createVcsEnvironmentAtoms<R, E>(
   });
   const listRefs = (target: {
     readonly environmentId: EnvironmentId;
-    readonly input: VcsListRefsInput;
-  }) => listRefsFamily(JSON.stringify([target.environmentId, target.input]));
+    readonly input: Omit<VcsListRefsInput, "threadId" | "runIn">;
+    readonly thread?: VcsThread | null;
+  }) => {
+    const runIn = placementThreads.remember(target.environmentId, target.input.cwd, target.thread);
+    return listRefsFamily(JSON.stringify([target.environmentId, target.input, runIn]));
+  };
   const invalidateRefs = (target: VcsRefsTarget, registry: AtomRegistry.AtomRegistry) =>
     invalidateCachedVcsRefs(registry, {
       environmentId: target.environmentId,
@@ -351,8 +368,6 @@ export function createVcsEnvironmentAtoms<R, E>(
     includeRemote: mode.startsWith("full:"),
     includeFiles: mode.endsWith(":files"),
   });
-  const statusKey = (environmentId: EnvironmentId, cwd: string) =>
-    JSON.stringify([environmentId, cwd]);
   type StatusModeState = {
     readers: number;
     remote: number;
@@ -423,22 +438,26 @@ export function createVcsEnvironmentAtoms<R, E>(
   const statusStream = createEnvironmentSubscriptionAtomFamily(runtime, {
     label: "environment-data:vcs:status",
     idleTtlMs: VCS_STATUS_IDLE_TTL_MS,
-    subscribe: ({ cwd }: { readonly cwd: string }) =>
+    subscribe: ({ cwd, runIn }: { readonly cwd: string; readonly runIn: VcsRunIn }) =>
       Stream.unwrap(
         Effect.gen(function* () {
           const registry = yield* AtomRegistry.AtomRegistry;
           const supervisor = yield* EnvironmentSupervisor.EnvironmentSupervisor;
-          const key = statusKey(supervisor.target.environmentId, cwd);
+          const { environmentId } = supervisor.target;
+          const key = vcsPlacementKey(environmentId, cwd, runIn);
           const state = statusModeFor(registry, key);
           return SubscriptionRef.changes(state.desiredMode).pipe(
             Stream.changes,
             Stream.switchMap((mode) => {
               const { includeRemote, includeFiles } = decodeStatusMode(mode);
-              return subscribe(WS_METHODS.subscribeVcsStatus, {
-                cwd,
-                ...(includeRemote ? {} : { includeRemote: false }),
-                omitWorkingTreeFiles: !includeFiles,
-              });
+              return subscribe(
+                WS_METHODS.subscribeVcsStatus,
+                placementThreads.withPlacement(environmentId, cwd, runIn, {
+                  cwd,
+                  ...(includeRemote ? {} : { includeRemote: false }),
+                  omitWorkingTreeFiles: !includeFiles,
+                }),
+              );
             }),
             Stream.mapAccum(
               () => null as VcsStatusResult | null,
@@ -469,8 +488,8 @@ export function createVcsEnvironmentAtoms<R, E>(
   });
   const statusReader = Atom.family((presenceKey: string) => {
     const [, key] = JSON.parse(presenceKey) as [StatusMode, string];
-    const [environmentId, cwd] = JSON.parse(key) as [EnvironmentId, string];
-    const stream = statusStream({ environmentId, input: { cwd } });
+    const [environmentId, cwd, runIn] = JSON.parse(key) as [EnvironmentId, string, VcsRunIn];
+    const stream = statusStream({ environmentId, input: { cwd, runIn } });
     return Atom.transform(
       stream,
       (get) => {
@@ -481,6 +500,15 @@ export function createVcsEnvironmentAtoms<R, E>(
     ).pipe(Atom.withLabel(`environment-data:vcs:status:${presenceKey}`));
   });
 
+  const branchStream = createEnvironmentSubscriptionAtomFamily(runtime, {
+    label: "environment-data:vcs:branch",
+    idleTtlMs: VCS_STATUS_IDLE_TTL_MS,
+    subscribe: (
+      { cwd, runIn }: { readonly cwd: string; readonly runIn: VcsRunIn },
+      environmentId,
+    ) => subscribeVcsBranch(placementThreads.withPlacement(environmentId, cwd, runIn, { cwd })),
+  });
+
   return {
     listRefs,
     // An uncached read for decisions that must match the repository now, not
@@ -489,12 +517,24 @@ export function createVcsEnvironmentAtoms<R, E>(
       label: "environment-data:vcs:read-refs",
       tag: WS_METHODS.vcsListRefs,
     }),
-    branch: createEnvironmentSubscriptionAtomFamily(runtime, {
-      label: "environment-data:vcs:branch",
-      idleTtlMs: VCS_STATUS_IDLE_TTL_MS,
-      subscribe: (input: EnvironmentRpcInput<typeof WS_METHODS.subscribeVcsBranch>) =>
-        subscribeVcsBranch(input),
-    }),
+    branch: (target: {
+      readonly environmentId: EnvironmentId;
+      readonly input: Omit<
+        EnvironmentRpcInput<typeof WS_METHODS.subscribeVcsBranch>,
+        "threadId" | "runIn"
+      >;
+      readonly thread?: VcsThread | null;
+    }) => {
+      const runIn = placementThreads.remember(
+        target.environmentId,
+        target.input.cwd,
+        target.thread,
+      );
+      return branchStream({
+        environmentId: target.environmentId,
+        input: { cwd: target.input.cwd, runIn },
+      });
+    },
     refreshBranch: createEnvironmentRpcCommand(runtime, {
       label: "environment-data:vcs:refresh-branch",
       tag: WS_METHODS.vcsRefreshBranch,
@@ -504,9 +544,18 @@ export function createVcsEnvironmentAtoms<R, E>(
     }),
     status: (target: {
       readonly environmentId: EnvironmentId;
-      readonly input: EnvironmentRpcInput<typeof WS_METHODS.subscribeVcsStatus>;
+      readonly input: Omit<
+        EnvironmentRpcInput<typeof WS_METHODS.subscribeVcsStatus>,
+        "threadId" | "runIn"
+      >;
+      readonly thread?: VcsThread | null;
     }) => {
-      const key = statusKey(target.environmentId, target.input.cwd);
+      const runIn = placementThreads.remember(
+        target.environmentId,
+        target.input.cwd,
+        target.thread,
+      );
+      const key = vcsPlacementKey(target.environmentId, target.input.cwd, runIn);
       const mode = encodeStatusMode(
         target.input.includeRemote !== false,
         target.input.omitWorkingTreeFiles === false,
@@ -532,9 +581,15 @@ export function createVcsEnvironmentAtoms<R, E>(
     refreshLocalStatusForPicker: createEnvironmentRpcCommand(runtime, {
       label: "environment-data:vcs:refresh-local-status-for-picker",
       tag: WS_METHODS.vcsRefreshStatus,
-      execute: (input: { readonly cwd: string; readonly omitResult?: boolean }) =>
+      execute: (input: {
+        readonly cwd: string;
+        readonly threadId?: ThreadId | undefined;
+        readonly runIn?: ThreadRunIn | undefined;
+        readonly omitResult?: boolean;
+      }) =>
         requestGuarded(WS_METHODS.vcsRefreshStatus, {
           cwd: input.cwd,
+          ...vcsPlacementInput({ id: input.threadId, runIn: input.runIn }),
           localOnly: true,
           omitResult: input.omitResult ?? true,
         }),
@@ -590,6 +645,7 @@ export function createVcsEnvironmentAtoms<R, E>(
 
 export * from "./gitActions.ts";
 export * from "./vcsAction.ts";
+export * from "./vcsPlacement.ts";
 export * from "./vcsRef.ts";
 export * from "./vcsStatusRevalidation.ts";
 

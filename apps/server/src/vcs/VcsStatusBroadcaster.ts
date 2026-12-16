@@ -39,6 +39,7 @@ import { resolveProjectSettings } from "@t3tools/shared/projectSettings";
 import * as BackgroundPolicy from "../background/BackgroundPolicy.ts";
 import * as GitWorkflowService from "../git/GitWorkflowService.ts";
 import * as ProjectStore from "../orchestration-v2/ProjectStore.ts";
+import { BackgroundGit, GitOnHost } from "../projectRuntimes/git/RuntimeGitRouter.ts";
 import * as ServerSettings from "../serverSettings.ts";
 import type * as GitVcsDriver from "./GitVcsDriver.ts";
 import { VcsAutomaticFetchInterval } from "./VcsAutomaticFetchInterval.ts";
@@ -367,8 +368,7 @@ const normalizeCwd = (cwd: string) =>
     Effect.orElseSucceed(() => cwd),
   );
 
-/** @public */
-export const make = Effect.gen(function* () {
+const makePlacement = Effect.gen(function* () {
   const automaticFetchInterval = yield* VcsAutomaticFetchInterval;
   const autoPullPolicy = yield* VcsAutoPullPolicy;
   const workflow = yield* GitWorkflowService.GitWorkflowService;
@@ -1664,18 +1664,116 @@ export const make = Effect.gen(function* () {
       }),
     );
 
+  const holds = (rawCwd: string) =>
+    Effect.zipWith(withFileSystem(normalizeCwd(rawCwd)), Ref.get(cacheRef), (cwd, cache) =>
+      cache.has(cwd),
+    );
+
+  return {
+    holds,
+    service: VcsStatusBroadcaster.of({
+      streamBranchStatus,
+      refreshBranchStatus,
+      streamBranchChanges: Stream.fromPubSub(branchChangesPubSub).pipe(
+        Stream.map(({ cwd, refName }) => ({ cwd, refName })),
+      ),
+      getStatus,
+      refreshLocalStatus,
+      refreshAfterCheckout,
+      refreshStatus: shareQueuedRefreshStatus,
+      refreshPullRequestStatus,
+      streamStatus,
+    }),
+  };
+});
+
+/**
+ * Host threads and project-default callers get separate state for one checkout, so neither
+ * placement runs git, polls or caches for the other.
+ * @public
+ */
+export const make = Effect.gen(function* () {
+  const projectDefault = yield* makePlacement;
+  const host = yield* makePlacement;
+  type Service = VcsStatusBroadcaster["Service"];
+
+  const route = <A, E, R>(run: (service: Service) => Effect.Effect<A, E, R>) =>
+    Effect.service(GitOnHost).pipe(
+      Effect.flatMap((onHost) => run((onHost ? host : projectDefault).service)),
+    );
+  // Read when the stream is drained, not when it is built.
+  const routeStream = <A, E, R>(run: (service: Service) => Stream.Stream<A, E, R>) =>
+    Stream.unwrap(
+      Effect.service(GitOnHost).pipe(
+        Effect.map((onHost) => run((onHost ? host : projectDefault).service)),
+      ),
+    );
+
+  // Edits to the working tree are not watched, so the other placement hears about them only
+  // here, and only if it already watches the checkout.
+  const refreshBothPlacements = Effect.fn("VcsStatusBroadcaster.refreshBothPlacements")(function* <
+    A,
+    E,
+    E2,
+  >(
+    run: (service: Service, cwd: string) => Effect.Effect<A, E>,
+    cwd: string,
+    runOther?: (service: Service, cwd: string) => Effect.Effect<unknown, E2>,
+  ) {
+    const onHost = yield* Effect.service(GitOnHost);
+    const own = onHost ? host : projectDefault;
+    const other = onHost ? projectDefault : host;
+    const runOnOther: (service: Service, cwd: string) => Effect.Effect<unknown, E | E2> =
+      runOther ?? run;
+    const refreshOther = other.holds(cwd).pipe(
+      Effect.flatMap((held) =>
+        held
+          ? runOnOther(other.service, cwd).pipe(
+              Effect.provideService(GitOnHost, !onHost),
+              Effect.provideService(BackgroundGit, true),
+            )
+          : Effect.void,
+      ),
+      Effect.ignoreCause({ log: true }),
+    );
+    const [result] = yield* Effect.all([run(own.service, cwd), refreshOther], { concurrency: 2 });
+    return result;
+  });
+
   return VcsStatusBroadcaster.of({
-    streamBranchStatus,
-    refreshBranchStatus,
-    streamBranchChanges: Stream.fromPubSub(branchChangesPubSub).pipe(
-      Stream.map(({ cwd, refName }) => ({ cwd, refName })),
+    streamBranchStatus: (input) => routeStream((service) => service.streamBranchStatus(input)),
+    refreshBranchStatus: Effect.fn("VcsStatusBroadcaster.refreshBranchStatus")((input) =>
+      route((service) => service.refreshBranchStatus(input)),
     ),
-    getStatus,
-    refreshLocalStatus,
-    refreshAfterCheckout,
-    refreshStatus: shareQueuedRefreshStatus,
-    refreshPullRequestStatus,
-    streamStatus,
+    streamBranchChanges: Stream.merge(
+      projectDefault.service.streamBranchChanges,
+      host.service.streamBranchChanges,
+    ),
+    getStatus: Effect.fn("VcsStatusBroadcaster.getStatus")((input) =>
+      route((service) => service.getStatus(input)),
+    ),
+    refreshLocalStatus: Effect.fn("VcsStatusBroadcaster.refreshLocalStatus")((cwd) =>
+      refreshBothPlacements((service, path) => service.refreshLocalStatus(path), cwd),
+    ),
+    // The other placement gets local status only: one remote fetch serves the shared .git.
+    refreshAfterCheckout: Effect.fn("VcsStatusBroadcaster.refreshAfterCheckout")((cwd) =>
+      refreshBothPlacements(
+        (service, path) => service.refreshAfterCheckout(path),
+        cwd,
+        (service, path) => service.refreshLocalStatus(path),
+      ),
+    ),
+    refreshStatus: Effect.fn("VcsStatusBroadcaster.refreshStatus")((cwd, options) =>
+      refreshBothPlacements(
+        (service, path) => service.refreshStatus(path, options),
+        cwd,
+        (service, path) => service.refreshLocalStatus(path),
+      ),
+    ),
+    refreshPullRequestStatus: Effect.fn("VcsStatusBroadcaster.refreshPullRequestStatus")((cwd) =>
+      refreshBothPlacements((service, path) => service.refreshPullRequestStatus(path), cwd),
+    ),
+    streamStatus: (input) => routeStream((service) => service.streamStatus(input)),
   });
 });
 

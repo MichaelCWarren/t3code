@@ -20,6 +20,7 @@ import type {
   OrchestrationMessageContext,
   ReviewDiffFileStat,
   ReviewDiffPreviewSource,
+  ThreadId,
 } from "@t3tools/contracts";
 import { RegistryContext, useAtomValue } from "@effect/atom-react";
 import * as AsyncResult from "effect/reactivity/AsyncResult";
@@ -149,6 +150,7 @@ export function useReviewDiffData(input: {
   readonly threadKey: string | null;
   readonly environmentId: EnvironmentId | undefined;
   readonly cwd: string | null;
+  readonly threadId: ThreadId;
   readonly selectedSection: ReviewSectionItem | null;
   readonly draftMessage: string;
   readonly draftContext: OrchestrationMessageContext | undefined;
@@ -184,7 +186,7 @@ export function useReviewDiffData(input: {
     [sectionDiff, repositoryFolder, repositoryFolders],
   );
   const registry = useContext(RegistryContext);
-  const { environmentId, cwd } = input;
+  const { environmentId, cwd, threadId } = input;
   const scope = JSON.stringify([environmentId, cwd, lazySource?.kind, source?.baseRef]);
   const hideTestFilesPreference = useHideTestFilesPreference();
   const { hideTestFiles } = hideTestFilesPreference;
@@ -212,9 +214,10 @@ export function useReviewDiffData(input: {
                   input: {
                     cacheKey: scope,
                     // Newer preview revisions refresh patches read under an older one.
-                    preview: { cwd, sourceKind: lazySource.kind },
+                    preview: { cwd, threadId, sourceKind: lazySource.kind },
                     request: {
                       cwd,
+                      threadId,
                       ...(lazySource.baseRef ? { baseRef: lazySource.baseRef } : {}),
                       ...(lazySource.mergeBase ? { mergeBase: lazySource.mergeBase } : {}),
                       file: {
@@ -228,7 +231,7 @@ export function useReviewDiffData(input: {
                 })
               : null,
           ),
-    [environmentId, cwd, lazySource, indices, scope],
+    [environmentId, cwd, threadId, lazySource, indices, scope],
   );
   const parsedQuery = useMemo(
     () =>

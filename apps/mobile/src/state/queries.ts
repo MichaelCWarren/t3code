@@ -11,7 +11,12 @@ import { foldPullRequestCompletionSearch } from "@t3tools/shared/pullRequestComp
 import { resolveFilesystemReadAccess } from "@t3tools/client-runtime/state/filesystem";
 import { environmentSession } from "./session";
 import { useEnvironmentPresentation } from "./presentation";
-import { mergeBranchRefPages, type VcsRefTarget } from "@t3tools/client-runtime/state/vcs";
+import {
+  mergeBranchRefPages,
+  type VcsRefTarget,
+  type VcsThread,
+  vcsPlacementInput,
+} from "@t3tools/client-runtime/state/vcs";
 import type {
   EnvironmentId,
   OrchestrationV2ProjectedTurnItem,
@@ -336,12 +341,14 @@ export function useBranches(input: {
   readonly environmentId: EnvironmentId | null;
   readonly cwd: string | null;
   readonly query?: string | null;
+  readonly thread?: VcsThread | null;
 }) {
   const query = trimAsciiWhitespace(input.query ?? "");
   return useEnvironmentQuery(
     input.environmentId !== null && input.cwd !== null
       ? vcsEnvironment.listRefs({
           environmentId: input.environmentId,
+          thread: input.thread,
           input: {
             cwd: input.cwd,
             ...(query.length > 0 ? { query } : {}),
@@ -358,9 +365,18 @@ export function usePaginatedBranches(
   const resolve = useMessages();
   const query = trimAsciiWhitespace(target.query ?? "");
   const { refKind } = target;
+  const threadId = target.thread?.id;
+  const threadRunIn = target.thread?.runIn;
   const targetKey =
     target.environmentId !== null && target.cwd !== null
-      ? JSON.stringify([target.environmentId, target.cwd, query, refKind])
+      ? JSON.stringify([
+          target.environmentId,
+          target.cwd,
+          query,
+          refKind,
+          threadId ?? null,
+          threadRunIn ?? null,
+        ])
       : null;
   const [pagination, setPagination] = useState<{
     readonly targetKey: string | null;
@@ -376,6 +392,7 @@ export function usePaginatedBranches(
         ? cursors.map((cursor) =>
             vcsEnvironment.listRefs({
               environmentId: target.environmentId!,
+              thread: threadId === undefined ? null : { id: threadId, runIn: threadRunIn },
               input: {
                 cwd: target.cwd!,
                 ...(query.length > 0 ? { query } : {}),
@@ -386,7 +403,7 @@ export function usePaginatedBranches(
             }),
           )
         : [],
-    [target.environmentId, target.cwd, query, refKind, cursors],
+    [target.environmentId, target.cwd, threadId, threadRunIn, query, refKind, cursors],
   );
   const pagesAtom = useMemo(
     () =>
@@ -473,7 +490,9 @@ export function usePaginatedBranches(
   };
 }
 
-export function useComposerPathSearch(target: ComposerPathSearchTarget) {
+export function useComposerPathSearch(
+  target: ComposerPathSearchTarget & { readonly thread?: VcsThread | null },
+) {
   const resolve = useMessages();
   const query = normalizeComposerPathSearchQuery(target.query);
   const normalizedTarget = { environmentId: target.environmentId, cwd: target.cwd, query };
@@ -502,6 +521,7 @@ export function useComposerPathSearch(target: ComposerPathSearchTarget) {
           environmentId: debouncedTarget.environmentId,
           input: {
             cwd: debouncedTarget.cwd,
+            ...vcsPlacementInput(target.thread),
             query: debouncedTarget.query.slice(0, 256).replace(/[\uD800-\uDBFF]$/, ""),
             limit: COMPOSER_PATH_SEARCH_LIMIT,
           },

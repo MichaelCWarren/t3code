@@ -13,6 +13,7 @@ import {
   type RuntimeMode,
   type ServerSettings,
   type ThreadId,
+  type ThreadRunIn,
 } from "@t3tools/contracts";
 import type * as ProviderAdapter from "@t3tools/provider-core/server/ProviderAdapter";
 import * as HostProcess from "@t3tools/shared/HostProcess";
@@ -202,6 +203,7 @@ export const createThread = (input: {
   readonly projectId: ProjectId;
   readonly worktreePath?: string | null;
   readonly runtimeMode?: RuntimeMode;
+  readonly runIn?: ThreadRunIn;
 }) =>
   Effect.flatMap(Orchestrator.OrchestratorV2, (orchestrator) =>
     orchestrator.dispatch({
@@ -215,6 +217,7 @@ export const createThread = (input: {
       interactionMode: "default",
       branch: null,
       worktreePath: input.worktreePath ?? null,
+      ...(input.runIn === undefined ? {} : { runIn: input.runIn }),
       createdBy: "user",
       creationSource: "web",
     }),

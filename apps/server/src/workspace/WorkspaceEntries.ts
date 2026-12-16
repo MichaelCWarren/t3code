@@ -29,6 +29,7 @@ import { isExplicitRelativePath, isNetworkPath, isWindowsAbsolutePath } from "@t
 import { PATH_QUERY_PREFIX_PATTERN } from "@t3tools/shared/searchRanking";
 
 import { expandHomePath } from "@t3tools/provider-core/server/pathExpansion";
+import { BackgroundGit, GitOnHost } from "../projectRuntimes/git/RuntimeGitRouter.ts";
 import * as VcsProcess from "../vcs/VcsProcess.ts";
 import * as WorkspacePaths from "./WorkspacePaths.ts";
 import * as WorkspaceSearchIndex from "./WorkspaceSearchIndex.ts";
@@ -204,13 +205,30 @@ export const make = Effect.gen(function* () {
     lastSearchedAt.set(indexKey, now);
   };
 
+  const placedIndexKey = (cwd: string, variant: WorkspaceSearchIndex.WorkspaceSearchIndexVariant) =>
+    Effect.map(Effect.service(GitOnHost), (onHost) =>
+      WorkspaceSearchIndex.workspaceSearchIndexKey(cwd, variant, onHost),
+    );
+
   const refresh: WorkspaceEntries["Service"]["refresh"] = Effect.fn("WorkspaceEntries.refresh")(
     function* (cwd, mode) {
       const normalizedCwd = yield* normalizeWorkspaceRoot(cwd).pipe(
         Effect.orElseSucceed(() => cwd),
       );
-      for (const variant of WorkspaceSearchIndex.WORKSPACE_SEARCH_INDEX_VARIANTS) {
-        const indexKey = WorkspaceSearchIndex.workspaceSearchIndexKey(normalizedCwd, variant);
+      const callerOnHost = yield* GitOnHost;
+      const callerBackground = yield* BackgroundGit;
+      const placedVariants = WorkspaceSearchIndex.WORKSPACE_SEARCH_INDEX_VARIANTS.flatMap(
+        (variant) => [
+          { variant, onHost: false },
+          { variant, onHost: true },
+        ],
+      );
+      for (const { variant, onHost } of placedVariants) {
+        const indexKey = WorkspaceSearchIndex.workspaceSearchIndexKey(
+          normalizedCwd,
+          variant,
+          onHost,
+        );
         if (!(yield* RcMap.has(workspaceSearchIndexes.rcMap, indexKey))) {
           continue;
         }
@@ -239,6 +257,7 @@ export const make = Effect.gen(function* () {
           yield* searchIndex.refresh(mode);
         }).pipe(
           Effect.provide(workspaceSearchIndexes.get(indexKey)),
+          Effect.provideService(BackgroundGit, callerBackground || onHost !== callerOnHost),
           Effect.catchTags({
             WorkspaceSearchIndexCreateFailed: recoverRefreshFailure,
             WorkspaceSearchIndexRefreshFailed: recoverRefreshFailure,
@@ -321,7 +340,7 @@ export const make = Effect.gen(function* () {
     function* (input) {
       const normalizedCwd = yield* normalizeWorkspaceRoot(input.cwd);
       const normalizedQuery = input.query.trim().replace(PATH_QUERY_PREFIX_PATTERN, "");
-      const indexKey = WorkspaceSearchIndex.workspaceSearchIndexKey(normalizedCwd, "paths");
+      const indexKey = yield* placedIndexKey(normalizedCwd, "paths");
       markSearched(indexKey, yield* Clock.currentTimeMillis);
       const result = yield* Effect.gen(function* () {
         const searchIndex = yield* WorkspaceSearchIndex.WorkspaceSearchIndex;
@@ -424,7 +443,7 @@ export const make = Effect.gen(function* () {
     "WorkspaceEntries.searchContents",
   )(function* (input) {
     const normalizedCwd = yield* normalizeWorkspaceRoot(input.cwd);
-    const indexKey = WorkspaceSearchIndex.workspaceSearchIndexKey(normalizedCwd, "content");
+    const indexKey = yield* placedIndexKey(normalizedCwd, "content");
     markSearched(indexKey, yield* Clock.currentTimeMillis);
     return yield* Effect.gen(function* () {
       const searchIndex = yield* WorkspaceSearchIndex.WorkspaceSearchIndex;
@@ -711,7 +730,7 @@ export const make = Effect.gen(function* () {
           truncated: false,
         };
       }
-      const indexKey = WorkspaceSearchIndex.workspaceSearchIndexKey(normalizedCwd, "paths");
+      const indexKey = yield* placedIndexKey(normalizedCwd, "paths");
       markSearched(indexKey, yield* Clock.currentTimeMillis);
       return yield* Effect.gen(function* () {
         const searchIndex = yield* WorkspaceSearchIndex.WorkspaceSearchIndex;

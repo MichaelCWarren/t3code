@@ -11,6 +11,7 @@ import { vi } from "vite-plus/test";
 
 import * as ServerConfig from "../config.ts";
 import * as HostProcess from "@t3tools/shared/HostProcess";
+import { GitOnHost } from "../projectRuntimes/git/RuntimeGitRouter.ts";
 import * as VcsProcess from "../vcs/VcsProcess.ts";
 import * as WorkspaceEntries from "./WorkspaceEntries.ts";
 import * as WorkspacePaths from "./WorkspacePaths.ts";
@@ -444,6 +445,31 @@ it.layer(layerTest, { excludeTestServices: true })("WorkspaceEntries", (it) => {
           ([input]) => input.operation === "WorkspaceEntries.listWorktrees",
         );
         expect(listings).toHaveLength(1);
+      }),
+    );
+
+    it.effect("keeps an index's git in its placement when another placement refreshes it", () =>
+      Effect.gen(function* () {
+        const vcsProcess = yield* VcsProcess.VcsProcess;
+        const run = vcsProcess.run;
+        const indexPlacements: Array<boolean> = [];
+        vi.spyOn(vcsProcess, "run").mockImplementation((input) =>
+          Effect.gen(function* () {
+            if (input.operation.startsWith("WorkspaceSearchIndex.")) {
+              indexPlacements.push(yield* GitOnHost);
+            }
+            return yield* run(input);
+          }),
+        );
+        const cwd = yield* makeTempDir({ prefix: "t3code-workspace-placement-", git: true });
+
+        yield* searchWorkspaceEntries({ cwd, query: "a", limit: 10 }).pipe(
+          Effect.provideService(GitOnHost, true),
+        );
+        indexPlacements.length = 0;
+        yield* (yield* WorkspaceEntries.WorkspaceEntries).refresh(cwd);
+        expect(indexPlacements.length).toBeGreaterThan(0);
+        expect(new Set(indexPlacements)).toEqual(new Set([true]));
       }),
     );
 

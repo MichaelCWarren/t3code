@@ -14,7 +14,7 @@ import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
 import { AsyncResult, Atom } from "effect/reactivity";
 import { expect, it, vi } from "vite-plus/test";
-import { page } from "vite-plus/test/browser";
+import { page, userEvent } from "vite-plus/test/browser";
 
 const decodeIssueLink = Schema.decodeUnknownSync(ThreadIssueLink);
 const SCRATCH_ROOT = "/home/user/.t3/scratch";
@@ -26,6 +26,7 @@ const state = vi.hoisted(() => ({
   issues: [] as unknown[],
   configLoaded: true,
   hasServerThread: true,
+  runIn: undefined as "host" | undefined,
   statusAtom: null as unknown,
   refsAtom: null as unknown,
 }));
@@ -82,6 +83,7 @@ vi.mock(import("~/state/entities"), async (importOriginal) => {
           worktreePath: state.folder,
           branch: null,
           runtime: null,
+          runIn: state.runIn,
           pullRequests: state.pullRequests,
           issues: state.issues,
         };
@@ -116,6 +118,21 @@ vi.mock(import("~/state/entities"), async (importOriginal) => {
       )) as never,
   };
 });
+vi.mock(import("~/components/runtime/useProjectRuntime"), async (importOriginal) => ({
+  ...(await importOriginal()),
+  useProjectRuntime: (() => ({
+    runtimeId: "devbox",
+    displayName: "Devbox",
+    state: "running",
+    source: "manual",
+    since: "2026-12-01T00:00:00.000Z",
+    message: undefined,
+    progress: undefined,
+    pathCheck: undefined,
+    stoppedBy: undefined,
+    config: { displayName: "Devbox", stop: { command: "stop-devbox" } },
+  })) as never,
+}));
 vi.mock(import("~/state/session"), async (importOriginal) => {
   const actual = await importOriginal();
   const session = Atom.make(
@@ -200,6 +217,7 @@ function setup(input: {
   repo?: { currentBranch: string; refs: readonly VcsRef[] };
   workingTree?: { insertions: number; deletions: number };
   draftId?: DraftId;
+  runIn?: "host";
 }) {
   state.configLoaded = input.configLoaded ?? true;
   state.workspaceRoot = input.workspaceRoot;
@@ -207,6 +225,7 @@ function setup(input: {
   state.pullRequests = input.pullRequests ?? [];
   state.issues = input.issues ?? [];
   state.hasServerThread = input.hasServerThread ?? true;
+  state.runIn = input.runIn;
   state.statusAtom = input.repo
     ? Atom.make(
         AsyncResult.success({
@@ -440,4 +459,55 @@ it("lists a linked issue when the project root is not a repository", async () =>
   await expect
     .element(page.getByRole("link", { name: "Issue PROJ-7: Linked from a plain folder" }))
     .toBeInTheDocument();
+});
+
+it("lets an unsent draft choose Host, then shows only Host", async () => {
+  const draftId = DraftId.make("run-in-draft");
+  using fixture = setup({
+    workspaceRoot: "/work/repo",
+    folder: "/work/repo",
+    hasServerThread: false,
+    draftId,
+  });
+  useComposerDraftStore
+    .getState()
+    .setProjectDraftThreadId(
+      scopeProjectRef(threadRef.environmentId, ProjectId.make("project")),
+      draftId,
+      { threadId: threadRef.threadId },
+    );
+
+  await using _screen = await render(
+    <Panel fixture={fixture} draftId={draftId} draftEnvMode="local" />,
+  );
+
+  await page.getByRole("button", { name: /^Runtime: Devbox/ }).click();
+  await expect.element(page.getByRole("button", { name: "Stop" })).toBeInTheDocument();
+  await page.getByRole("group", { name: "Where this thread runs" }).getByText("Host").click();
+
+  expect(useComposerDraftStore.getState().getDraftSession(draftId)?.runIn).toBe("host");
+  await expect.element(page.getByRole("button", { name: "Stop" })).not.toBeInTheDocument();
+  await userEvent.keyboard("{Escape}");
+  await expect
+    .element(page.getByRole("button", { name: "Runs on the host" }))
+    .toHaveTextContent("Host");
+});
+
+it("shows a host server thread as Host with no choice and no runtime actions", async () => {
+  using fixture = setup({
+    workspaceRoot: "/work/repo",
+    folder: "/work/repo",
+    runIn: "host",
+  });
+
+  await using _screen = await render(<Panel fixture={fixture} />);
+
+  const row = page.getByRole("button", { name: "Runs on the host" });
+  await expect.element(row).toHaveTextContent("Host");
+  await row.click();
+  await expect.element(page.getByText("Open Runtime tab")).toBeInTheDocument();
+  await expect
+    .element(page.getByRole("group", { name: "Where this thread runs" }))
+    .not.toBeInTheDocument();
+  await expect.element(page.getByRole("button", { name: "Stop" })).not.toBeInTheDocument();
 });

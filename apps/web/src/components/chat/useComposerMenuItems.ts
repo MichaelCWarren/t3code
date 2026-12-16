@@ -1,4 +1,5 @@
 import { msg, useGT, useMessages } from "gt-react";
+import { scopeThreadRef } from "@t3tools/client-runtime/environment";
 import {
   legacyThreadPullRequestKey,
   threadPullRequestKeyOf,
@@ -28,6 +29,7 @@ import {
 import { formatProviderSkillDisplayName } from "@t3tools/shared/inlineSkills";
 
 import type { ComposerTrigger } from "../../composer-logic";
+import { useListingThread } from "../runtime/useProjectRuntime";
 import type { DraftId } from "../../composerDraftStore";
 import { basenameOfPath } from "../../pierre-icons";
 import {
@@ -147,11 +149,15 @@ export function useComposerMenuItems({
   const environmentIdentities = useEnvironmentIdentities();
   const environmentMachines = useEnvironmentMachines();
   const offersMachines = useAtomValue(offersLinkedEnvironmentsAtom(environmentId));
+  const listingThread = useListingThread(
+    activeThreadId === null ? null : scopeThreadRef(environmentId, activeThreadId),
+  );
   const workspaceEntries = useComposerPathSearch(
     {
       environmentId,
       cwd: isPathTrigger ? gitCwd : null,
       query: isPathTrigger ? pathTriggerQuery : null,
+      thread: listingThread,
     },
     messages,
   );

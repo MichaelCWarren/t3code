@@ -9,6 +9,7 @@ import {
   type T3ProjectFile,
   type ThreadGroup,
   type ThreadId,
+  type ThreadRunIn,
 } from "@t3tools/contracts";
 import { type AnyRouter, useRouter } from "@tanstack/react-router";
 import {
@@ -119,6 +120,8 @@ export function createNewThreadHandler(router: AnyRouter) {
        * never the project's ordinary draft, and an ordinary call never opens or changes it.
        */
       group?: ThreadGroup;
+      /** Null, or omitted on a fresh draft, follows the project's Run in. */
+      runIn?: ThreadRunIn | null;
     },
   ): Promise<{ draftId: DraftId; threadId: ThreadId } | null> => {
     const projects = readProjects();
@@ -341,6 +344,7 @@ export function createNewThreadHandler(router: AnyRouter) {
             });
           }
         }
+        const runIn = !isDraftAlreadyOpen ? (options?.runIn ?? null) : options?.runIn;
         // Remapping physical projects clears workspace context; preserve the branch and worktree.
         setLogicalProjectDraftThreadId(
           logicalProjectKey,
@@ -351,6 +355,7 @@ export function createNewThreadHandler(router: AnyRouter) {
             ...workspaceContext,
             ...(!isDraftAlreadyOpen ? { runtimeMode: defaultRuntimeMode } : {}),
             ...(carryInteractionMode ? { interactionMode: carryInteractionMode } : {}),
+            ...(runIn !== undefined ? { runIn } : {}),
             // Also takes the group's current name.
             ...(group ? { group } : {}),
           },
@@ -400,6 +405,7 @@ export function createNewThreadHandler(router: AnyRouter) {
         runtimeMode: latestActiveDraftThread.runtimeMode,
         interactionMode: latestActiveDraftThread.interactionMode,
         ...pickExplicitWorkspaceOptions(options),
+        ...(options?.runIn !== undefined ? { runIn: options.runIn } : {}),
       });
       seedPrompt(currentRouteTarget.draftId);
       return Promise.resolve({
@@ -427,6 +433,7 @@ export function createNewThreadHandler(router: AnyRouter) {
         runtimeMode: defaultRuntimeMode,
         ...(carryInteractionMode ? { interactionMode: carryInteractionMode } : {}),
         ...(group ? { group } : {}),
+        ...(options?.runIn ? { runIn: options.runIn } : {}),
       });
       applyStickyState(draftId);
       const modelSelectionOverride = resolveModelSelectionOverride(draftId);

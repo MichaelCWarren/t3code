@@ -2014,6 +2014,7 @@ export default function ChatView(props: ChatViewProps) {
       : vcsEnvironment.status({
           environmentId,
           input: { cwd: gitStatusCwd },
+          thread: serverThread ?? draftThread,
         });
   const workspaceRevision = useWorkspaceRevision({
     threadKey: activeThreadKey,

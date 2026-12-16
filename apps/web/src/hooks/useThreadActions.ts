@@ -805,6 +805,7 @@ export function useThreadActions() {
             cwd: threadProject.workspaceRoot,
             path: orphanedWorktreePath,
             force: true,
+            threadId: threadRef.threadId,
           },
         })
       : AsyncResult.failure(
@@ -819,7 +820,7 @@ export function useThreadActions() {
       removeResult._tag === "Success"
         ? await refreshVcsStatus({
             environmentId: threadRef.environmentId,
-            input: { cwd: threadProject.workspaceRoot },
+            input: { cwd: threadProject.workspaceRoot, threadId: threadRef.threadId },
           })
         : null;
     const cleanupFailure =

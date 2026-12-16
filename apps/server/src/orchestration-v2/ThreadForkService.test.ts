@@ -110,7 +110,7 @@ function makeSourceProjection(sourceRun: OrchestrationV2Run): OrchestrationV2Thr
 const planFork = (
   sourceRun: OrchestrationV2Run,
   sourceProjection = makeSourceProjection(sourceRun),
-  options: { readonly sideChat?: boolean } = {},
+  options: { readonly sideChat?: boolean; readonly runIn?: "host" | null } = {},
 ) =>
   Effect.gen(function* () {
     const service = yield* ThreadForkService.ThreadForkServiceV2;
@@ -194,6 +194,25 @@ it.effect("resets a fork's pin, snooze, settle and delegation state but keeps it
       threadId: sourceThreadId,
       runId: sourceRunId,
     });
+  }),
+);
+
+it.effect("applies a fork's runIn override over the source's value", () =>
+  Effect.gen(function* () {
+    const sourceRun = makeSourceRun("completed");
+    const hostSource = {
+      ...makeSourceProjection(sourceRun),
+      thread: { ...makeSourceThread(), runIn: "host" as const },
+    };
+
+    const inherited = yield* planFork(sourceRun, hostSource);
+    assert.equal(inherited.targetThread.runIn, "host");
+
+    const cleared = yield* planFork(sourceRun, hostSource, { runIn: null });
+    assert.isFalse("runIn" in cleared.targetThread);
+
+    const set = yield* planFork(sourceRun, makeSourceProjection(sourceRun), { runIn: "host" });
+    assert.equal(set.targetThread.runIn, "host");
   }),
 );
 

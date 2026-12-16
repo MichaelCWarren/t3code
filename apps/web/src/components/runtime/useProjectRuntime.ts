@@ -1,5 +1,6 @@
 import { useAtomValue } from "@effect/atom-react";
 import { scopeProjectRef } from "@t3tools/client-runtime/environment";
+import type { VcsThread } from "@t3tools/client-runtime/state/vcs";
 import type {
   EnvironmentId,
   ProjectRuntimeConfig,
@@ -7,12 +8,14 @@ import type {
   RuntimeStoppedBy,
   ScopedProjectRef,
   ScopedThreadRef,
+  ThreadRunIn,
 } from "@t3tools/contracts";
 
 import { useComposerDraftStore } from "../../composerDraftStore";
 import { useEnvironmentSettings } from "../../hooks/useSettings";
 import { useQuietThreadShell } from "../../state/entities";
 import { environmentRuntimeStatesAtom } from "../../state/runtimeStates";
+import { projectRuntimeView } from "./runtimePanel.logic";
 
 export const NO_ENVIRONMENT = "" as EnvironmentId;
 
@@ -39,21 +42,7 @@ export function useProjectRuntime(projectRef: ScopedProjectRef | null): ProjectR
     states.get(environmentId)?.find((entry) => entry.projectId === projectId),
   );
   const runtimes = useEnvironmentSettings(environmentId, (settings) => settings.runtimes);
-  if (pushed === undefined) return null;
-  const byId: Readonly<Record<string, ProjectRuntimeConfig>> | undefined = runtimes;
-  const config = byId?.[pushed.runtimeId];
-  return {
-    runtimeId: pushed.runtimeId,
-    displayName: config?.displayName ?? pushed.runtimeId,
-    state: pushed.state,
-    source: pushed.source,
-    since: pushed.since,
-    message: pushed.message,
-    progress: pushed.progress,
-    pathCheck: pushed.pathCheck,
-    stoppedBy: pushed.stoppedBy,
-    config,
-  };
+  return pushed === undefined ? null : projectRuntimeView(pushed, runtimes);
 }
 
 /** A thread's project, whether the server has the thread or it is still a draft. */
@@ -70,4 +59,29 @@ export function useThreadProjectRef(
     projectRef: scopeProjectRef(thread.environmentId, thread.projectId),
     worktreePath: thread.worktreePath,
   };
+}
+
+/** Where a thread runs when it is not the project's Run in: the server's value wins over the draft's. */
+export function useThreadRunIn(threadRef: ScopedThreadRef): ThreadRunIn | undefined {
+  return useVcsThread(threadRef)?.runIn;
+}
+
+/** The thread, or its draft before the first message, that places git for the thread's files. */
+export function useVcsThread(threadRef: ScopedThreadRef | null): VcsThread | null {
+  const serverThread = useQuietThreadShell(threadRef);
+  const draftThread = useComposerDraftStore((store) =>
+    threadRef ? store.getDraftThreadByRef(threadRef) : null,
+  );
+  return serverThread ?? draftThread;
+}
+
+/**
+ * File listings and searches name the thread even before its shell loads, so the server places a
+ * stored thread by its id. Placement-keyed VCS atoms must not get it: they would file the id under
+ * the project-default key.
+ */
+export function useListingThread(threadRef: ScopedThreadRef | null): VcsThread | null {
+  const runIn = useVcsThread(threadRef)?.runIn;
+  const threadId = threadRef?.threadId;
+  return threadId === undefined ? null : { id: threadId, runIn };
 }

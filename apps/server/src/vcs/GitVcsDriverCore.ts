@@ -248,6 +248,7 @@ type TraceTailState = {
   remainder: string;
 };
 
+// shortcut: status fetches dedupe per repo across placements because two fetches into one shared .git race on its lock files; key by placement when a runtime without forge credentials makes host threads miss fetches.
 class StatusRemoteRefreshCacheKey extends Data.Class<{
   gitCommonDir: string;
   remoteName: string;

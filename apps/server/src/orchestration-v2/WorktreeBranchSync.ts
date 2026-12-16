@@ -7,6 +7,7 @@ import * as Layer from "effect/Layer";
 import * as Stream from "effect/Stream";
 
 import * as GitWorkflowService from "../git/GitWorkflowService.ts";
+import { withThreadGitPlacement } from "../projectRuntimes/git/RuntimeGitRouter.ts";
 import { forkParked } from "../serverActivation.ts";
 import * as VcsStatusBroadcaster from "../vcs/VcsStatusBroadcaster.ts";
 import * as ProjectionStore from "./ProjectionStore.ts";
@@ -44,7 +45,8 @@ export const makeReconcile = Effect.gen(function* () {
     );
     if (sharing.length === 0) return;
     // Status events may queue behind a generated rename or another checkout.
-    if ((yield* git.currentBranch(input.cwd)) !== input.refName) return;
+    const branch = yield* git.currentBranch(input.cwd).pipe(withThreadGitPlacement(sharing[0]));
+    if (branch !== input.refName) return;
     for (const thread of sharing) {
       yield* threads
         .dispatch({

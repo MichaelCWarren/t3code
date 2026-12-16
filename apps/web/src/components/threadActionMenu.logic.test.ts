@@ -1,10 +1,17 @@
 import { describe, expect, it } from "vite-plus/test";
 
-import type { ContextMenuItem } from "@t3tools/contracts";
+import {
+  ProjectId,
+  ProviderInstanceId,
+  RUN_IN_HOST,
+  type ContextMenuItem,
+  type ServerConfig,
+} from "@t3tools/contracts";
 
 import {
   buildSidebarThreadMenuItems,
   buildThreadActionMenuItems,
+  threadForkTarget,
   type ThreadActionMenuState,
 } from "./threadActionMenu.logic";
 
@@ -113,5 +120,103 @@ describe("buildSidebarThreadMenuItems", () => {
       "archive",
       "delete",
     ]);
+  });
+});
+
+describe("threadForkTarget", () => {
+  const projectId = ProjectId.make("project-1");
+  const configWith = (input: {
+    readonly driver?: string;
+    readonly routes?: { readonly agents: boolean };
+    readonly runtimes?: boolean;
+    readonly runtimeStates?: boolean;
+  }) =>
+    ({
+      providers: [{ instanceId: "codex", driver: input.driver ?? "codex" }],
+      settings: {
+        runtimes:
+          input.runtimes === false
+            ? {}
+            : { dev: { displayName: "Dev", ...(input.routes ? { routes: input.routes } : {}) } },
+      },
+      runtimeStates: input.runtimeStates === false ? [] : [{ projectId, runtimeId: "dev" }],
+    }) as unknown as Pick<ServerConfig, "runtimeStates" | "settings" | "providers">;
+  const hostThread = {
+    projectId,
+    providerInstanceId: ProviderInstanceId.make("codex"),
+    runIn: RUN_IN_HOST,
+  } as const;
+  const runtimeThread = { ...hostThread, runIn: undefined };
+
+  it.each([
+    { name: "no config", thread: runtimeThread, config: undefined, expected: null },
+    {
+      name: "project runs on the host",
+      thread: runtimeThread,
+      config: configWith({ runtimeStates: false }),
+      expected: null,
+    },
+    {
+      name: "runtime thread",
+      thread: runtimeThread,
+      config: configWith({}),
+      expected: { kind: "host" },
+    },
+    {
+      name: "host thread on a driver the runtime supports",
+      thread: hostThread,
+      config: configWith({}),
+      expected: { kind: "runtime", displayName: "Dev" },
+    },
+    {
+      name: "host thread on a driver the runtime cannot run",
+      thread: hostThread,
+      config: configWith({ driver: "opencode" }),
+      expected: null,
+    },
+    {
+      name: "unsupported driver when the runtime does not route agents",
+      thread: hostThread,
+      config: configWith({ driver: "opencode", routes: { agents: false } }),
+      expected: { kind: "runtime", displayName: "Dev" },
+    },
+    {
+      name: "unknown provider instance",
+      thread: { ...hostThread, providerInstanceId: ProviderInstanceId.make("missing") },
+      config: configWith({}),
+      expected: null,
+    },
+    {
+      name: "runtime missing from settings",
+      thread: hostThread,
+      config: configWith({ runtimes: false }),
+      expected: { kind: "runtime", displayName: "dev" },
+    },
+  ])("$name", ({ thread, config, expected }) => {
+    expect(threadForkTarget(thread, config)).toEqual(expected);
+  });
+});
+
+describe("fork-placement menu item", () => {
+  const forkItem = (state: Partial<ThreadActionMenuState>) =>
+    buildThreadActionMenuItems({ ...baseState, ...state }).find(
+      (item) => item.id === "fork-placement",
+    );
+
+  it("is labeled and iconed by the target placement", () => {
+    expect(forkItem({ forkTarget: { kind: "host" } })).toMatchObject({
+      label: "Fork to Host",
+      icon: "laptop",
+    });
+    expect(forkItem({ forkTarget: { kind: "runtime", displayName: "Dev" } })).toMatchObject({
+      label: "Fork to Dev",
+      icon: "box",
+    });
+  });
+
+  it("is absent without a target and disabled without permission", () => {
+    expect(forkItem({})).toBeUndefined();
+    expect(forkItem({ forkTarget: null })).toBeUndefined();
+    expect(forkItem({ forkTarget: { kind: "host" }, canOperate: false })?.disabled).toBe(true);
   });
 });

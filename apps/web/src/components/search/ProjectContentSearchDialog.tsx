@@ -13,6 +13,7 @@ import { readEnvironmentScope } from "~/state/session";
 
 import { PierreEntryIcon } from "../chat/PierreEntryIcon";
 import { CommandPaletteContent } from "../CommandPaletteContent";
+import { useListingThread } from "../runtime/useProjectRuntime";
 import { ScrollArea } from "../ui/scroll-area";
 import { Toggle } from "../ui/toggle";
 import { HighlightedSearchLine } from "./HighlightedSearchLine";
@@ -119,6 +120,7 @@ function OpenContentSearchDialog(props: {
   const [scrollSelectionIntoView, setScrollSelectionIntoView] = useState(true);
 
   const [visibleCount, setVisibleCount] = useState(VISIBLE_MATCH_WINDOW);
+  const listingThread = useListingThread(target.threadRef);
 
   const search = useProjectContentSearch(
     {
@@ -128,6 +130,7 @@ function OpenContentSearchDialog(props: {
       caseSensitive,
       wholeWord,
       useRegex,
+      thread: listingThread,
     },
     messages,
   );

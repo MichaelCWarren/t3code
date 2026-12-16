@@ -92,6 +92,7 @@ import * as ProjectionStore from "../orchestration-v2/ProjectionStore.ts";
 import * as ProjectStore from "../orchestration-v2/ProjectStore.ts";
 import * as ProjectSetupScriptRunner from "../project/ProjectSetupScriptRunner.ts";
 import { makeFindOwningProject } from "../project/owningProject.ts";
+import { GitOnHost } from "../projectRuntimes/git/RuntimeGitRouter.ts";
 import * as PullRequestService from "../pullRequest/PullRequestService.ts";
 import { createdPullRequestKey } from "./linkCreatedPullRequest.ts";
 import * as ProviderRegistry from "../provider/ProviderRegistry.ts";
@@ -1619,6 +1620,13 @@ export const make = Effect.gen(function* () {
   const canonicalizeExistingPath = (value: string) =>
     fileSystem.realPath(value).pipe(Effect.orElseSucceed(() => value));
   const normalizeStatusCacheKey = canonicalizeExistingPath;
+  // Cache.makeWith runs a missed lookup in the missing caller's context, so one shared key would
+  // let a host caller's git run (and be cached) for a project-default one.
+  const HOST_KEY_SUFFIX = "\u0000host";
+  const placementCacheKey = (cwd: string) =>
+    Effect.service(GitOnHost).pipe(Effect.map((onHost) => (onHost ? cwd + HOST_KEY_SUFFIX : cwd)));
+  const cwdOfPlacementKey = (key: string) => key.split("\u0000", 1)[0] ?? key;
+  const bothPlacementKeys = (cwd: string) => [cwd, cwd + HOST_KEY_SUFFIX];
   const nonRepositoryStatusDetails: GitVcsDriver.GitStatusDetails = {
     isRepo: false,
     hasOriginRemote: false,
@@ -1657,7 +1665,7 @@ export const make = Effect.gen(function* () {
     } satisfies VcsStatusLocalResult;
   });
   const makeLocalStatusResultCache = (includeBranchChanges: boolean) =>
-    Cache.makeWith((cwd: string) => readLocalStatus(cwd, includeBranchChanges), {
+    Cache.makeWith((key: string) => readLocalStatus(cwdOfPlacementKey(key), includeBranchChanges), {
       capacity: STATUS_RESULT_CACHE_CAPACITY,
       timeToLive: (exit) => (Exit.isSuccess(exit) ? STATUS_RESULT_CACHE_TTL : Duration.zero),
     });
@@ -1667,10 +1675,12 @@ export const make = Effect.gen(function* () {
   const invalidateLocalStatusResultCache = (cwd: string) =>
     normalizeStatusCacheKey(cwd).pipe(
       Effect.flatMap((cacheKey) =>
-        Effect.all([
-          Cache.invalidate(localStatusResultCache, cacheKey),
-          Cache.invalidate(localStatusWithoutBranchChangesCache, cacheKey),
-        ]),
+        Effect.forEach(bothPlacementKeys(cacheKey), (key) =>
+          Effect.all([
+            Cache.invalidate(localStatusResultCache, key),
+            Cache.invalidate(localStatusWithoutBranchChangesCache, key),
+          ]),
+        ),
       ),
     );
   const prLookupEpochByCwd = new Map<string, number>();
@@ -1753,15 +1763,17 @@ export const make = Effect.gen(function* () {
       remoteName?: string | null;
     },
   ) =>
-    [
-      cwd,
-      details.branch,
-      details.upstreamRef ?? "",
-      details.defaultBranch ?? "",
-      details.localBranchExists === false ? "0" : "1",
-      details.remoteName ?? "",
-      String(prLookupEpoch(cwd)),
-    ].join("\u0000");
+    placementCacheKey(
+      [
+        cwd,
+        details.branch,
+        details.upstreamRef ?? "",
+        details.defaultBranch ?? "",
+        details.localBranchExists === false ? "0" : "1",
+        details.remoteName ?? "",
+        String(prLookupEpoch(cwd)),
+      ].join("\u0000"),
+    );
   const prLookupFailureStreakByKey = new Map<string, number>();
   const nextPrLookupFailureTtl = (key: string) => {
     if (
@@ -1928,7 +1940,7 @@ export const make = Effect.gen(function* () {
   ) {
     // Upstream changes must not orphan the same branch's fallback value.
     const branchKey = `${cwd}\u0000${details.branch}`;
-    const cacheKey = prLookupCacheKey(cwd, details);
+    const cacheKey = yield* prLookupCacheKey(cwd, details);
     if (refreshMissingPullRequest) {
       const cached = yield* Cache.getOption(prLookupCache, cacheKey).pipe(
         Effect.orElseSucceed(() => Option.none()),
@@ -2054,13 +2066,20 @@ export const make = Effect.gen(function* () {
       pr,
     } satisfies VcsStatusRemoteResult;
   });
-  const remoteStatusResultCache = yield* Cache.makeWith((cwd: string) => readRemoteStatus(cwd), {
-    capacity: STATUS_RESULT_CACHE_CAPACITY,
-    timeToLive: (exit) => (Exit.isSuccess(exit) ? STATUS_RESULT_CACHE_TTL : Duration.zero),
-  });
+  const remoteStatusResultCache = yield* Cache.makeWith(
+    (key: string) => readRemoteStatus(cwdOfPlacementKey(key)),
+    {
+      capacity: STATUS_RESULT_CACHE_CAPACITY,
+      timeToLive: (exit) => (Exit.isSuccess(exit) ? STATUS_RESULT_CACHE_TTL : Duration.zero),
+    },
+  );
   const invalidateRemoteStatusResultCache = (cwd: string) =>
     normalizeStatusCacheKey(cwd).pipe(
-      Effect.flatMap((cacheKey) => Cache.invalidate(remoteStatusResultCache, cacheKey)),
+      Effect.flatMap((cacheKey) =>
+        Effect.forEach(bothPlacementKeys(cacheKey), (key) =>
+          Cache.invalidate(remoteStatusResultCache, key),
+        ),
+      ),
     );
 
   const readLookupRemotes = (cwd: string, operation: string) =>
@@ -3788,7 +3807,7 @@ export const make = Effect.gen(function* () {
         options?.includeBranchChanges === false
           ? localStatusWithoutBranchChangesCache
           : localStatusResultCache,
-        cacheKey,
+        yield* placementCacheKey(cacheKey),
       );
     },
   );
@@ -3798,7 +3817,7 @@ export const make = Effect.gen(function* () {
       if (options?.refreshUpstream === false || options?.refreshMissingPullRequest) {
         return yield* readRemoteStatus(cacheKey, options);
       }
-      return yield* Cache.get(remoteStatusResultCache, cacheKey);
+      return yield* Cache.get(remoteStatusResultCache, yield* placementCacheKey(cacheKey));
     },
   );
   const status: GitManager["Service"]["status"] = Effect.fn("status")(function* (input) {
@@ -4047,7 +4066,7 @@ export const make = Effect.gen(function* () {
       `defaultBranch\u0000${defaultRemoteName}`,
       gitCore.resolveDefaultBranchName(cacheCwd, defaultRemoteName),
     ).pipe(Effect.orElseSucceed(() => null));
-    const cacheKey = prLookupCacheKey(cacheCwd, {
+    const cacheKey = yield* prLookupCacheKey(cacheCwd, {
       branch,
       upstreamRef,
       defaultBranch,

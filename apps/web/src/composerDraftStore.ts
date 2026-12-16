@@ -26,11 +26,13 @@ import {
   PROVIDER_SEND_TURN_MAX_ATTACHMENTS,
   ProviderOptionSelections,
   PreviewAnnotationPayloadSchema,
+  RUN_IN_HOST,
   PastedTextAttachmentSource,
   type PreviewAnnotationPayload,
   RuntimeMode,
   ThreadContextRecord,
   ThreadGroup,
+  ThreadRunIn,
   EnvironmentContextRecord,
   type ServerProvider,
   type ScopedProjectRef,
@@ -456,6 +458,7 @@ const PersistedDraftThreadState = Schema.Struct({
     Schema.Struct({ url: Schema.String, branch: Schema.String }),
   ),
   worktreeRepositories: Schema.optionalKey(Schema.Array(Schema.String)),
+  runIn: Schema.optionalKey(ThreadRunIn),
   group: Schema.optionalKey(ThreadGroup),
   promotedTo: Schema.optionalKey(
     Schema.NullOr(
@@ -563,6 +566,8 @@ export interface DraftSessionState {
    * until the user chooses, which leaves the choice to the server's default.
    */
   worktreeRepositories?: ReadonlyArray<string>;
+  /** Absent means the thread follows the project's Run in. */
+  runIn?: ThreadRunIn;
   /**
    * The thread group this draft joins when sent ("New thread in group"). A group draft is its
    * own draft for the project: it is never the one an ordinary New thread opens.
@@ -647,6 +652,7 @@ interface ComposerDraftStoreState {
       checkoutPullRequest?: DraftCheckoutPullRequest | null;
       /** Omitted keeps the draft's group. */
       group?: ThreadGroup | null;
+      runIn?: ThreadRunIn | null;
     },
   ) => void;
   setProjectDraftThreadId: (
@@ -683,6 +689,7 @@ interface ComposerDraftStoreState {
       loadBalancedEnvironmentId?: EnvironmentId | null;
       checkoutPullRequest?: DraftCheckoutPullRequest | null;
       worktreeRepositories?: ReadonlyArray<string> | null;
+      runIn?: ThreadRunIn | null;
     },
   ) => void;
   clearProjectDraftThreadId: (projectRef: ScopedProjectRef) => void;
@@ -1780,6 +1787,7 @@ function createDraftThreadState(
     loadBalancedEnvironmentId?: EnvironmentId | null;
     checkoutPullRequest?: DraftCheckoutPullRequest | null;
     group?: ThreadGroup | null;
+    runIn?: ThreadRunIn | null;
   },
 ): DraftThreadState {
   const projectChanged =
@@ -1810,6 +1818,7 @@ function createDraftThreadState(
     projectChanged,
   );
   const group = options?.group === undefined ? existingThread?.group : options.group;
+  const runIn = resolveRunIn(existingThread, options?.runIn, projectChanged);
   return {
     threadId,
     environmentId: projectRef.environmentId,
@@ -1841,6 +1850,7 @@ function createDraftThreadState(
     ...(!projectChanged && existingThread?.worktreeRepositories !== undefined
       ? { worktreeRepositories: existingThread.worktreeRepositories }
       : {}),
+    ...(runIn ? { runIn } : {}),
     ...(group ? { group } : {}),
     promotedTo: null,
   };
@@ -1863,6 +1873,16 @@ function resolveCheckoutPullRequest(
 ): DraftCheckoutPullRequest | undefined {
   if (explicit !== undefined) return explicit ?? undefined;
   return projectChanged ? undefined : existing?.checkoutPullRequest;
+}
+
+/** An explicit value wins; otherwise the choice stays with its project. */
+function resolveRunIn(
+  existing: DraftThreadState | undefined,
+  explicit: ThreadRunIn | null | undefined,
+  projectChanged: boolean,
+): ThreadRunIn | undefined {
+  if (explicit !== undefined) return explicit ?? undefined;
+  return projectChanged ? undefined : existing?.runIn;
 }
 
 function checkoutPullRequestsEqual(
@@ -1905,6 +1925,7 @@ function draftThreadsEqual(left: DraftThreadState | undefined, right: DraftThrea
     left.workspaceExplicit === right.workspaceExplicit &&
     checkoutPullRequestsEqual(left.checkoutPullRequest, right.checkoutPullRequest) &&
     worktreeRepositoriesEqual(left.worktreeRepositories, right.worktreeRepositories) &&
+    left.runIn === right.runIn &&
     left.group?.id === right.group?.id &&
     left.group?.name === right.group?.name &&
     scopedThreadRefsEqual(left.promotedTo, right.promotedTo)
@@ -2101,6 +2122,7 @@ function normalizePersistedDraftThreads(
               ),
             }
           : {}),
+        ...(candidateDraftThread.runIn === RUN_IN_HOST ? { runIn: RUN_IN_HOST } : {}),
         ...(isThreadGroup(candidateDraftThread.group) ? { group: candidateDraftThread.group } : {}),
         promotedTo,
       };
@@ -2916,6 +2938,7 @@ function toHydratedDraftThreadState(
     ...(persistedDraftThread.worktreeRepositories
       ? { worktreeRepositories: persistedDraftThread.worktreeRepositories }
       : {}),
+    ...(persistedDraftThread.runIn ? { runIn: persistedDraftThread.runIn } : {}),
     ...(persistedDraftThread.group ? { group: persistedDraftThread.group } : {}),
     promotedTo: persistedDraftThread.promotedTo
       ? scopeThreadRef(
@@ -3174,7 +3197,7 @@ const composerDraftStore = create<ComposerDraftStoreState>()(
                 : options.startFromOrigin;
             const environmentSelection =
               options.environmentSelection ??
-              (options.branch != null || options.worktreePath != null
+              (options.branch != null || options.worktreePath != null || options.runIn != null
                 ? "manual"
                 : existing.environmentSelection);
             const checkoutPullRequest = resolveCheckoutPullRequest(
@@ -3188,6 +3211,7 @@ const composerDraftStore = create<ComposerDraftStoreState>()(
                   ? undefined
                   : existing.worktreeRepositories
                 : (options.worktreeRepositories ?? undefined);
+            const runIn = resolveRunIn(existing, options.runIn, projectChanged);
             const nextDraftThread: DraftThreadState = {
               threadId: existing.threadId,
               environmentId: nextProjectRef.environmentId,
@@ -3216,6 +3240,7 @@ const composerDraftStore = create<ComposerDraftStoreState>()(
                 : {}),
               ...(checkoutPullRequest ? { checkoutPullRequest } : {}),
               ...(worktreeRepositories ? { worktreeRepositories } : {}),
+              ...(runIn ? { runIn } : {}),
               ...(existing.group ? { group: existing.group } : {}),
               promotedTo: existing.promotedTo ?? null,
             };
@@ -3241,6 +3266,7 @@ const composerDraftStore = create<ComposerDraftStoreState>()(
                 nextDraftThread.worktreeRepositories,
                 existing.worktreeRepositories,
               ) &&
+              nextDraftThread.runIn === existing.runIn &&
               scopedThreadRefsEqual(nextDraftThread.promotedTo, existing.promotedTo);
             if (isUnchanged) {
               return state;

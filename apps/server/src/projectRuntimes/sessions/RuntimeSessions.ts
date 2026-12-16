@@ -25,7 +25,12 @@ import {
 import * as IdAllocator from "@t3tools/provider-core/server/IdAllocator";
 import type { ProviderAdapterV2RuntimePolicy } from "@t3tools/provider-core/server/ProviderAdapter";
 import type { McpProviderSessionConfig } from "@t3tools/provider-core/server/mcpSession";
-import { projectRuntimeRoutes, toHostPath, toRuntimePath } from "@t3tools/shared/projectRuntimes";
+import {
+  projectRuntimeRoutes,
+  projectRuntimeSupportsDriver,
+  toHostPath,
+  toRuntimePath,
+} from "@t3tools/shared/projectRuntimes";
 import * as Context from "effect/Context";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
@@ -47,8 +52,6 @@ import {
   runtimeHostUrl,
 } from "../runtimePathCheck.ts";
 import { RuntimeExecFailedError, RuntimeProviderUnsupportedError } from "./errors.ts";
-
-const RUNTIME_DRIVERS: ReadonlySet<string> = new Set(["claudeAgent", "codex"]);
 
 export interface RuntimeSessionsShape {
   /** Succeeds with `undefined` for a project that runs on the host. */
@@ -147,7 +150,7 @@ export const make = Effect.gen(function* () {
       }
       const { runtime, runtimeId } = resolution;
       if (!projectRuntimeRoutes(runtime).agents) return undefined;
-      if (input.driver === undefined || !RUNTIME_DRIVERS.has(input.driver)) {
+      if (!projectRuntimeSupportsDriver(input.driver)) {
         return yield* new RuntimeProviderUnsupportedError({
           providerLabel: (input.driver && PROVIDER_DISPLAY_NAMES[input.driver]) ?? input.instanceId,
           runtimeDisplayName: runtime.displayName,

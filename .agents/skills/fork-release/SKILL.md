@@ -11,7 +11,7 @@ description: Build and publish a T3 Code fork release (self-signed macOS DMG plu
 1. `linux`, in the dev container: picks the version, writes the notes, builds the JS bundle and the
    linux-arm64 CLI archive.
 2. `mac`, on the Mac: packages and signs the bundle as the DMG. From the dev container it runs through
-   the `release-mac` host command; when the project runs on Host it runs directly.
+   the `release-mac` host command; when the project or the thread runs on Host it runs directly.
 3. `publish`, in the dev container: creates the GitHub release and points the update feed at it.
 
 The release ships `origin/main` unless the user names a commit. A named commit must be in `main`.
@@ -34,8 +34,8 @@ One `/fork-release` turn finishes the release from here.
    to the entry's timeout).
 3. Run `USHER_MAX_WAIT=0 scripts/fork/release.sh publish`.
 
-Host commands exist only while the project runs in the runtime. When the project runs on Host,
-`uname -s` is `Darwin` and the Mac path below applies.
+Host commands exist only in a thread that runs in the runtime. On the Mac (a host project or a host
+thread), `uname -s` is `Darwin` and the Mac path below applies.
 
 If step 2 does not finish with a built DMG:
 
@@ -61,7 +61,7 @@ If step 2 does not finish with a built DMG:
 
 ### On the Mac (`Darwin`)
 
-The project runs on Host. The container must be up (`dev status`; if it is stopped, ask the user
+The project or the thread runs on Host. The container must be up (`dev status`; if it is stopped, ask the user
 before running `dev up`).
 
 - If `release/fork/release.env` and `release/fork/cli/*.tar.gz` both exist, the Linux half is done.
@@ -91,5 +91,6 @@ public. If it says so, the version is taken, so run the `linux` step again for a
 ## Report
 
 Give the release tag and its URL (`https://github.com/MichaelCWarren/t3code/releases/tag/<tag>`),
-the commit and upstream tag it contains, and whether the update feed moved. If you ran on the Mac (the project
-ran on Host), remind the user to switch the project's **Run in** back to the dev container.
+the commit and upstream tag it contains, and whether the update feed moved. If you ran on the Mac because the project's
+**Run in** is Host, remind the user to switch it back to the dev container. Don't remind them when
+you ran from a host thread.

@@ -389,6 +389,7 @@ export function useThreadLifecycle(input: ThreadLifecycleInput) {
       input: {
         cwd: activeProjectCwd,
         refName: localCheckoutBranchMismatch.threadBranch,
+        threadId: activeThreadShell?.id,
       },
     });
     if (checkoutResult._tag === "Failure") {

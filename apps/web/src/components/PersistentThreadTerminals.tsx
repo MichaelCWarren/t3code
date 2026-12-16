@@ -1,6 +1,7 @@
 import {
   AuthTerminalOperateScope,
   type EnvironmentId,
+  RUN_IN_HOST,
   type ResolvedKeybindingsConfig,
   type ScopedThreadRef,
   type ThreadId,
@@ -27,7 +28,7 @@ import { useProject, useQuietThreadShell } from "../state/entities";
 import { useEnvironmentScope } from "../state/session";
 import { useKnownTerminalSessions, useTerminalDrawerSessions } from "../state/terminalSessions";
 import { selectThreadTerminalUiState, useTerminalUiStateStore } from "../terminalUiStateStore";
-import { useProjectRuntime } from "./runtime/useProjectRuntime";
+import { useProjectRuntime, useThreadRunIn } from "./runtime/useProjectRuntime";
 import { useThreadTerminalActions } from "./terminal/useThreadTerminalActions";
 import { resolveTerminalWorktreePath } from "./ChatView.logic";
 
@@ -90,8 +91,11 @@ export const PersistentThreadTerminalDrawer = memo(function PersistentThreadTerm
       : null;
   const project = useProject(projectRef);
   const projectRuntime = useProjectRuntime(projectRef);
+  const runIn = useThreadRunIn(threadRef);
   const canOpenHostTerminal =
-    projectRuntime?.config !== undefined && projectRuntimeRoutes(projectRuntime.config).terminal;
+    projectRuntime?.config !== undefined &&
+    projectRuntimeRoutes(projectRuntime.config).terminal &&
+    runIn !== RUN_IN_HOST;
   const terminalUiState = useTerminalUiStateStore((state) =>
     selectThreadTerminalUiState(state.terminalUiStateByThreadKey, threadRef),
   );

@@ -12,6 +12,7 @@ import {
   type ProjectId,
   type ScopedThreadRef,
   type ThreadId,
+  type ThreadRunIn,
 } from "@t3tools/contracts";
 import {
   isAtomCommandInterrupted,
@@ -138,6 +139,7 @@ import {
 import { sourceControlClients } from "@t3tools/client-runtime/source-control-clients";
 import { scopeProjectRef } from "@t3tools/client-runtime/environment";
 import { formatDiffCount } from "@t3tools/client-runtime/diff-count";
+import { type VcsThread, vcsPlacementInput } from "@t3tools/client-runtime/state/vcs";
 import { ChangeBreakdownGrid } from "./pullRequest/ChangeBreakdownGrid";
 import { useOpenLink } from "~/browser/useOpenLink";
 
@@ -169,7 +171,7 @@ interface GitActionsControlProps extends GitActionsViewProps {
   /** Picks the environment and where toasts and links open. */
   threadRef: ScopedThreadRef | null;
   /** The work the actions belong to: its settings apply, and a created pull request links to it. */
-  owner?: { readonly threadId?: ThreadId; readonly projectId?: ProjectId };
+  owner?: { readonly thread?: VcsThread | null; readonly projectId?: ProjectId };
   /** Absent when no thread's branch follows this folder; a new branch then needs no thread. */
   branchFollower?: GitActionsBranchFollower;
   /** Hides the action and changes rows until there is something to commit, push, or review. */
@@ -215,18 +217,24 @@ const inlineSuccessExpiresAt = () => Date.now() + GIT_ACTION_SUCCESS_VISIBLE_MS;
 
 type RefreshVcsStatus = (target: {
   readonly environmentId: ScopedThreadRef["environmentId"];
-  readonly input: { readonly cwd: string; readonly omitResult?: boolean };
+  readonly input: {
+    readonly cwd: string;
+    readonly threadId?: ThreadId | undefined;
+    readonly runIn?: ThreadRunIn | undefined;
+    readonly omitResult?: boolean;
+  };
 }) => Promise<unknown>;
 
 function requestVcsStatusRefresh(
   refresh: RefreshVcsStatus,
   environmentId: ScopedThreadRef["environmentId"] | null,
   cwd: string | null,
+  thread: VcsThread | null,
 ): void {
   if (environmentId === null || cwd === null) {
     return;
   }
-  void refresh({ environmentId, input: { cwd, omitResult: true } });
+  void refresh({ environmentId, input: { cwd, ...vcsPlacementInput(thread), omitResult: true } });
 }
 const RUNNING_SOURCE_CONTROL_ACTIONS = ["runStackedAction", "pull", "publishRepository"] as const;
 
@@ -1042,7 +1050,12 @@ function CheckoutGitActionsControl({
   const [inlineSuccess, setInlineSuccess] = useState<InlineGitActionSuccess | null>(null);
   const [pendingDefaultBranchAction, setPendingDefaultBranchAction] =
     useState<PendingDefaultBranchAction | null>(null);
-  const sourceControlScope = { environmentId: activeEnvironmentId, cwd: gitCwd };
+  const ownerThread = owner?.thread ?? null;
+  const sourceControlScope = {
+    environmentId: activeEnvironmentId,
+    cwd: gitCwd,
+    thread: ownerThread,
+  };
   const vcsActionState = useAtomValue(vcsActionManager.stateAtom(sourceControlScope));
   const inlineSuccessExpired = useDeadlinePassed(inlineSuccess?.expiresAtMs ?? null);
   const visibleInlineSuccess = inlineSuccessExpired ? null : inlineSuccess;
@@ -1052,6 +1065,7 @@ function CheckoutGitActionsControl({
       ? vcsEnvironment.status({
           environmentId: activeEnvironmentId,
           input: { cwd: gitCwd },
+          thread: ownerThread,
         })
       : null,
   );
@@ -1084,6 +1098,7 @@ function CheckoutGitActionsControl({
             environmentId: activeEnvironmentId,
             input: {
               cwd: gitCwd,
+              ...vcsPlacementInput(ownerThread),
               ...(changesBaseRef ? { baseRef: changesBaseRef } : {}),
               ignoreWhitespace,
               metadataOnly: true,
@@ -1112,6 +1127,7 @@ function CheckoutGitActionsControl({
       ? vcsEnvironment.status({
           environmentId: activeEnvironmentId,
           input: { cwd: gitCwd, omitWorkingTreeFiles: false },
+          thread: ownerThread,
         })
       : null,
   );
@@ -1225,7 +1241,7 @@ function CheckoutGitActionsControl({
   useAtomMount(
     vcsStatusRevalidation(
       activeEnvironmentId !== null && gitCwd !== null
-        ? { environmentId: activeEnvironmentId, cwd: gitCwd }
+        ? { environmentId: activeEnvironmentId, cwd: gitCwd, thread: ownerThread }
         : null,
     ),
   );
@@ -1294,7 +1310,7 @@ function CheckoutGitActionsControl({
       ...(featureBranch ? { featureBranch } : {}),
       ...(expectedBranch !== undefined ? { expectedBranch } : {}),
       ...(filePaths ? { filePaths } : {}),
-      ...(owner?.threadId ? { threadId: owner.threadId } : {}),
+      ...vcsPlacementInput(ownerThread),
       ...(owner?.projectId ? { projectId: owner.projectId } : {}),
       onProgress: (event) => {
         if (event.kind === "action_failed") createdBranch = event.createdBranch;
@@ -1511,7 +1527,7 @@ function CheckoutGitActionsControl({
 
   // A disabled menu cannot refresh on open, and terminal edits or commits publish no status.
   const refreshStatusForEmptyMenu = () =>
-    requestVcsStatusRefresh(refreshVcsStatus, activeEnvironmentId, gitCwd);
+    requestVcsStatusRefresh(refreshVcsStatus, activeEnvironmentId, gitCwd, ownerThread);
 
   const initializeGit = () => {
     void (async () => {
@@ -1724,7 +1740,12 @@ function CheckoutGitActionsControl({
               <Menu
                 onOpenChange={(open) => {
                   if (open) {
-                    requestVcsStatusRefresh(refreshVcsStatus, activeEnvironmentId, gitCwd);
+                    requestVcsStatusRefresh(
+                      refreshVcsStatus,
+                      activeEnvironmentId,
+                      gitCwd,
+                      ownerThread,
+                    );
                   }
                 }}
               >
@@ -2158,6 +2179,7 @@ export default function ThreadGitActionsControl({
   const activeServerThread =
     activeServerThreadShell ?? activeServerThreadProjection?.projection.thread ?? null;
   const isLocalDraftThread = activeDraftThread !== null && activeServerThread === null;
+  const vcsThread = activeServerThread ?? activeDraftThread;
   const setDraftThreadContext = useComposerDraftStore((store) => store.setDraftThreadContext);
   const changesBaseRef = useDiffPanelStore((state) =>
     selectThreadBranchBaseRef(state, activeThreadRef),
@@ -2166,7 +2188,11 @@ export default function ThreadGitActionsControl({
   // The same subscription the control below holds, so this adds no read of its own.
   const { data: gitStatus } = useEnvironmentQuery(
     activeEnvironmentId !== null && gitCwd !== null
-      ? vcsEnvironment.status({ environmentId: activeEnvironmentId, input: { cwd: gitCwd } })
+      ? vcsEnvironment.status({
+          environmentId: activeEnvironmentId,
+          input: { cwd: gitCwd },
+          thread: vcsThread,
+        })
       : null,
   );
   const isGitActionRunning = useSourceControlActionRunning(
@@ -2258,7 +2284,7 @@ export default function ThreadGitActionsControl({
       target={gitCwd === null ? null : { key: gitCwd, cwd: gitCwd, name }}
       threadRef={activeThreadRef}
       owner={{
-        ...(activeServerThread ? { threadId: activeServerThread.id } : {}),
+        thread: vcsThread,
         ...(activeDraftThread ? { projectId: activeDraftThread.projectId } : {}),
       }}
       branchFollower={{

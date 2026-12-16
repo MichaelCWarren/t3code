@@ -5,6 +5,7 @@ import {
   applyOrchestrationV2ThreadVisit,
   pendingGuestMessageCount,
   ProviderRequestKind,
+  RUN_IN_HOST,
 } from "@t3tools/contracts";
 import { applyThreadPullRequestLinkUpdate } from "../sourceControl/threadPullRequests.ts";
 import { projectTurnItemForWire } from "./WireProjection.ts";
@@ -254,6 +255,7 @@ export type ProjectionSettlementCandidate = Pick<
   OrchestrationV2ThreadShell,
   | "id"
   | "projectId"
+  | "runIn"
   | "branch"
   | "worktreePath"
   | "lineage"
@@ -414,7 +416,9 @@ export interface ProjectionCheckpointCaptureContext {
   /** Side chats share their parent's worktree and never snapshot it. */
   readonly sideChat: boolean;
   /** What resolves the tracked folders the thread reaches. */
-  readonly thread: Pick<OrchestrationV2AppThread, "projectId" | "worktreePath"> | undefined;
+  readonly thread:
+    | Pick<OrchestrationV2AppThread, "projectId" | "worktreePath" | "runIn">
+    | undefined;
   /** Every repository scope the thread has recorded so far. */
   readonly repositoryScopes: ReadonlyArray<OrchestrationV2CheckpointScope>;
   /** Repository scopes whose baseline for this run a runless baseline must not overwrite. */
@@ -1732,6 +1736,7 @@ const PullRequestThread = OrchestrationV2AppThreadJsonSchema.mapFields(
     updatedAt,
     branch,
     worktreePath,
+    runIn,
     archivedAt,
     settledOverride,
     settledAt,
@@ -1746,6 +1751,7 @@ const PullRequestThread = OrchestrationV2AppThreadJsonSchema.mapFields(
     updatedAt,
     branch,
     worktreePath,
+    runIn,
     archivedAt,
     settledOverride,
     settledAt,
@@ -2400,6 +2406,7 @@ export function threadShellFromProjection(
     autoSettleDisabledAt: projection.thread.autoSettleDisabledAt ?? null,
     pinOrderKey: projection.thread.pinOrderKey ?? null,
     ...(projection.thread.group ? { group: projection.thread.group } : {}),
+    ...(projection.thread.runIn ? { runIn: projection.thread.runIn } : {}),
     ...(projection.thread.tags?.length ? { tags: projection.thread.tags } : {}),
     ...(projection.thread.toolOverrides === undefined
       ? {}
@@ -2681,6 +2688,7 @@ function shellFromState(input: {
     autoSettleDisabledAt: input.state.thread.autoSettleDisabledAt ?? null,
     pinOrderKey: input.state.thread.pinOrderKey ?? null,
     ...(input.state.thread.group ? { group: input.state.thread.group } : {}),
+    ...(input.state.thread.runIn ? { runIn: input.state.thread.runIn } : {}),
     ...(input.state.thread.tags?.length ? { tags: input.state.thread.tags } : {}),
     ...(input.state.thread.toolOverrides === undefined
       ? {}
@@ -8103,10 +8111,12 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
               readonly side_chat: number | null;
               readonly project_id: ProjectId;
               readonly worktree_path: string | null;
+              readonly run_in: string | null;
             }>`
           SELECT json_extract(payload_json, '$.lineage.sideChat') AS side_chat,
             json_extract(payload_json, '$.projectId') AS project_id,
-            json_extract(payload_json, '$.worktreePath') AS worktree_path
+            json_extract(payload_json, '$.worktreePath') AS worktree_path,
+            json_extract(payload_json, '$.runIn') AS run_in
           FROM orchestration_v2_projection_threads WHERE thread_id = ${threadId} LIMIT 1`;
             if (threadRows[0] === undefined) {
               return yield* new ProjectionStoreThreadNotFoundError({ threadId });
@@ -8174,6 +8184,7 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
               thread: {
                 projectId: threadRows[0].project_id,
                 worktreePath: threadRows[0].worktree_path,
+                ...(threadRows[0].run_in === RUN_IN_HOST ? ({ runIn: RUN_IN_HOST } as const) : {}),
               },
               repositoryScopes: yield* decodeRows(
                 decodeCheckpointScopePayload,

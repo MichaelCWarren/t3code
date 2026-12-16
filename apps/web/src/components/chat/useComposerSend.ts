@@ -124,6 +124,7 @@ import {
 import { useMultipleModelSend } from "./useMultipleModelSend";
 import type { SideChatMessage } from "./useSideChat";
 import { type ComposerDispatchMode } from "@t3tools/client-runtime/state/composer-dispatch";
+import { vcsPlacementInput } from "@t3tools/client-runtime/state/vcs";
 import {
   getUploadedAttachments,
   refreshExpiredAttachmentUploads,
@@ -1053,7 +1054,11 @@ export function useComposerSend(input: ComposerSendInput) {
       sendInFlightRef.current = true;
       const status = await refreshLocalStatus({
         environmentId,
-        input: { cwd: activeProject.workspaceRoot, omitResult: false },
+        input: {
+          cwd: activeProject.workspaceRoot,
+          omitResult: false,
+          ...vcsPlacementInput(isServerThread ? activeThread : draftThread),
+        },
       }).finally(() => {
         sendInFlightRef.current = false;
       });
@@ -1627,6 +1632,7 @@ export function useComposerSend(input: ComposerSendInput) {
                       worktreePath: activeThread.worktreePath,
                       createdAt: activeThread.createdAt,
                       ...(sendGroup ? { group: sendGroup } : {}),
+                      ...(draftThread?.runIn ? { runIn: draftThread.runIn } : {}),
                     },
                   }
                 : {

@@ -1281,6 +1281,7 @@ export function ThreadRowLeadingStatus({ thread }: { thread: SidebarThreadSummar
       ? vcsEnvironment.status({
           environmentId: thread.environmentId,
           input: { cwd: gitCwd, includeRemote: false },
+          thread,
         })
       : null,
   );

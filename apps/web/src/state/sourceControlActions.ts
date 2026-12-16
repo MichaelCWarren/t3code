@@ -9,6 +9,8 @@ import {
   VcsActionUnavailableError,
   type VcsActionOperation,
   type RunVcsStackedActionInput,
+  type VcsThread,
+  vcsPlacementInput,
 } from "@t3tools/client-runtime/state/vcs";
 import {
   AuthOrchestrationOperateScope,
@@ -44,6 +46,7 @@ export type SourceControlActionKind =
 export interface SourceControlActionScope {
   readonly environmentId: EnvironmentId | null;
   readonly cwd: string | null;
+  readonly thread?: VcsThread | null;
 }
 
 interface SourceControlActionState<
@@ -173,7 +176,7 @@ export function useVcsInitAction(scope: SourceControlActionScope) {
     }
     return init({
       environmentId: target.environmentId,
-      input: { cwd: target.cwd },
+      input: { cwd: target.cwd, ...vcsPlacementInput(scope.thread) },
     });
   };
   return useAction({ kind: "init", label: msg("Initializing repository"), scope, action });
@@ -196,7 +199,7 @@ export function useVcsPullAction(scope: SourceControlActionScope) {
     }
     return pull({
       environmentId: target.environmentId,
-      input: { cwd: target.cwd },
+      input: { cwd: target.cwd, ...vcsPlacementInput(scope.thread) },
     });
   };
   return useAction({
@@ -320,6 +323,7 @@ export function usePreparePullRequestThreadAction(scope: SourceControlActionScop
         cwd: target.cwd,
         reference: input.reference,
         mode: input.mode,
+        ...vcsPlacementInput(scope.thread),
         ...(input.threadId ? { threadId: input.threadId } : {}),
       },
     });
@@ -336,6 +340,7 @@ export interface PullRequestResolutionTarget {
   readonly environmentId: EnvironmentId | null;
   readonly cwd: string | null;
   readonly reference: string | null;
+  readonly thread?: VcsThread | null;
 }
 
 export function readCachedPullRequestResolution(
@@ -348,7 +353,11 @@ export function readCachedPullRequestResolution(
     appAtomRegistry.get(
       gitEnvironment.pullRequestResolution({
         environmentId: target.environmentId,
-        input: { cwd: target.cwd, reference: target.reference },
+        input: {
+          cwd: target.cwd,
+          reference: target.reference,
+          ...vcsPlacementInput(target.thread),
+        },
       }),
     ),
     () => null,
@@ -364,6 +373,7 @@ export function usePullRequestResolutionState(target: PullRequestResolutionTarge
           input: {
             cwd: target.cwd,
             reference: target.reference,
+            ...vcsPlacementInput(target.thread),
           },
         })
       : null,

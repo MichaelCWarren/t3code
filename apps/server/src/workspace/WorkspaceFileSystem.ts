@@ -25,6 +25,7 @@ import * as Schema from "effect/Schema";
 import * as Semaphore from "effect/Semaphore";
 
 import { makeIsServerInternalPath } from "../auth/serverInternalPaths.ts";
+import { BackgroundGit } from "../projectRuntimes/git/RuntimeGitRouter.ts";
 import * as KnownWorkspaces from "./KnownWorkspaces.ts";
 import * as WorkspaceEntries from "./WorkspaceEntries.ts";
 import * as WorkspacePaths from "./WorkspacePaths.ts";
@@ -691,7 +692,7 @@ export const make = Effect.gen(function* () {
     // fff's watcher applies the new contents on its own. A forced rescan re-walks the whole
     // workspace, and the save would wait for it.
     if (!replacesFile) {
-      yield* workspaceEntries.refresh(input.cwd);
+      yield* workspaceEntries.refresh(input.cwd).pipe(Effect.provideService(BackgroundGit, true));
     }
     return { relativePath: target.relativePath };
   });

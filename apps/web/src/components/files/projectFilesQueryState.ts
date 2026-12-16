@@ -21,6 +21,7 @@ import { useFilesystemReadAccess } from "~/state/filesystem";
 import { projectEnvironment } from "~/state/projects";
 import { useProjectPathSearch } from "~/state/queries";
 import { revisionedQuery } from "@t3tools/client-runtime/state/revisionedQuery";
+import { type VcsThread, vcsPlacementInput } from "@t3tools/client-runtime/state/vcs";
 
 const EMPTY_PROJECT_FILE_PATH = "";
 const EMPTY_PROJECT_ENTRIES_QUERY_ATOM = Atom.make(
@@ -62,11 +63,16 @@ interface ProjectFileQueryState extends ProjectQueryState<ProjectReadFileResult>
 function getProjectEntriesQueryAtom(
   environmentId: EnvironmentId,
   cwd: string,
-  directoryPath?: string,
+  directoryPath: string | undefined,
+  thread: VcsThread | null | undefined,
 ) {
   return projectEnvironment.listEntries({
     environmentId,
-    input: { cwd, ...(directoryPath !== undefined ? { directoryPath } : {}) },
+    input: {
+      cwd,
+      ...vcsPlacementInput(thread),
+      ...(directoryPath !== undefined ? { directoryPath } : {}),
+    },
   });
 }
 
@@ -198,11 +204,12 @@ export function useProjectEntriesQuery(
   directoryPath?: string,
   revision?: string | null,
   resolve: MessageResolver = m,
+  thread?: VcsThread | null,
 ): ProjectQueryState<ProjectListEntriesResult> {
   const fileAccess = useFilesystemReadAccess(environmentId, resolve);
   const { canReadFiles } = fileAccess;
   const atom = canReadFiles
-    ? getProjectEntriesQueryAtom(environmentId, cwd, directoryPath)
+    ? getProjectEntriesQueryAtom(environmentId, cwd, directoryPath, thread)
     : EMPTY_PROJECT_ENTRIES_QUERY_ATOM;
   const result = useAtomValue(revisionedQuery(atom, canReadFiles ? revision : undefined));
   const refreshAtom = useAtomRefresh(atom);
@@ -225,7 +232,7 @@ export function useProjectFilePickerQuery(
   cwd: string,
   query: string,
   limit: number,
-  options?: { readonly imageOnly?: boolean },
+  options?: { readonly imageOnly?: boolean; readonly thread?: VcsThread | null },
   resolve: MessageResolver = m,
 ) {
   const search = useProjectPathSearch(
@@ -235,6 +242,7 @@ export function useProjectFilePickerQuery(
       query,
       kind: "file",
       ...(options?.imageOnly ? { imageOnly: true } : {}),
+      thread: options?.thread,
     },
     limit,
     { allowEmptyQuery: true },

@@ -9,6 +9,7 @@ import {
 import { safeErrorLogAttributes } from "@t3tools/client-runtime/errors";
 import { scopeThreadRef } from "@t3tools/client-runtime/environment";
 import type { EnvironmentThreadStructure } from "@t3tools/client-runtime/state/shell";
+import { vcsPlacementInput } from "@t3tools/client-runtime/state/vcs";
 import {
   CHECKPOINT_DIFF_TRUNCATED_MARKER,
   type ReviewBranchCommitsResult,
@@ -360,6 +361,7 @@ export default function DiffPanel({
       ? vcsEnvironment.status({
           environmentId: activeThread.environmentId,
           input: { cwd: activeCwd },
+          thread: activeThread,
         })
       : null,
   );
@@ -608,6 +610,7 @@ export default function DiffPanel({
     visible && canReadFiles && isGitSelection && activeThread && gitCwd
       ? {
           cwd: gitCwd,
+          ...vcsPlacementInput(activeThread),
           ...(selectedBaseRef ? { baseRef: selectedBaseRef } : {}),
           ...(selectedCommitSha !== null ? { commitSha: selectedCommitSha } : {}),
           ignoreWhitespace: diffIgnoreWhitespace,
@@ -629,6 +632,7 @@ export default function DiffPanel({
       ? vcsEnvironment.status({
           environmentId: activeThread.environmentId,
           input: { cwd: gitCwd },
+          thread: activeThread,
         })
       : null,
   );
@@ -669,6 +673,7 @@ export default function DiffPanel({
           environmentId: activeThread.environmentId,
           input: {
             cwd: gitCwd,
+            ...vcsPlacementInput(activeThread),
             ...(rememberedBaseRef ? { baseRef: rememberedBaseRef } : {}),
           },
         })
@@ -857,6 +862,7 @@ export default function DiffPanel({
       ? createGitDiffFileContentsLoader(getDiffFileContents, {
           environmentId: activeThread.environmentId,
           cwd: preview.cwd,
+          ...vcsPlacementInput(activeThread),
           sourceKind: selectedGitSource.kind,
           baseRef: selectedGitSource.baseRef,
           headRef: selectedGitSource.headRef,
@@ -879,6 +885,7 @@ export default function DiffPanel({
     branchRefsTarget
       ? vcsEnvironment.listRefs({
           environmentId: branchRefsTarget.environmentId,
+          thread: activeThread,
           input: {
             cwd: branchRefsTarget.cwd,
             includeMatchingRemoteRefs: true,
@@ -893,6 +900,7 @@ export default function DiffPanel({
     branchRefsTarget
       ? vcsEnvironment.listRefs({
           environmentId: branchRefsTarget.environmentId,
+          thread: activeThread,
           input: {
             cwd: branchRefsTarget.cwd,
             includeMatchingRemoteRefs: true,
