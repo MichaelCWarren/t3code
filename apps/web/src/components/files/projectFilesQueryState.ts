@@ -1,6 +1,6 @@
 import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
 import { useAtomRefresh, useAtomValue } from "@effect/atom-react";
-import { msg } from "gt-react";
+import { useMessages, msg } from "gt-react";
 import {
   type EnvironmentId,
   type ProjectListEntriesResult,
@@ -15,7 +15,7 @@ import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 import { AsyncResult, Atom } from "effect/reactivity";
 
-import { m, type MessageResolver } from "~/i18n/messages";
+import type { MessageResolver } from "~/i18n/messages";
 import { appAtomRegistry } from "~/rpc/atomRegistry";
 import { useFilesystemReadAccess } from "~/state/filesystem";
 import { projectEnvironment } from "~/state/projects";
@@ -203,9 +203,11 @@ export function useProjectEntriesQuery(
   cwd: string,
   directoryPath?: string,
   revision?: string | null,
-  resolve: MessageResolver = m,
+  providedResolve?: MessageResolver,
   thread?: VcsThread | null,
 ): ProjectQueryState<ProjectListEntriesResult> {
+  const currentMessages = useMessages();
+  const resolve = providedResolve ?? currentMessages;
   const fileAccess = useFilesystemReadAccess(environmentId, resolve);
   const { canReadFiles } = fileAccess;
   const atom = canReadFiles
@@ -233,8 +235,10 @@ export function useProjectFilePickerQuery(
   query: string,
   limit: number,
   options?: { readonly imageOnly?: boolean; readonly thread?: VcsThread | null },
-  resolve: MessageResolver = m,
+  providedResolve?: MessageResolver,
 ) {
+  const currentMessages = useMessages();
+  const resolve = providedResolve ?? currentMessages;
   const search = useProjectPathSearch(
     {
       environmentId,
@@ -263,9 +267,11 @@ export function useProjectFileQuery(
   cwd: string,
   relativePath: string | null,
   enabled = true,
-  resolve: MessageResolver = m,
+  providedResolve?: MessageResolver,
   threadId?: ThreadId,
 ): ProjectFileQueryState {
+  const currentMessages = useMessages();
+  const resolve = providedResolve ?? currentMessages;
   // Read media-like paths too; a failed read is how folders with those names are detected.
   const fileAccess = useFilesystemReadAccess(environmentId, resolve);
   const { canReadFiles } = fileAccess;
@@ -277,14 +283,15 @@ export function useProjectFileQuery(
   const result = useAtomValue(atom);
   const refreshAtom = useAtomRefresh(atom);
   const refresh = () => refreshAtom();
-  const readData = AsyncResult.getOrElse(result, () => null);
+  const cause = failureCause(result);
+  const readError = isProjectReadFileError(cause) ? cause : null;
+  // The host rejected this path (gone, renamed, now a folder); kept contents would autosave it back.
+  const readData = readError ? null : AsyncResult.getOrElse(result, () => null);
   const isMissing = readData?.exists === false;
   const optimisticResult = useAtomValue(
     optimisticFileAtom(environmentId, cwd, relativePath ?? EMPTY_PROJECT_FILE_PATH),
   );
   const optimisticFile = relativePath === null ? null : optimisticResult;
-  const cause = failureCause(result);
-  const readError = isProjectReadFileError(cause) ? cause : null;
   const data = canReadFiles ? (optimisticFile?.data ?? (isMissing ? null : readData)) : null;
   const isNotFile = readError?.failure === "path_not_file";
 
@@ -301,7 +308,6 @@ export function useProjectFileQuery(
     isPending: isQueryEnabled && (fileAccess.isPending || result.waiting),
     readError,
     isNotFile,
-    // A folder error overrides cached contents retained across failed refreshes.
     isFile: !isNotFile && (data !== null || readError?.failure === "binary_file"),
     refresh,
   };

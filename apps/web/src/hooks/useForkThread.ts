@@ -1,4 +1,4 @@
-import { msg } from "gt-react";
+import { useMessages, msg } from "gt-react";
 import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
 import { scopeThreadRef } from "@t3tools/client-runtime/environment";
 import type { ForkThreadFromRunInput } from "@t3tools/client-runtime/operations";
@@ -8,7 +8,6 @@ import {
 } from "@t3tools/client-runtime/state/runtime";
 import type { EnvironmentId } from "@t3tools/contracts";
 import { useRouter } from "@tanstack/react-router";
-import { m } from "~/i18n/messages";
 import { newThreadId } from "~/lib/utils";
 import { waitForThreadShell } from "../state/entities";
 import { threadEnvironment } from "../state/threads";
@@ -26,6 +25,7 @@ interface ForkThreadInput extends Pick<
 
 /** Forks a thread and opens the fork. Resolves to an error message to show, or null. */
 export function useForkThread() {
+  const m = useMessages();
   const router = useRouter();
   const forkThreadFromRun = useAtomCommand(threadEnvironment.forkFromRun, {
     reportFailure: false,

@@ -15,7 +15,7 @@ import * as Redacted from "effect/Redacted";
 import * as Sink from "effect/Sink";
 import * as Stream from "effect/Stream";
 import * as CodexErrors from "effect-codex-app-server/errors";
-import { spawnClaudeProcessGroup } from "../../orchestration-v2/Adapters/ClaudeAdapterV2.ts";
+import { spawnClaudeProcessGroup } from "../../orchestration-v2/Adapters/ClaudeAdapter.ts";
 import type { RuntimeProcessMarker } from "../runtimeExec.ts";
 import { claudeRuntimeSpawn, codexRuntimeAppServer } from "./agentLaunch.ts";
 import { RuntimeExecFailedError } from "./errors.ts";

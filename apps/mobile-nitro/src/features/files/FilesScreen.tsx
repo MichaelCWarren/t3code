@@ -8,7 +8,7 @@ import { createContext, useContext, useEffect, useMemo, useRef, useState } from 
 import { Platform } from "nitro-ui-core";
 import { type StackNavigationProp, useNavigation, useRoute } from "nitro-ui-navigation";
 import {
-  createListDataSource,
+  ListDataSource,
   List,
   type ListItem,
   type ListRenderers,
@@ -343,7 +343,7 @@ function ThreadFilesBrowser(props: {
         });
   const rootResult = useOptionalAtomValue(rootAtom);
   const searchResult = useOptionalAtomValue(searchAtom);
-  const [rows] = useState(() => createListDataSource<Rows>());
+  const [rows] = useState(() => new ListDataSource<Rows>());
 
   const handlers: FileTreeHandlers = {
     onToggleDirectory: (path, expand) => {

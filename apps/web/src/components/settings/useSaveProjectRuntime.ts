@@ -4,9 +4,8 @@ import {
   squashAtomCommandFailure,
 } from "@t3tools/client-runtime/state/runtime";
 import type { EnvironmentId, ProjectRuntimeConfig, ProjectRuntimeId } from "@t3tools/contracts";
-import { msg } from "gt-react";
+import { getMessages, msg } from "gt-react";
 
-import { m } from "../../i18n/messages";
 import { serverEnvironment } from "../../state/server";
 import { useAtomCommand } from "../../state/use-atom-command";
 
@@ -37,6 +36,7 @@ export async function saveProjectRuntime(
     environmentId,
     input: { patch: { runtimes: { [id]: config } } },
   });
+  const m = await getMessages();
   if (result._tag === "Failure") {
     const error = squashAtomCommandFailure(result);
     return {

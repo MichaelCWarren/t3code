@@ -23,7 +23,7 @@ import {
   type ProviderSessionId,
 } from "@t3tools/contracts";
 import * as IdAllocator from "@t3tools/provider-core/server/IdAllocator";
-import type { ProviderAdapterV2RuntimePolicy } from "@t3tools/provider-core/server/ProviderAdapter";
+import type { ProviderAdapterRuntimePolicy } from "@t3tools/provider-core/server/ProviderAdapter";
 import type { McpProviderSessionConfig } from "@t3tools/provider-core/server/mcpSession";
 import {
   projectRuntimeRoutes,
@@ -262,7 +262,7 @@ export const prepareRuntimeSession = Effect.fn("RuntimeSessions.prepare")(functi
     ProviderSessionManagerV2Shape,
     "isLive" | "releaseUnlessBusy" | "otherWorkingThreads"
   >;
-  readonly policy: Pick<ProviderAdapterV2RuntimePolicy, "runtime">;
+  readonly policy: Pick<ProviderAdapterRuntimePolicy, "runtime">;
   readonly projectId: ProjectId;
   readonly providerSessionId: ProviderSessionId;
   readonly threadId: ThreadId;
@@ -417,7 +417,7 @@ export const keepProviderSessionId = <E, R>(
 ): Effect.Effect<ProviderSessionId, E, R> =>
   stored == null || isDerivedSharedId(stored, providerInstanceId) ? fresh : Effect.succeed(stored);
 
-type RuntimeMcpPolicy = Pick<ProviderAdapterV2RuntimePolicy, "runtime">;
+type RuntimeMcpPolicy = Pick<ProviderAdapterRuntimePolicy, "runtime">;
 
 const runtimeMcpEndpoint = (endpoint: string, policy: RuntimeMcpPolicy): string =>
   policy.runtime === undefined ? endpoint : runtimeHostUrl(endpoint, policy.runtime.runtime);

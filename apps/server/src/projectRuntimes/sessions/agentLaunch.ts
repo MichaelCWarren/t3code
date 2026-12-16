@@ -7,7 +7,7 @@ import * as Stream from "effect/Stream";
 import { ChildProcess, type ChildProcessSpawner } from "effect/process";
 import * as CodexErrors from "effect-codex-app-server/errors";
 import type * as CodexClient from "effect-codex-app-server/client";
-import type { spawnClaudeProcessGroup } from "../../orchestration-v2/Adapters/ClaudeAdapterV2.ts";
+import type { spawnClaudeProcessGroup } from "../../orchestration-v2/Adapters/ClaudeAdapter.ts";
 import {
   buildRuntimeExec,
   isRuntimeFailureExit,

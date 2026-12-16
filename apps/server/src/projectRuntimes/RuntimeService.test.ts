@@ -19,6 +19,7 @@ import {
   type ServerSettingsError,
 } from "@t3tools/contracts";
 import * as HostProcess from "@t3tools/shared/HostProcess";
+import * as NetService from "@t3tools/shared/Net";
 import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
 import * as Fiber from "effect/Fiber";
@@ -47,7 +48,11 @@ import {
   layer as resolverLayer,
   type ProjectRuntimeResolution,
 } from "./ProjectRuntimeResolver.ts";
-import { RuntimePortForwardError, RuntimePortRelay } from "./RuntimePortRelay.ts";
+import {
+  RuntimePortForwardError,
+  RuntimePortRelay,
+  layer as runtimePortRelayLayer,
+} from "./RuntimePortRelay.ts";
 import { RuntimeService, layer as runtimeServiceLayer } from "./RuntimeService.ts";
 import * as RuntimeStartApprovals from "./RuntimeStartApprovals.ts";
 import * as RuntimeStartApprovalWrites from "./RuntimeStartApprovalWrites.ts";
@@ -66,12 +71,8 @@ const countingExecArgs = (dir: string, runtimeHome?: string) =>
     `echo x >> ${dir}/checks; ${runtimeHome === undefined ? "" : `HOME=${runtimeHome} `}exec "$@"`,
   ) as ReadonlyArray<string> as [string, ...string[]];
 
-const idlePortRelay = Layer.succeed(
-  RuntimePortRelay,
-  RuntimePortRelay.of({
-    forward: () => Effect.die(new Error("unexpected port forward")),
-    closeRuntime: () => Effect.void,
-  }),
+const idlePortRelay = runtimePortRelayLayer.pipe(
+  Layer.provide(Layer.mergeAll(NetService.layer, processRunnerLayer)),
 );
 
 const environmentId = EnvironmentId.make("environment-runtime-service");
