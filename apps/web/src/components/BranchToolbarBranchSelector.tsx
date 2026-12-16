@@ -47,6 +47,7 @@ import { THREAD_DETAILS_PANEL_ICON_CLASS } from "./chat/threadDetailsPanelStyles
 import { ThreadDetailsThreadPrRows } from "./chat/ThreadDetailsPrRows";
 import { ThreadDetailsIssueRows } from "./chat/ThreadDetailsIssueRows";
 import { parsePullRequestReference } from "@t3tools/client-runtime/pull-request-link-input";
+import { vcsPlacementInput } from "@t3tools/client-runtime/state/vcs";
 import { getSourceControlPresentation } from "../sourceControlPresentation";
 import { changeRequestTermKind } from "./pullRequest/changeRequestTerm";
 import { useComposerMenuProps } from "./chat/composerEventScope";
@@ -165,6 +166,7 @@ export function BranchToolbarBranchSelector({
     draftId ? store.getDraftSession(draftId) : store.getDraftThreadByRef(threadRef),
   );
   const setDraftThreadContext = useComposerDraftStore((store) => store.setDraftThreadContext);
+  const vcsThread = serverThread ?? draftThread;
 
   const activeProjectRef = serverThread
     ? scopeProjectRef(serverThread.environmentId, serverThread.projectId)
@@ -283,11 +285,16 @@ export function BranchToolbarBranchSelector({
       : vcsEnvironment.status({
           environmentId,
           input: { cwd: branchCwd },
+          thread: vcsThread,
         }),
   );
   const projectStatusQuery = useEnvironmentQuery(
     activeProjectCwd !== null && (isBranchMenuOpen || activeProjectCwd === branchCwd)
-      ? vcsEnvironment.status({ environmentId, input: { cwd: activeProjectCwd } })
+      ? vcsEnvironment.status({
+          environmentId,
+          input: { cwd: activeProjectCwd },
+          thread: vcsThread,
+        })
       : null,
   );
   const activeProjectCheckoutRoot = projectStatusQuery.data?.workingTree.rootPath;
@@ -296,6 +303,7 @@ export function BranchToolbarBranchSelector({
     {
       environmentId,
       cwd: shouldLoadBranches ? branchCwd : null,
+      thread: vcsThread,
       // Substring search needs sanitized names to detect new-branch collisions; refs cannot contain ASCII
       // spaces.
       query: sanitizeNewRefName(trimmedBranchQuery),
@@ -398,6 +406,7 @@ export function BranchToolbarBranchSelector({
             query: resolvedActiveBranch,
             limit: 10,
           },
+          thread: vcsThread,
         })
       : null,
   );
@@ -515,7 +524,13 @@ export function BranchToolbarBranchSelector({
   const readSelectedRef = async (worktreePath: string, listedRef: VcsRef): Promise<VcsRef> => {
     const result = await readRefs({
       environmentId,
-      input: { cwd: worktreePath, query: listedRef.name, refKind: "local", limit: 1 },
+      input: {
+        cwd: worktreePath,
+        query: listedRef.name,
+        refKind: "local",
+        limit: 1,
+        ...vcsPlacementInput(vcsThread),
+      },
     });
     return resolveConfirmedSelectedRef(listedRef, result._tag === "Success" ? result.value : null);
   };
@@ -582,6 +597,7 @@ export function BranchToolbarBranchSelector({
         input: {
           cwd: selectionTarget.checkoutCwd,
           refName: refName.name,
+          ...vcsPlacementInput(vcsThread),
         },
       });
       if (checkoutResult._tag === "Success") {
@@ -658,6 +674,7 @@ export function BranchToolbarBranchSelector({
           cwd: branchCwd,
           refName: name,
           switchRef: true,
+          ...vcsPlacementInput(vcsThread),
         },
       });
       if (createBranchResult._tag === "Success") {
@@ -699,7 +716,7 @@ export function BranchToolbarBranchSelector({
     if (branchCwd === null || !shouldLoadBranches) return;
     void refreshLocalStatusForPicker({
       environmentId,
-      input: { cwd: branchCwd },
+      input: { cwd: branchCwd, ...vcsPlacementInput(vcsThread) },
     });
   });
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- refs listed while the project was cloning are empty; reload them past the server's snapshot when the clone finishes
@@ -751,7 +768,7 @@ export function BranchToolbarBranchSelector({
     if (open && !isBranchMenuOpen && branchCwd !== null) {
       void refreshLocalStatusForPicker({
         environmentId,
-        input: { cwd: branchCwd },
+        input: { cwd: branchCwd, ...vcsPlacementInput(vcsThread) },
       });
     }
     if (!open) {

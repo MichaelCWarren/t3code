@@ -231,6 +231,9 @@ export function ThreadDetailsPanel(props: ThreadDetailsPanelProps) {
                 threadId={props.threadId}
                 runtime={runtime}
                 display="details"
+                {...(!props.isServerThread && !props.envLocked
+                  ? { draftTarget: props.composerDraftTarget }
+                  : {})}
               />
             ) : null,
           openIn: show.openIn ? (

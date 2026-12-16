@@ -8,6 +8,7 @@ import {
 import { offersLinkedEnvironments } from "@t3tools/client-runtime/link-request";
 import { pullRequestComposerContext } from "@t3tools/client-runtime/pull-request-agent-tasks";
 import { threadPullRequestKeyOf } from "@t3tools/client-runtime/thread-pull-requests";
+import { type VcsThread, vcsPlacementInput } from "@t3tools/client-runtime/state/vcs";
 import {
   formatComposerModelMention,
   rankComposerModelMentions,
@@ -460,7 +461,12 @@ function replacementFor(item: CommandItem): string {
 }
 
 /** The project's files matching an `@` query, debounced and only where the session reads files. */
-function usePathSearch(environmentId: EnvironmentId, cwd: string | null, query: string | null) {
+function usePathSearch(
+  environmentId: EnvironmentId,
+  cwd: string | null,
+  query: string | null,
+  thread: VcsThread,
+) {
   const canReadFiles = useEnvironmentScope(environmentId, AuthFilesystemReadScope);
   const target = cwd === null || query === null ? null : `${cwd}\u0000${query.trim()}`;
   const [settled, setSettled] = useState(target);
@@ -475,6 +481,7 @@ function usePathSearch(environmentId: EnvironmentId, cwd: string | null, query: 
           environmentId,
           input: {
             cwd: settledCwd,
+            ...vcsPlacementInput(thread),
             query: settledQuery.slice(0, 256).replace(/[\uD800-\uDBFF]$/, ""),
             limit: PATH_SEARCH_LIMIT,
           },
@@ -713,6 +720,7 @@ function MenuPopover(props: {
     environmentId,
     trigger.kind === "path" ? props.cwd : null,
     trigger.kind === "path" ? trigger.query : null,
+    { id: props.hasThread ? props.threadRef.threadId : undefined },
   );
   const threadShell = useAtomValue(
     trigger.kind === "pull-request"

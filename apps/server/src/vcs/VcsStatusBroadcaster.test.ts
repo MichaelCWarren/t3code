@@ -29,6 +29,7 @@ import type {
 } from "@t3tools/contracts";
 import { GitCommandError, GitManagerError } from "@t3tools/contracts";
 import { applyGitStatusStreamEvent } from "@t3tools/shared/git";
+import { BackgroundGit, GitOnHost } from "../projectRuntimes/git/RuntimeGitRouter.ts";
 
 import * as VcsAutomaticFetchInterval from "./VcsAutomaticFetchInterval.ts";
 import * as VcsStatusBroadcaster from "./VcsStatusBroadcaster.ts";
@@ -82,6 +83,9 @@ function layerTestFor(state: {
   currentDivergence?: Pick<VcsStatusRemoteResult, "aheadCount" | "behindCount">;
   localStatusCalls: number;
   remoteStatusCalls: number;
+  localStatusPlacements?: Array<boolean>;
+  backgroundLocalStatusPlacements?: Array<boolean>;
+  remoteStatusPlacements?: Array<boolean>;
   localInvalidationCalls: number;
   remoteInvalidationCalls: number;
   remoteStatusRefreshUpstreamValues?: Array<boolean | undefined>;
@@ -123,14 +127,16 @@ function layerTestFor(state: {
     Layer.provide(
       Layer.mock(GitWorkflowService.GitWorkflowService)({
         localStatus: (_input, options) =>
-          Effect.suspend(() => {
+          Effect.gen(function* () {
+            state.localStatusPlacements?.push(yield* GitOnHost);
+            if (yield* BackgroundGit) state.backgroundLocalStatusPlacements?.push(yield* GitOnHost);
             state.localStatusCalls += 1;
             const includeBranchChanges = options?.includeBranchChanges !== false;
             state.localStatusBranchChanges?.push(includeBranchChanges);
             const { branchChanges: _branchChanges, ...withoutBranchChanges } =
               state.currentLocalStatus;
             if (state.failLocalStatus) {
-              return (state.onLocalStatusFailure ?? Effect.void).pipe(
+              return yield* (state.onLocalStatusFailure ?? Effect.void).pipe(
                 Effect.andThen(
                   Effect.fail(
                     new GitManagerError({
@@ -142,7 +148,7 @@ function layerTestFor(state: {
                 ),
               );
             }
-            return (state.beforeLocalStatus ?? Effect.void).pipe(
+            return yield* (state.beforeLocalStatus ?? Effect.void).pipe(
               Effect.as(includeBranchChanges ? state.currentLocalStatus : withoutBranchChanges),
             );
           }),
@@ -212,8 +218,9 @@ function layerTestFor(state: {
             };
           }),
         remoteStatus: (_input, options) =>
-          Effect.suspend(() => {
-            return (state.beforeRemoteStatus ?? Effect.void).pipe(
+          Effect.gen(function* () {
+            state.remoteStatusPlacements?.push(yield* GitOnHost);
+            return yield* (state.beforeRemoteStatus ?? Effect.void).pipe(
               Effect.andThen(
                 Effect.sync(() => {
                   state.remoteStatusCalls += 1;
@@ -472,6 +479,93 @@ describe("VcsStatusBroadcaster", () => {
       assert.equal(state.localStatusCalls, releasedCalls + 1);
     }).pipe(Effect.provide(layerTestFor(state)));
   });
+
+  it.effect("keeps host and project-default status apart for one checkout", () => {
+    const state = {
+      currentLocalStatus: baseLocalStatus,
+      currentRemoteStatus: baseRemoteStatus,
+      localStatusCalls: 0,
+      remoteStatusCalls: 0,
+      localInvalidationCalls: 0,
+      remoteInvalidationCalls: 0,
+      localStatusPlacements: [] as Array<boolean>,
+      remoteStatusPlacements: [] as Array<boolean>,
+      backgroundWorkEnabled: false,
+      automaticFetchInterval: Effect.succeed(Duration.zero),
+    };
+
+    return Effect.gen(function* () {
+      const broadcaster = yield* VcsStatusBroadcaster.VcsStatusBroadcaster;
+      for (const onHost of [true, false]) {
+        const remoteLoaded = yield* Deferred.make<void>();
+        yield* Stream.runForEach(
+          broadcaster.streamStatus({ cwd: "/repo" }).pipe(Stream.provideService(GitOnHost, onHost)),
+          (event) =>
+            event._tag === "remoteUpdated"
+              ? Deferred.succeed(remoteLoaded, undefined)
+              : Effect.void,
+        ).pipe(Effect.forkScoped);
+        yield* Deferred.await(remoteLoaded);
+      }
+
+      assert.deepStrictEqual([...new Set(state.localStatusPlacements)].toSorted(), [false, true]);
+      assert.deepStrictEqual([...new Set(state.remoteStatusPlacements)].toSorted(), [false, true]);
+    }).pipe(Effect.provide(layerTestFor(state)));
+  });
+
+  it.effect(
+    "a turn-end or mutation refresh reaches the other placement only when it watches the checkout",
+    () => {
+      const state = {
+        currentLocalStatus: baseLocalStatus,
+        currentRemoteStatus: null,
+        localStatusCalls: 0,
+        remoteStatusCalls: 0,
+        localInvalidationCalls: 0,
+        remoteInvalidationCalls: 0,
+        localStatusPlacements: [] as Array<boolean>,
+        backgroundLocalStatusPlacements: [] as Array<boolean>,
+        remoteStatusPlacements: [] as Array<boolean>,
+        backgroundWorkEnabled: false,
+      };
+
+      return Effect.gen(function* () {
+        const broadcaster = yield* VcsStatusBroadcaster.VcsStatusBroadcaster;
+        const messages = yield* Queue.unbounded<VcsStatusStreamEvent>();
+        yield* broadcaster.streamStatus({ cwd: "/repo", includeRemote: false }).pipe(
+          Stream.provideService(GitOnHost, true),
+          Stream.runForEach((event) => Queue.offer(messages, event)),
+          Effect.forkScoped,
+        );
+        assert.equal((yield* Queue.take(messages))._tag, "snapshot");
+
+        state.localStatusPlacements.length = 0;
+        yield* broadcaster.refreshLocalStatus("/unwatched");
+        assert.deepStrictEqual(state.localStatusPlacements, [false]);
+
+        state.localStatusPlacements.length = 0;
+        state.currentLocalStatus = { ...baseLocalStatus, hasWorkingTreeChanges: true };
+        yield* broadcaster.refreshLocalStatus("/repo");
+        let update = yield* Queue.take(messages);
+        while (update._tag !== "localUpdated") update = yield* Queue.take(messages);
+        assert.isTrue(update.local.hasWorkingTreeChanges);
+        assert.deepStrictEqual([...state.localStatusPlacements].toSorted(), [false, true]);
+        assert.deepStrictEqual(state.backgroundLocalStatusPlacements, [true]);
+
+        state.localStatusPlacements.length = 0;
+        state.backgroundLocalStatusPlacements.length = 0;
+        state.remoteStatusPlacements.length = 0;
+        state.currentLocalStatus = { ...baseLocalStatus, hasWorkingTreeChanges: false };
+        yield* broadcaster.refreshStatus("/repo");
+        update = yield* Queue.take(messages);
+        while (update._tag !== "localUpdated") update = yield* Queue.take(messages);
+        assert.isFalse(update.local.hasWorkingTreeChanges);
+        assert.deepStrictEqual([...state.localStatusPlacements].toSorted(), [false, true]);
+        assert.notInclude(state.remoteStatusPlacements, true);
+        assert.deepStrictEqual(state.backgroundLocalStatusPlacements, [true]);
+      }).pipe(Effect.provide(layerTestFor(state)));
+    },
+  );
 
   it.effect("refreshes queued behind a running one share the next git status read", () => {
     const state: Parameters<typeof layerTestFor>[0] = {

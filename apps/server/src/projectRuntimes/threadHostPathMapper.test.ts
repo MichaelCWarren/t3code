@@ -46,7 +46,7 @@ const failingThreadLookup = Layer.effect(
   ),
 );
 
-type ThreadSetup = "live" | "missing" | "failing";
+type ThreadSetup = "live" | "host" | "missing" | "failing";
 
 const mapperFor = (thread: ThreadSetup, resolution: ProjectRuntimeResolution) =>
   Effect.gen(function* () {
@@ -55,7 +55,11 @@ const mapperFor = (thread: ThreadSetup, resolution: ProjectRuntimeResolution) =>
     return yield* Effect.gen(function* () {
       if (thread !== "missing") {
         yield* Kit.createProject({ projectId, workspaceRoot: folders.workspaceRoot });
-        yield* Kit.createThread({ threadId, projectId });
+        yield* Kit.createThread({
+          threadId,
+          projectId,
+          ...(thread === "host" ? { runIn: "host" as const } : {}),
+        });
       }
       return yield* threadHostPathMapper(threadId);
     }).pipe(
@@ -99,6 +103,7 @@ it.effect.each([
     "live",
     runtimeResolution(runtimeConfig({ routes: { agents: false } })),
   ],
+  ["host thread", "host", runtimeResolution(runtimeConfig())],
   ["missing thread", "missing", runtimeResolution(runtimeConfig())],
   // The thread exists, so only the failed lookup leaves the path alone.
   ["failing thread lookup", "failing", runtimeResolution(runtimeConfig())],

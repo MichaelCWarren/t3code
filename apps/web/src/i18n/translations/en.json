@@ -23244,8 +23244,15 @@
   "8e7a65e6c7b04411": [["panel"], ": panel command failed"],
   "b6c1f67f31a8c111": [["running"], " running, ", ["queued"], " queued"],
   "7bf07c3937225bbe": ["Runtime: ", ["name"], ", ", ["state"]],
+  "b76f036d44b0fa00": "Where this thread runs",
   "5a209a7b25fa4ad0": "Stopped by a person. T3 Code won't start it on its own until someone starts it or sends a message in this project.",
   "66ec6f07c11c23b7": "Stopped by an agent. T3 Code won't start it on its own until someone starts it or sends a message in this project.",
+  "c55e82182f693d22": [
+    "Everything in this thread runs on the host, not in",
+    " ",
+    { "i": 1, "v": "v" },
+    "."
+  ],
   "d8f870dc7abb9d6f": "Start runtime",
   "57ebf73ab6c55a26": "Open Runtime tab",
   "ffd760f65a190496": [["name"], " · ", ["state"]],
@@ -23539,6 +23546,9 @@
     { "i": 2, "v": "v" },
     " requests for this project fail until it is signed in or another is picked."
   ],
+  "4e448986104bf41e": "Fork to Host",
+  "cd30acaf57f616b3": ["Fork to ", ["runtime"]],
+  "524e3952f1dafa38": "Failed to fork thread",
   "cda9cad1dcc036e0": "Use environment's choice",
   "1a5a52eb4279aa0c": "This project",
   "ee8c1a3027427eaa": [

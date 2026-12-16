@@ -33,6 +33,7 @@ import {
   ProviderTurnAnalytics,
   type ProviderTurnAnalyticsContext,
 } from "../telemetry/ProviderUsageAnalytics.ts";
+import { withThreadGitPlacement } from "../projectRuntimes/git/RuntimeGitRouter.ts";
 import * as GitVcsDriver from "../vcs/GitVcsDriver.ts";
 import * as ProviderInstanceRegistry from "../provider/ProviderInstanceRegistry.ts";
 import { UsageLimitResetFallback } from "../usage/UsageLimitSources.ts";
@@ -606,6 +607,12 @@ export const layer: Layer.Layer<
                     modelSelectionsEqual(existing.modelSelection, offered.modelSelection)))
               )
                 return [];
+              const parentId = offered.lineage.parentThreadId;
+              const parent =
+                existing === null && parentId !== null
+                  ? yield* projections.getThreadShell(parentId)
+                  : null;
+              const runIn = parent?.projectId === offered.projectId ? parent.runIn : undefined;
               const now = yield* DateTime.now;
               return [
                 yield* makeDomainEvent(input, {
@@ -613,7 +620,7 @@ export const layer: Layer.Layer<
                   threadId: offered.id,
                   payload:
                     existing === null
-                      ? offered
+                      ? { ...offered, ...(runIn ? { runIn } : {}) }
                       : {
                           ...existing,
                           title: offered.title,
@@ -1006,7 +1013,10 @@ export const layer: Layer.Layer<
                   if (child.worktreePath === null || child.branch === null) return storedEvents;
                   // Git renames before scanning committed threads. If that scan missed this
                   // creation, HEAD already has the new name, even if the parent moved away.
-                  const branch = yield* git.resolveBranchName(child.worktreePath, "HEAD");
+                  const parent = yield* projections.getThreadShell(input.threadId);
+                  const branch = yield* git
+                    .resolveBranchName(child.worktreePath, "HEAD")
+                    .pipe(withThreadGitPlacement(parent));
                   if (branch === null || branch === child.branch) return storedEvents;
                   const now = yield* DateTime.now;
                   const event = yield* makeDomainEvent(input, {

@@ -139,6 +139,25 @@ const ICON_PATHS: Record<string, ReadonlyArray<{ tag: string; attrs: Record<stri
     { tag: "line", attrs: { x1: "19", x2: "19", y1: "8", y2: "14" } },
     { tag: "line", attrs: { x1: "22", x2: "16", y1: "11", y2: "11" } },
   ],
+  laptop: [
+    {
+      tag: "path",
+      attrs: {
+        d: "M18 5a2 2 0 0 1 2 2v8.526a2 2 0 0 0 .212.897l1.068 2.127a1 1 0 0 1-.9 1.45H3.62a1 1 0 0 1-.9-1.45l1.068-2.127A2 2 0 0 0 4 15.526V7a2 2 0 0 1 2-2z",
+      },
+    },
+    { tag: "path", attrs: { d: "M20.054 15.987H3.946" } },
+  ],
+  box: [
+    {
+      tag: "path",
+      attrs: {
+        d: "M21 8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16Z",
+      },
+    },
+    { tag: "path", attrs: { d: "m3.3 7 8.7 5 8.7-5" } },
+    { tag: "path", attrs: { d: "M12 22V12" } },
+  ],
   "monitor-up": [
     { tag: "path", attrs: { d: "m9 10 3-3 3 3" } },
     { tag: "path", attrs: { d: "M12 13V7" } },

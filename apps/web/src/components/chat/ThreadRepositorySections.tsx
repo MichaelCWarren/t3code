@@ -9,6 +9,7 @@ import {
   type ThreadRepositorySections as RepositorySections,
 } from "@t3tools/client-runtime/state/thread-repositories";
 import { formatDiffCount } from "@t3tools/client-runtime/diff-count";
+import type { VcsThread } from "@t3tools/client-runtime/state/vcs";
 import {
   isAtomCommandInterrupted,
   squashAtomCommandFailure,
@@ -42,6 +43,7 @@ import { vcsEnvironment } from "~/state/vcs";
 import { useThreadRepositoryPins, useThreadRepositoryPinsStore } from "~/threadRepositoryPinsStore";
 
 import { GitActionsControl } from "../GitActionsControl";
+import { useThreadRunIn } from "../runtime/useProjectRuntime";
 import { Menu, MenuItem, MenuItemLabel, MenuPopup, MenuTrigger } from "../ui/menu";
 import { stackedThreadToast, toastManager } from "../ui/toast";
 import { ThreadDetailsControl } from "./ThreadDetailsControl";
@@ -79,7 +81,7 @@ const RepositorySection = memo(function RepositorySection(props: {
   removable: boolean;
   expanded: boolean;
   overflow: boolean;
-  owner: { readonly threadId?: ThreadId; readonly projectId?: ProjectId };
+  owner: { readonly thread?: VcsThread; readonly projectId?: ProjectId };
   showActions: boolean;
   onToggle: (key: string) => void;
   onRemove: (key: string) => void;
@@ -90,6 +92,7 @@ const RepositorySection = memo(function RepositorySection(props: {
     vcsEnvironment.status({
       environmentId: props.threadRef.environmentId,
       input: { cwd: props.cwd, includeRemote: false },
+      thread: props.owner.thread ?? null,
     }),
   );
   const summary = repositorySectionSummary(status.data);
@@ -249,6 +252,7 @@ export function ThreadRepositorySections(props: ThreadRepositorySectionsProps) {
     threadId: props.threadId,
   };
   const structure = useQuietThreadProjection(props.isServerThread ? threadRef : null);
+  const runIn = useThreadRunIn(threadRef);
   const pinned = useThreadRepositoryPins(threadRef);
   const pin = useThreadRepositoryPinsStore((state) => state.pin);
   const unpin = useThreadRepositoryPinsStore((state) => state.unpin);
@@ -300,8 +304,8 @@ export function ThreadRepositorySections(props: ThreadRepositorySectionsProps) {
     setExpandedKey(repository.repositoryPath);
   };
   const owner = props.isServerThread
-    ? { threadId: props.threadId }
-    : { projectId: props.projectId };
+    ? { thread: { id: props.threadId, runIn } }
+    : { projectId: props.projectId, thread: { runIn } };
   const toggle = (key: string) => setExpandedKey((current) => (current === key ? null : key));
   const remove = (key: string) => unpin(threadRef, key);
   const renderSection = (section: ThreadRepositorySection, index: number) => (

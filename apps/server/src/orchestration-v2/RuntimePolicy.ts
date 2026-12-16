@@ -6,6 +6,7 @@ import {
   ProjectId,
   ProviderInstanceId,
   RuntimeMissingError,
+  RUN_IN_HOST,
   RuntimeMode,
   ThreadId,
 } from "@t3tools/contracts";
@@ -175,7 +176,9 @@ export const layerFromProjectStore: Layer.Layer<
           return yield* resolveError("Project not found.");
         }
         const runtime =
-          project === undefined || input.withoutRuntime === true
+          project === undefined ||
+          input.withoutRuntime === true ||
+          input.thread.runIn === RUN_IN_HOST
             ? undefined
             : yield* runtimeSessions.target({
                 projectId: input.thread.projectId,

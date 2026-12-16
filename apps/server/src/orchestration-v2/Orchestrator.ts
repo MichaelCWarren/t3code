@@ -93,6 +93,7 @@ import {
   TurnItemId,
   TrimmedNonEmptyString,
   managedRuntimeModeCeilingMessage,
+  RUN_IN_HOST,
 } from "@t3tools/contracts";
 import * as KeyedLock from "@t3tools/shared/KeyedLock";
 import { threadToolOverridesEqual } from "@t3tools/shared/agentTools";
@@ -2029,6 +2030,9 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         providerInstanceId: input.providerInstanceId,
         threadId: input.threadId,
       });
+    }
+    if (input.thread.runIn === RUN_IN_HOST) {
+      return sharedProviderSessionId(input.providerInstanceId, undefined);
     }
     // Turn start resolves the runtime again and settles its failure on the run, so dispatch never fails here.
     const runtime = yield* projects.get(input.thread.projectId).pipe(
@@ -4596,6 +4600,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       worktreePath: command.worktreePath,
       ...(command.toolOverrides === undefined ? {} : { toolOverrides: command.toolOverrides }),
       ...(group === undefined ? {} : { group }),
+      ...(command.runIn === undefined ? {} : { runIn: command.runIn }),
       activeProviderThreadId: null,
       pullRequests: [],
       ...(command.linkOrigin === undefined ? {} : { linkOrigin: command.linkOrigin }),
@@ -6974,6 +6979,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         ...(command.title === undefined ? {} : { title: command.title }),
         ...(command.sideChat ? { sideChat: true } : {}),
         ...(group === undefined ? {} : { group }),
+        ...(command.runIn === undefined ? {} : { runIn: command.runIn }),
         createdBy: command.createdBy,
         creationSource: command.creationSource,
         createdAt: now,

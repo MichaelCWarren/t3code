@@ -100,7 +100,11 @@ export function useThreadGit(threadRef: ScopedThreadRef) {
   const statusAtom =
     cwd === null
       ? null
-      : vcsEnvironment.status({ environmentId: threadRef.environmentId, input: { cwd } });
+      : vcsEnvironment.status({
+          environmentId: threadRef.environmentId,
+          input: { cwd },
+          thread: shell,
+        });
   const statusResult = useOptionalAtomValue(statusAtom);
   const refreshStatusQuery = () => {
     if (statusAtom !== null) appAtomRegistry.refresh(statusAtom);
@@ -111,7 +115,9 @@ export function useThreadGit(threadRef: ScopedThreadRef) {
       ? formatQueryError(statusResult.cause)
       : null;
   useAtomMount(
-    statusRevalidation(cwd === null ? null : { environmentId: threadRef.environmentId, cwd }),
+    statusRevalidation(
+      cwd === null ? null : { environmentId: threadRef.environmentId, cwd, thread: shell },
+    ),
   );
   const actionState = useAtomValue(
     vcsActionManager.stateAtom({ environmentId: threadRef.environmentId, cwd }),
@@ -162,7 +168,10 @@ async function refreshStatus(
     runAtomCommand(
       appAtomRegistry,
       vcsEnvironment.refreshStatus,
-      { environmentId: target.environmentId, input: { cwd, omitResult: true } },
+      {
+        environmentId: target.environmentId,
+        input: { cwd, omitResult: true, threadId: target.threadId },
+      },
       { reportFailure: false },
     );
   const result = options?.quiet
@@ -254,7 +263,10 @@ export function checkoutThreadBranch(target: ThreadGitTarget, branch: string) {
       const result = await runAtomCommand(
         appAtomRegistry,
         vcsEnvironment.switchRef,
-        { environmentId: target.environmentId, input: { cwd: target.cwd, refName: branch } },
+        {
+          environmentId: target.environmentId,
+          input: { cwd: target.cwd, refName: branch, threadId: target.threadId },
+        },
         { reportFailure: false },
       );
       if (AsyncResult.isFailure(result)) return result;
@@ -279,7 +291,12 @@ export function createThreadBranch(target: ThreadGitTarget, branch: string) {
         vcsEnvironment.createRef,
         {
           environmentId: target.environmentId,
-          input: { cwd: target.cwd, refName: branch, switchRef: true },
+          input: {
+            cwd: target.cwd,
+            refName: branch,
+            switchRef: true,
+            threadId: target.threadId,
+          },
         },
         { reportFailure: false },
       );
@@ -313,6 +330,7 @@ export function createThreadWorktree(
             refName: input.baseBranch,
             newRefName: sanitizeFeatureBranchName(input.newBranch),
             path: null,
+            threadId: target.threadId,
           },
         },
         { reportFailure: false },
@@ -333,7 +351,10 @@ export async function pullThreadBranch(target: ThreadGitTarget): Promise<void> {
     const result = await runAtomCommand(
       appAtomRegistry,
       vcsEnvironment.pull,
-      { environmentId: target.environmentId, input: { cwd: target.cwd } },
+      {
+        environmentId: target.environmentId,
+        input: { cwd: target.cwd, threadId: target.threadId },
+      },
       { reportFailure: false },
     );
     if (AsyncResult.isFailure(result)) return result;
@@ -403,7 +424,12 @@ async function readLocalBranches(target: ThreadGitTarget) {
     vcsEnvironment.readRefs,
     {
       environmentId: target.environmentId,
-      input: { cwd: target.workspaceRoot, limit: 100, refresh: true },
+      input: {
+        cwd: target.workspaceRoot,
+        limit: 100,
+        refresh: true,
+        threadId: target.threadId,
+      },
     },
     { reportFailure: false },
   );

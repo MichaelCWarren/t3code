@@ -1,6 +1,7 @@
 import { RefreshIcon } from "~/components/ui/refresh-icon";
 import { Spinner } from "~/components/ui/spinner";
 import type { EnvironmentId } from "@t3tools/contracts";
+import type { VcsThread } from "@t3tools/client-runtime/state/vcs";
 import { ArrowLeftIcon, ChevronRightIcon } from "lucide-react";
 import { T, useGT, useMessages, Var } from "gt-react";
 import { useState } from "react";
@@ -34,6 +35,7 @@ import { TooltipPath } from "~/components/ui/tooltip";
 
 interface FileBreadcrumbsProps {
   readonly cwd: string;
+  readonly thread: VcsThread | null;
   readonly environmentId: EnvironmentId;
   /** Navigates to a folder; an empty path is the workspace root. */
   readonly onNavigateFolder: (relativePath: string) => void;
@@ -74,6 +76,7 @@ function BreadcrumbLabel(props: {
 
 function BreadcrumbMenuContent(props: {
   readonly cwd: string;
+  readonly thread: VcsThread | null;
   readonly currentFilePath: string;
   readonly directoryPath: string;
   readonly environmentId: EnvironmentId;
@@ -91,6 +94,7 @@ function BreadcrumbMenuContent(props: {
     props.directoryPath,
     props.workspaceMutationId,
     messages,
+    props.thread,
   );
   const gt = useGT();
   const { resolvedTheme } = useTheme();
@@ -261,6 +265,7 @@ function FolderContentsMenu(props: FileBreadcrumbsProps & { readonly crumb: File
       {open ? (
         <BreadcrumbMenuContent
           cwd={props.cwd}
+          thread={props.thread}
           currentFilePath={props.relativePath}
           directoryPath={directoryPath}
           environmentId={props.environmentId}

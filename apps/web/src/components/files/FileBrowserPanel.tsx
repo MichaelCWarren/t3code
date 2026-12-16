@@ -9,6 +9,7 @@ import type {
 import type { ContextMenuSource, EnvironmentId, ProjectEntry } from "@t3tools/contracts";
 import { FileTree, useFileTree, useFileTreeSearch, useFileTreeSelector } from "@pierre/trees/react";
 import { settlePromise } from "@t3tools/client-runtime/state/runtime";
+import type { VcsThread } from "@t3tools/client-runtime/state/vcs";
 import { serializeComposerFileLink } from "@t3tools/shared/composerTrigger";
 import * as AsyncResult from "effect/reactivity/AsyncResult";
 import * as Cause from "effect/Cause";
@@ -58,6 +59,7 @@ import { SharedTooltipTrigger } from "~/components/ui/shared-tooltip";
 interface FileBrowserPanelProps {
   environmentId: EnvironmentId;
   cwd: string;
+  thread?: VcsThread | null;
   projectName: string;
   selectedPath: string | null;
   selectedPathRevealId: number;
@@ -175,6 +177,7 @@ const MAX_FOLDERS_OPENED_WITH_PARENT = 16;
 export default function FileBrowserPanel({
   environmentId,
   cwd,
+  thread,
   projectName,
   selectedPath,
   selectedPathRevealId,
@@ -202,12 +205,12 @@ export default function FileBrowserPanel({
     error,
     isPending,
     loadingDirectories,
-  } = useDirectoryEntries(environmentId, cwd);
+  } = useDirectoryEntries(environmentId, cwd, thread);
   const [query, setQuery] = useState("");
   const rebuildingTreeRef = useRef(false);
   const [expandAll, setExpandAll] = useState(false);
   const pathSearch = useProjectPathSearch(
-    { environmentId, cwd: hostFolder ? null : cwd, query: query.trim().slice(0, 256) },
+    { environmentId, cwd: hostFolder ? null : cwd, query: query.trim().slice(0, 256), thread },
     200,
     undefined,
     messages,

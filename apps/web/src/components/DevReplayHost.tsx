@@ -76,6 +76,11 @@ export function DevReplayHost() {
             branch: null,
             worktreePath: null,
             createdAt,
+            ...(routeThread?.runIn &&
+            routeThread.projectId === project.id &&
+            routeThread.environmentId === environmentId
+              ? { runIn: routeThread.runIn }
+              : {}),
           },
         },
         createdAt,

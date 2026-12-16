@@ -1,7 +1,7 @@
 import { RegistryContext } from "@effect/atom-react";
 import { useFocusEffect } from "@react-navigation/native";
 import { runAtomCommand } from "@t3tools/client-runtime/state/runtime";
-import type { EnvironmentId } from "@t3tools/contracts";
+import type { EnvironmentId, ThreadId } from "@t3tools/contracts";
 import { useCallback, useContext } from "react";
 
 import { vcsEnvironment } from "../../state/vcs";
@@ -9,6 +9,7 @@ import { vcsEnvironment } from "../../state/vcs";
 export function useRefreshBranchesOnFocus(
   environmentId: EnvironmentId | undefined,
   cwd: string | null | undefined,
+  threadId?: ThreadId,
 ) {
   const registry = useContext(RegistryContext);
   useFocusEffect(
@@ -17,9 +18,9 @@ export function useRefreshBranchesOnFocus(
       void runAtomCommand(
         registry,
         vcsEnvironment.refreshLocalStatusForPicker,
-        { environmentId, input: { cwd } },
+        { environmentId, input: { cwd, threadId } },
         { reportFailure: false },
       );
-    }, [cwd, environmentId, registry]),
+    }, [cwd, environmentId, registry, threadId]),
   );
 }

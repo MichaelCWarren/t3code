@@ -1,6 +1,7 @@
 import {
   AuthTerminalOperateScope,
   AuthTerminalReadScope,
+  RUN_IN_HOST,
   type ScopedThreadRef,
 } from "@t3tools/contracts";
 import { scopeProjectRef } from "@t3tools/client-runtime/environment";
@@ -42,6 +43,8 @@ export function useThreadTerminalActions(threadRef: ScopedThreadRef | null) {
       : null;
   const project = useProject(projectRef);
   const threadWorktreePath = serverThread?.worktreePath ?? draftThread?.worktreePath ?? null;
+  // The server places a stored host thread's terminals itself; a draft's must ask for the host.
+  const draftRunsOnHost = serverThread === null && draftThread?.runIn === RUN_IN_HOST;
   const knownSessions = useKnownTerminalSessions({
     environmentId: threadRef?.environmentId ?? null,
     threadId: threadRef?.threadId ?? null,
@@ -97,7 +100,7 @@ export function useThreadTerminalActions(threadRef: ScopedThreadRef | null) {
     if (!threadRef || !canWrite() || !project) return null;
     const location = input.location ?? defaultLaunchLocation();
     if (!location) return null;
-    const terminalId = input.terminalId ?? allocateTerminalId(input.host);
+    const terminalId = input.terminalId ?? allocateTerminalId(input.host || draftRunsOnHost);
     input.place(terminalId);
     const result = openTerminalCommand({
       environmentId: threadRef.environmentId,

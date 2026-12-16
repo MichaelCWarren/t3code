@@ -929,6 +929,7 @@ function ThreadRouteContent(
       ? vcsEnvironment.status({
           environmentId: selectedThread.environmentId,
           input: { cwd: selectedThreadCwd },
+          thread: selectedThread,
         })
       : null,
   );
@@ -1021,6 +1022,7 @@ function ThreadRouteContent(
         {(closeInspectorSheet) => (
           <ThreadFileNavigatorPane
             cwd={selectedThreadCwd}
+            thread={selectedThread}
             environmentId={selectedThread.environmentId}
             projectName={selectedThreadProject?.title ?? gt`Files`}
             selectedPath={null}

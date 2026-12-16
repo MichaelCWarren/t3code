@@ -3,6 +3,7 @@ import {
   type OrchestrationV2LinkOrigin,
   type Project,
   type ProjectId,
+  type ThreadRunIn,
   type TerminalCwdNotFoundError,
 } from "@t3tools/contracts";
 import * as Context from "effect/Context";
@@ -17,6 +18,7 @@ import * as PlatformError from "effect/PlatformError";
 import * as Schema from "effect/Schema";
 
 import * as ServerConfig from "../config.ts";
+import { withThreadGitPlacement } from "../projectRuntimes/git/RuntimeGitRouter.ts";
 import * as GitWorkflowService from "../git/GitWorkflowService.ts";
 import type * as GitVcsDriver from "../vcs/GitVcsDriver.ts";
 import { scratchFolderRoot } from "../project/ManagedProjectFolders.ts";
@@ -68,6 +70,7 @@ interface WorktreeThread {
   readonly worktreePath: string | null;
   readonly branch: string | null;
   readonly linkOrigin?: OrchestrationV2LinkOrigin | undefined;
+  readonly runIn?: ThreadRunIn | undefined;
 }
 
 export const makeRestoreMissingWorktree = Effect.fn("makeRestoreMissingWorktree")(function* (
@@ -265,7 +268,7 @@ export const makeRestoreMissingWorktree = Effect.fn("makeRestoreMissingWorktree"
     if (mark !== null) yield* fileSystem.remove(mark, { force: true });
   });
 
-  return Effect.fn("restoreMissingWorktree")(function* (thread: WorktreeThread) {
+  const restore = Effect.fn("restoreMissingWorktree")(function* (thread: WorktreeThread) {
     const { worktreePath, branch } = thread;
     if (worktreePath === null) return;
     if (branch === null) return yield* recreateScratchFolder(thread, worktreePath);
@@ -372,6 +375,7 @@ export const makeRestoreMissingWorktree = Effect.fn("makeRestoreMissingWorktree"
     }
     return { project, worktreePath };
   });
+  return (thread: WorktreeThread) => restore(thread).pipe(withThreadGitPlacement(thread));
 });
 
 type RestoreError =

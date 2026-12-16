@@ -8,9 +8,11 @@ import {
   ProviderDriverKind,
   ProviderInstanceId,
   ProviderSessionId,
+  RUN_IN_HOST,
   RunId,
   ThreadId,
   type OrchestrationV2PlanArtifact,
+  type ThreadRunIn,
 } from "@t3tools/contracts";
 import * as IdAllocator from "@t3tools/provider-core/server/IdAllocator";
 import * as DateTime from "effect/DateTime";
@@ -80,7 +82,7 @@ const reportedBy = (runId: RunId) =>
     return event.payload.reportedByRunId;
   });
 
-const createThread = Effect.gen(function* () {
+const createThread = Effect.fnUntraced(function* (fields: { readonly runIn?: ThreadRunIn } = {}) {
   const now = yield* DateTime.now;
   const idAllocator = yield* IdAllocator.IdAllocatorV2;
   const eventSink = yield* EventSink.EventSinkV2;
@@ -115,6 +117,7 @@ const createThread = Effect.gen(function* () {
           settledAt: null,
           lastVisitedAt: null,
           deletedAt: null,
+          ...fields,
         },
       },
     ],
@@ -124,9 +127,64 @@ const createThread = Effect.gen(function* () {
 describe("ProviderEventIngestor plan updates", () => {
   it.effect("records the run that reported each todo list update", () =>
     Effect.gen(function* () {
-      yield* createThread;
+      yield* createThread();
       assert.equal(yield* reportedBy(laterRunId), laterRunId);
       assert.equal(yield* reportedBy(originRunId), originRunId);
+    }).pipe(Effect.provide(layer)),
+  );
+});
+
+const childRunIn = (child: string, projectId: string) =>
+  Effect.gen(function* () {
+    const ingestor = yield* ProviderEventIngestor.ProviderEventIngestorV2;
+    const now = yield* DateTime.now;
+    const [event] = yield* ingestor.normalize({
+      providerSessionId: ProviderSessionId.make("provider-session:ingest-plan"),
+      providerInstanceId: instanceId,
+      threadId,
+      runId: originRunId,
+      event: {
+        type: "app_thread.created",
+        driver: ProviderDriverKind.make("acp"),
+        appThread: {
+          createdBy: "agent",
+          creationSource: "provider",
+          id: ThreadId.make(child),
+          projectId: ProjectId.make(projectId),
+          title: "Child",
+          providerInstanceId: instanceId,
+          modelSelection: { instanceId, model: "test" },
+          runtimeMode: "full-access",
+          interactionMode: "default",
+          branch: null,
+          worktreePath: null,
+          activeProviderThreadId: null,
+          lineage: {
+            parentThreadId: threadId,
+            relationshipToParent: "subagent",
+            rootThreadId: threadId,
+          },
+          forkedFrom: null,
+          createdAt: now,
+          updatedAt: now,
+          archivedAt: null,
+          settledOverride: null,
+          settledAt: null,
+          lastVisitedAt: null,
+          deletedAt: null,
+        },
+      },
+    });
+    assert(event?.type === "thread.created");
+    return event.payload.runIn;
+  });
+
+describe("ProviderEventIngestor provider-created threads", () => {
+  it.effect("a subagent of a host thread runs on the host only in the same project", () =>
+    Effect.gen(function* () {
+      yield* createThread({ runIn: RUN_IN_HOST });
+      assert.equal(yield* childRunIn("thread:child", "project:ingest-plan"), RUN_IN_HOST);
+      assert.equal(yield* childRunIn("thread:other-child", "project:other"), undefined);
     }).pipe(Effect.provide(layer)),
   );
 });

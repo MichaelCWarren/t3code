@@ -39,6 +39,7 @@ import { splitsSurrogatePair } from "@t3tools/shared/assistantCitations";
 import { PROJECT_FAVICON_EXTENSIONS, isProjectFaviconPath } from "@t3tools/shared/projectFavicon";
 import { scoreSubsequenceMatch } from "@t3tools/shared/searchRanking";
 
+import { GitOnHost } from "../projectRuntimes/git/RuntimeGitRouter.ts";
 import * as VcsProcess from "../vcs/VcsProcess.ts";
 import { type IgnoreDecision, type IgnoreFile, parseIgnoreFile } from "./IgnorePatterns.ts";
 
@@ -1105,6 +1106,7 @@ const waitForIndexReady = Effect.fn("WorkspaceSearchIndex.waitForIndexReady")(fu
 export const make = Effect.fn("WorkspaceSearchIndex.make")(function* (
   cwd: string,
   variant: WorkspaceSearchIndexVariant = "paths",
+  onHost = false,
 ) {
   const hostIsWindows = yield* HostProcess.isWindows;
   const fileSystem = yield* FileSystem.FileSystem;
@@ -1119,7 +1121,11 @@ export const make = Effect.fn("WorkspaceSearchIndex.make")(function* (
   // The content index reads every file, which takes minutes where antivirus scans each open,
   // so content searches do not wait for it; git grep answers until it is ready.
   let contentIndexPending = variant === "content";
-  const vcsProcess = yield* VcsProcess.VcsProcess;
+  const callerVcsProcess = yield* VcsProcess.VcsProcess;
+  // The index outlives the request that built it, so its git keeps the placement it is keyed by.
+  const vcsProcess: VcsProcess.VcsProcess["Service"] = {
+    run: (input) => callerVcsProcess.run(input).pipe(Effect.provideService(GitOnHost, onHost)),
+  };
 
   /** The nearest `.ignore` with a pattern matching `relativePath` itself decides. */
   const makeIgnoreFileDecider = () => {
@@ -2194,24 +2200,35 @@ export const make = Effect.fn("WorkspaceSearchIndex.make")(function* (
 export const WORKSPACE_SEARCH_INDEX_VARIANTS = ["paths", "content"] as const;
 export type WorkspaceSearchIndexVariant = (typeof WORKSPACE_SEARCH_INDEX_VARIANTS)[number];
 
-export const workspaceSearchIndexKey = (cwd: string, variant: WorkspaceSearchIndexVariant) =>
-  `${variant}\n${cwd}`;
+const HOST_KEY_SUFFIX = ":host";
+
+export const workspaceSearchIndexKey = (
+  cwd: string,
+  variant: WorkspaceSearchIndexVariant,
+  onHost: boolean,
+) => `${variant}${onHost ? HOST_KEY_SUFFIX : ""}\n${cwd}`;
 
 function parseWorkspaceSearchIndexKey(key: string): {
   readonly cwd: string;
   readonly variant: WorkspaceSearchIndexVariant;
+  readonly onHost: boolean;
 } {
   const separatorIndex = key.indexOf("\n");
+  const placedVariant = key.slice(0, separatorIndex);
+  const onHost = placedVariant.endsWith(HOST_KEY_SUFFIX);
   return {
-    variant: key.slice(0, separatorIndex) as WorkspaceSearchIndexVariant,
+    variant: (onHost
+      ? placedVariant.slice(0, -HOST_KEY_SUFFIX.length)
+      : placedVariant) as WorkspaceSearchIndexVariant,
     cwd: key.slice(separatorIndex + 1),
+    onHost,
   };
 }
 
 /** @public */
 export const layer = (key: string) => {
-  const { cwd, variant } = parseWorkspaceSearchIndexKey(key);
-  return Layer.effect(WorkspaceSearchIndex, make(cwd, variant));
+  const { cwd, variant, onHost } = parseWorkspaceSearchIndexKey(key);
+  return Layer.effect(WorkspaceSearchIndex, make(cwd, variant, onHost));
 };
 
 export class WorkspaceSearchIndexMap extends LayerMap.Service<WorkspaceSearchIndexMap>()(

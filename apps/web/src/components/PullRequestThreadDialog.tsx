@@ -8,6 +8,7 @@ import {
   squashAtomCommandFailure,
 } from "@t3tools/client-runtime/state/runtime";
 import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
+import { scopeThreadRef } from "@t3tools/client-runtime/environment";
 import { m } from "../i18n/messages";
 import { useDebouncedValue } from "@tanstack/react-pacer";
 import { useRef, useState } from "react";
@@ -44,6 +45,7 @@ import {
 import { Input } from "./ui/input";
 import { Spinner } from "./ui/spinner";
 import { toastManager } from "./ui/toast";
+import { useVcsThread } from "./runtime/useProjectRuntime";
 
 interface PullRequestThreadDialogProps {
   open: boolean;
@@ -94,12 +96,15 @@ export function PullRequestThreadDialog({
     { wait: 450 },
     (debouncerState) => ({ isPending: debouncerState.isPending }),
   );
+  const threadRef = scopeThreadRef(environmentId, threadId);
+  const vcsThread = useVcsThread(threadRef);
   const { data: gitStatus } = useEnvironmentQuery(
     cwd === null
       ? null
       : vcsEnvironment.status({
           environmentId,
           input: { cwd },
+          thread: vcsThread,
         }),
   );
   // A pasted URL on another forge's public host (a TanStack Source PR in a GitHub checkout) is
@@ -123,14 +128,20 @@ export function PullRequestThreadDialog({
     environmentId,
     cwd,
     reference: open ? parsedDebouncedReference : null,
+    thread: vcsThread,
   });
   const cachedPullRequest =
     readCachedPullRequestResolution({
       environmentId,
       cwd,
       reference: parsedReference,
+      thread: vcsThread,
     })?.pullRequest ?? null;
-  const preparePullRequestThreadAction = usePreparePullRequestThreadAction({ environmentId, cwd });
+  const preparePullRequestThreadAction = usePreparePullRequestThreadAction({
+    environmentId,
+    cwd,
+    thread: vcsThread,
+  });
   const canOperateThread = useEnvironmentScope(environmentId, AuthOrchestrationOperateScope);
 
   const liveResolvedPullRequest =

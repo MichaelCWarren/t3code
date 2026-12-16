@@ -6,6 +6,7 @@ import {
   EnvironmentId,
   MessageId,
   NodeId,
+  RUN_IN_HOST,
   ORCHESTRATION_V2_WS_METHODS,
   ProjectId,
   ProviderInstanceId,
@@ -48,6 +49,7 @@ import type { WsRpcProtocolClient } from "../rpc/protocol.ts";
 import { v2Now, v2Projection, v2ThreadId } from "../state/orchestrationV2TestFixtures.ts";
 import {
   forkSideChat,
+  forkThreadFromRun,
   interruptThreadTurn,
   promoteQueuedRun,
   revertThreadCheckpoint,
@@ -155,6 +157,40 @@ const makeSupervisor = Effect.fn("TestEnvironmentCommands.makeSupervisor")(funct
 });
 
 describe("V2 environment commands", () => {
+  it.effect("forks from a run or from the latest stable point with an optional placement", () =>
+    Effect.gen(function* () {
+      const commands: OrchestrationV2Command[] = [];
+      const supervisor = yield* makeSupervisor({ commands, projects: [] });
+      const sourceThreadId = ThreadId.make("source");
+      const targetThreadId = ThreadId.make("target");
+      yield* forkThreadFromRun({
+        commandId: CommandId.make("fork-run"),
+        sourceThreadId,
+        targetThreadId,
+        runId: RunId.make("run-1"),
+      }).pipe(Effect.provideService(EnvironmentSupervisor.EnvironmentSupervisor, supervisor));
+      yield* forkThreadFromRun({
+        commandId: CommandId.make("fork-host"),
+        sourceThreadId,
+        targetThreadId,
+        runIn: RUN_IN_HOST,
+      }).pipe(Effect.provideService(EnvironmentSupervisor.EnvironmentSupervisor, supervisor));
+
+      expect(commands).toEqual([
+        expect.objectContaining({
+          commandId: "fork-run",
+          sourcePoint: { type: "run", runId: "run-1" },
+        }),
+        expect.objectContaining({
+          commandId: "fork-host",
+          sourcePoint: { type: "latest_stable" },
+          runIn: RUN_IN_HOST,
+        }),
+      ]);
+      expect(commands[0]).not.toHaveProperty("runIn");
+    }).pipe(Effect.provide(layerTestRandom)),
+  );
+
   it.effect("distinguishes sending a selected queued message from resuming queue order", () =>
     Effect.gen(function* () {
       const commands: OrchestrationV2Command[] = [];
@@ -282,6 +318,7 @@ describe("V2 environment commands", () => {
             worktreePath: "/workspace/project-worktrees/feature",
             createdAt: "2026-06-20T00:00:00.000Z",
             group: { id: "group-1", name: "Launch" },
+            runIn: "host",
           },
         },
       }).pipe(Effect.provideService(EnvironmentSupervisor.EnvironmentSupervisor, supervisor));
@@ -292,6 +329,7 @@ describe("V2 environment commands", () => {
         generateTitle: true,
         // A group draft's thread starts in its group.
         group: { id: "group-1", name: "Launch" },
+        runIn: "host",
         workspaceStrategy: {
           type: "existing_worktree",
           worktreePath: "/workspace/project-worktrees/feature",

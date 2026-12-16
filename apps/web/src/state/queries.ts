@@ -22,7 +22,12 @@ import {
 } from "@t3tools/contracts";
 import { messageSearchTokens } from "@t3tools/shared/paletteSearch";
 import { normalizeThreadSearchQuery } from "@t3tools/shared/String";
-import { mergeBranchRefPages, type VcsRefTarget } from "@t3tools/client-runtime/state/vcs";
+import {
+  mergeBranchRefPages,
+  type VcsRefTarget,
+  type VcsThread,
+  vcsPlacementInput,
+} from "@t3tools/client-runtime/state/vcs";
 import type {
   EnvironmentId,
   OrchestrationV2GetTurnItemResult,
@@ -228,9 +233,15 @@ export function useThreadSearch(
 }
 
 function vcsRefPageAtom(targetKey: string, cursor: number | undefined) {
-  const [environmentId, cwd, query] = JSON.parse(targetKey) as [EnvironmentId, string, string];
+  const [environmentId, cwd, query, thread] = JSON.parse(targetKey) as [
+    EnvironmentId,
+    string,
+    string,
+    VcsThread | null,
+  ];
   return vcsEnvironment.listRefs({
     environmentId,
+    thread,
     input: {
       cwd,
       ...(query.length > 0 ? { query } : {}),
@@ -264,7 +275,14 @@ export function usePaginatedBranches(target: VcsRefTarget, resolve: MessageResol
   const { environmentId, cwd } = target;
   const query = trimAsciiWhitespace(target.query ?? "");
   const targetKey =
-    environmentId !== null && cwd !== null ? JSON.stringify([environmentId, cwd, query]) : null;
+    environmentId !== null && cwd !== null
+      ? JSON.stringify([
+          environmentId,
+          cwd,
+          query,
+          target.thread ? { id: target.thread.id, runIn: target.thread.runIn } : null,
+        ])
+      : null;
   const cursors = pagination.targetKey === targetKey ? pagination.cursors : INITIAL_BRANCH_CURSORS;
   const pagesKey = targetKey === null ? null : JSON.stringify([targetKey, cursors]);
   const results = useAtomValue(
@@ -346,6 +364,7 @@ export function usePaginatedBranches(target: VcsRefTarget, resolve: MessageResol
 type ProjectPathSearchTarget = ComposerPathSearchTarget & {
   readonly kind?: ProjectEntryKind | undefined;
   readonly imageOnly?: boolean | undefined;
+  readonly thread?: VcsThread | null | undefined;
 };
 
 function areProjectPathSearchTargetsEqual(
@@ -357,7 +376,9 @@ function areProjectPathSearchTargetsEqual(
     left.cwd === right.cwd &&
     left.query === right.query &&
     left.kind === right.kind &&
-    left.imageOnly === right.imageOnly
+    left.imageOnly === right.imageOnly &&
+    left.thread?.id === right.thread?.id &&
+    left.thread?.runIn === right.thread?.runIn
   );
 }
 
@@ -374,6 +395,7 @@ export function useProjectPathSearch(
     query: target.query == null ? null : target.query.trim(),
     kind: target.kind,
     imageOnly: target.imageOnly,
+    thread: target.thread,
   };
   const debouncedTarget = useDebouncedValue(normalizedTarget, PROJECT_PATH_SEARCH_DEBOUNCE_MS);
   const fileAccess = useFilesystemReadAccess(debouncedTarget.environmentId, resolve);
@@ -387,6 +409,7 @@ export function useProjectPathSearch(
           environmentId: debouncedTarget.environmentId,
           input: {
             cwd: debouncedTarget.cwd,
+            ...vcsPlacementInput(debouncedTarget.thread),
             query: debouncedTarget.query.slice(0, 256).replace(/[\uD800-\uDBFF]$/, ""),
             limit,
             ...(debouncedTarget.kind ? { kind: debouncedTarget.kind } : {}),
@@ -406,6 +429,8 @@ export function useProjectPathSearch(
       : JSON.stringify([
           searchTarget.environmentId,
           searchTarget.input.cwd,
+          searchTarget.input.threadId ?? null,
+          searchTarget.input.runIn ?? null,
           debouncedTarget.kind ?? null,
           debouncedTarget.imageOnly === true,
         ]);
@@ -444,7 +469,7 @@ export function useProjectPathSearch(
 }
 
 export function useComposerPathSearch(
-  target: ComposerPathSearchTarget,
+  target: ProjectPathSearchTarget,
   resolve: MessageResolver = m,
 ) {
   return useProjectPathSearch(
@@ -462,6 +487,7 @@ interface ProjectContentSearchTarget {
   readonly caseSensitive: boolean;
   readonly wholeWord: boolean;
   readonly useRegex: boolean;
+  readonly thread?: VcsThread | null | undefined;
 }
 
 export function useProjectContentSearch(
@@ -489,6 +515,7 @@ export function useProjectContentSearch(
           environmentId: target.environmentId,
           input: {
             cwd: target.cwd,
+            ...vcsPlacementInput(target.thread),
             query: debouncedQuery,
             limit: PROJECT_CONTENT_SEARCH_LIMIT,
             caseSensitive: target.caseSensitive,
@@ -503,6 +530,8 @@ export function useProjectContentSearch(
   const sourceKey = JSON.stringify([
     target.environmentId,
     target.cwd,
+    target.thread?.id ?? null,
+    target.thread?.runIn ?? null,
     target.caseSensitive,
     target.wholeWord,
     target.useRegex,

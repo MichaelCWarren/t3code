@@ -909,6 +909,7 @@ export const BranchToolbar = memo(function BranchToolbar({
           threadId={threadId}
           runtime={runtime}
           display="composer"
+          {...(!isServerThread && !envLocked ? { draftTarget: draftId ?? threadRef } : {})}
         />
       )}
 

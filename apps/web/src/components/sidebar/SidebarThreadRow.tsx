@@ -40,6 +40,7 @@ import {
   type ContextMenuSource,
   type EnvironmentId,
   type EnvironmentMachineKind,
+  RUN_IN_HOST,
   type ScopedThreadRef,
 } from "@t3tools/contracts";
 
@@ -156,6 +157,7 @@ import {
   SidebarThreadHostPressureIcon,
   SidebarThreadHostPressureLine,
 } from "./SidebarThreadHostPressure";
+import { RuntimeIndicator } from "../runtime/RuntimeIndicator";
 import { QueueCounts, useRuntimeQueueCounts } from "../runtime/RuntimeQueueCounts";
 import { MiddleTruncate } from "../ui/middle-truncate";
 import {
@@ -1025,9 +1027,10 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
       : vcsEnvironment.branch({
           environmentId: branchTarget.environmentId,
           input: { cwd: branchTarget.cwd },
+          thread,
         }),
   );
-  useAtomMount(vcsBranchRevalidation(branchTarget));
+  useAtomMount(vcsBranchRevalidation(branchTarget && { ...branchTarget, thread }));
   const visibleGitStatus = useRetainedValue(
     JSON.stringify([thread.environmentId, gitCwd]),
     gitStatus.data,
@@ -1486,8 +1489,10 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
   const hostPressureIcon = (
     <SidebarThreadHostPressureIcon environmentId={thread.environmentId} threadId={thread.id} />
   );
+  const runtimeProjectRef =
+    thread.runIn === RUN_IN_HOST ? null : scopeProjectRef(thread.environmentId, thread.projectId);
   const queueCounts = useRuntimeQueueCounts({
-    projectRefs: [scopeProjectRef(thread.environmentId, thread.projectId)],
+    projectRefs: runtimeProjectRef === null ? [] : [runtimeProjectRef],
     threadRef: scopeThreadRef(thread.environmentId, thread.id),
   });
   const runtimeQueueBadge =
@@ -1507,6 +1512,8 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
       className="size-3.5 shrink-0 text-icon-muted"
     />
   );
+  const runtimeIndicator =
+    runtimeProjectRef === null ? null : <RuntimeIndicator projectRef={runtimeProjectRef} />;
   // Components are created here rather than in itemNode, where the compiler cannot cache them:
   // a fresh element would re-render each one whenever the row does.
   const projectFavicon = props.project ? (
@@ -1637,7 +1644,10 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
       case "environment":
         if (props.environmentLabel === null) return null;
         return token.form === "compact" ? (
-          compactEnvironment
+          <>
+            {compactEnvironment}
+            {runtimeIndicator}
+          </>
         ) : (
           <span
             className={cn(
@@ -1649,6 +1659,7 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
             <span className="min-w-0 truncate" dir={textDirection(props.environmentLabel)}>
               {props.environmentLabel}
             </span>
+            {runtimeIndicator}
           </span>
         );
       case "branch":
@@ -1952,6 +1963,9 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
             ) : null}
             {pinIndicator}
             {hostPressureIcon}
+            {multiline || !shows("environment") || props.environmentLabel === null
+              ? null
+              : runtimeIndicator}
             {multiline || !shows("runtimeQueue") ? null : runtimeQueueBadge}
             {multiline || !shows("terminals") ? null : terminalStatusIcon}
             {multiline || !shows("issues") ? null : issueBadge}
@@ -2361,9 +2375,10 @@ export const SidebarSearchResultRow = memo(function SidebarSearchResultRow(props
       : vcsEnvironment.branch({
           environmentId: branchTarget.environmentId,
           input: { cwd: branchTarget.cwd },
+          thread,
         }),
   );
-  useAtomMount(vcsBranchRevalidation(branchTarget));
+  useAtomMount(vcsBranchRevalidation(branchTarget && { ...branchTarget, thread }));
   const visibleGitStatus = useRetainedValue(
     JSON.stringify([thread.environmentId, gitCwd]),
     gitStatus.data,

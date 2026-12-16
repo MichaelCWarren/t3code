@@ -29,7 +29,7 @@ export function GitBranchesSheet(_props: GitBranchesSheetProps) {
   const navigation = useNavigation();
   const { selectedThread } = useThreadSelection();
   const { selectedThreadCwd } = useSelectedThreadWorktree();
-  useRefreshBranchesOnFocus(selectedThread?.environmentId, selectedThreadCwd);
+  useRefreshBranchesOnFocus(selectedThread?.environmentId, selectedThreadCwd, selectedThread?.id);
   const gitState = useSelectedThreadGitState();
   const gitActions = useSelectedThreadGitActions();
   const { canChangeThreadBranch } = gitActions;
@@ -39,6 +39,7 @@ export function GitBranchesSheet(_props: GitBranchesSheetProps) {
       ? vcsEnvironment.branch({
           environmentId: selectedThread.environmentId,
           input: { cwd: selectedThreadCwd },
+          thread: selectedThread,
         })
       : null,
   );
@@ -50,6 +51,7 @@ export function GitBranchesSheet(_props: GitBranchesSheetProps) {
     cwd: selectedThreadCwd,
     query: null,
     refKind: "local",
+    thread: selectedThread,
   });
   // The saved first page shows until the live pages answer, including offline.
   // Servers older than refKind return remote refs too.

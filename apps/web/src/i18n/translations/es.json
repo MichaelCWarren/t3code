@@ -23547,8 +23547,15 @@
   "8e7a65e6c7b04411": [["panel"], ": falló el comando del panel"],
   "b6c1f67f31a8c111": [["running"], " en ejecución, ", ["queued"], " en cola"],
   "7bf07c3937225bbe": ["Runtime: ", ["name"], ", ", ["state"]],
+  "b76f036d44b0fa00": "Dónde se ejecuta este hilo",
   "5a209a7b25fa4ad0": "Detenido por una persona. T3 Code no lo iniciará por su cuenta hasta que alguien lo inicie o envíe un mensaje en este proyecto.",
   "66ec6f07c11c23b7": "Detenido por un agente. T3 Code no lo iniciará por su cuenta hasta que alguien lo inicie o envíe un mensaje en este proyecto.",
+  "c55e82182f693d22": [
+    "Todo en este hilo se ejecuta en el host, no en",
+    " ",
+    { "i": 1, "v": "v" },
+    "."
+  ],
   "d8f870dc7abb9d6f": "Iniciar runtime",
   "57ebf73ab6c55a26": "Abrir pestaña Runtime",
   "ffd760f65a190496": [["name"], " · ", ["state"]],
@@ -23847,6 +23854,9 @@
     { "i": 2, "v": "v" },
     " de este proyecto fallan hasta que se inicie sesión o se elija otro."
   ],
+  "4e448986104bf41e": "Bifurcar al host",
+  "cd30acaf57f616b3": ["Bifurcar a ", ["runtime"]],
+  "524e3952f1dafa38": "No se pudo bifurcar el hilo",
   "cda9cad1dcc036e0": "Usar la elección del entorno",
   "1a5a52eb4279aa0c": "Este proyecto",
   "ee8c1a3027427eaa": [

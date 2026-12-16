@@ -52,6 +52,7 @@ export function GitCommitScreen() {
       : vcsEnvironment.status({
           environmentId: target.environmentId,
           input: { cwd: target.cwd, omitWorkingTreeFiles: false },
+          thread: git.shell,
         });
   const fullStatusResult = useOptionalAtomValue(fullStatusAtom);
   const refreshFullStatus = () => {

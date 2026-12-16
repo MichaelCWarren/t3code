@@ -10,6 +10,7 @@ import {
   type GitRunStackedActionResult,
   GitStackedAction,
   type ThreadId,
+  type ThreadRunIn,
   type ProjectId,
   WS_METHODS,
 } from "@t3tools/contracts";
@@ -31,6 +32,7 @@ import {
 } from "./runtime.ts";
 import { createCommandPermissions } from "./commandPermissions.ts";
 import { vcsCommandScheduler } from "./vcsCommandScheduler.ts";
+import { vcsPlacementInput } from "./vcsPlacement.ts";
 import { invalidateCachedVcsRefs } from "./vcsRefInvalidation.ts";
 
 export const VcsActionOperation = Schema.Literals([
@@ -84,6 +86,7 @@ export interface RunVcsStackedActionInput {
   readonly expectedBranch?: string;
   readonly filePaths?: ReadonlyArray<string>;
   readonly threadId?: ThreadId;
+  readonly runIn?: ThreadRunIn;
   readonly projectId?: ProjectId;
   readonly onProgress?: (event: GitActionProgressEvent) => void;
 }
@@ -532,7 +535,7 @@ export function createVcsActionManager<R, E>(
           ...(input.featureBranch ? { featureBranch: true } : {}),
           ...(input.expectedBranch !== undefined ? { expectedBranch: input.expectedBranch } : {}),
           ...(input.filePaths?.length ? { filePaths: [...input.filePaths] } : {}),
-          ...(input.threadId !== undefined ? { threadId: input.threadId } : {}),
+          ...vcsPlacementInput({ id: input.threadId, runIn: input.runIn }),
           ...(input.projectId !== undefined ? { projectId: input.projectId } : {}),
         };
         const clearOwnedState = Effect.sync(() => {

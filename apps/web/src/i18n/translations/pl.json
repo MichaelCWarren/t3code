@@ -25234,8 +25234,15 @@
   "8e7a65e6c7b04411": [["panel"], ": polecenie panelu nie powiodło się"],
   "b6c1f67f31a8c111": ["uruchomione: ", ["running"], ", w kolejce: ", ["queued"]],
   "7bf07c3937225bbe": ["Runtime: ", ["name"], ", ", ["state"]],
+  "b76f036d44b0fa00": "Gdzie działa ten wątek",
   "5a209a7b25fa4ad0": "Zatrzymane przez osobę. T3 Code nie uruchomi go samodzielnie, dopóki ktoś go nie uruchomi lub nie wyśle wiadomości w tym projekcie.",
   "66ec6f07c11c23b7": "Zatrzymane przez agenta. T3 Code nie uruchomi go samodzielnie, dopóki ktoś go nie uruchomi lub nie wyśle wiadomości w tym projekcie.",
+  "c55e82182f693d22": [
+    "Wszystko w tym wątku działa na hoście, a nie w",
+    " ",
+    { "i": 1, "v": "v" },
+    "."
+  ],
   "d8f870dc7abb9d6f": "Uruchom runtime",
   "57ebf73ab6c55a26": "Otwórz kartę Runtime",
   "ffd760f65a190496": [["name"], " · ", ["state"]],
@@ -25534,6 +25541,9 @@
     { "i": 2, "v": "v" },
     " tego projektu kończą się błędem, dopóki nie zostanie zalogowany lub wybrany inny."
   ],
+  "4e448986104bf41e": "Forkuj na hosta",
+  "cd30acaf57f616b3": ["Forkuj do ", ["runtime"]],
+  "524e3952f1dafa38": "Nie udało się sforkować wątku",
   "cda9cad1dcc036e0": "Użyj wyboru środowiska",
   "1a5a52eb4279aa0c": "Ten projekt",
   "ee8c1a3027427eaa": [

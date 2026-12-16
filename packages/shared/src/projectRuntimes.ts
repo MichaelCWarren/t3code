@@ -25,6 +25,12 @@ const PROJECT_RUNTIME_PLACEHOLDERS = [
 ] as const;
 export type ProjectRuntimePlaceholder = (typeof PROJECT_RUNTIME_PLACEHOLDERS)[number];
 
+const RUNTIME_DRIVERS: ReadonlySet<string> = new Set(["claudeAgent", "codex"]);
+
+export function projectRuntimeSupportsDriver(driver: string | undefined): boolean {
+  return driver !== undefined && RUNTIME_DRIVERS.has(driver);
+}
+
 export function projectRuntimeRoutes(
   runtime: Pick<ProjectRuntimeConfig, "routes">,
 ): Required<ProjectRuntimeRoutes> {

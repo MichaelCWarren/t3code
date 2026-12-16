@@ -160,6 +160,7 @@ import { resolveRemoteOpenState, useRemoteOpenResolution } from "../remoteOpen";
 import { rightPanelHostRef, useRightPanelStore } from "../rightPanelStore";
 import { useDiffPanelStore } from "../diffPanelStore";
 import { repositoryFilePath } from "@t3tools/client-runtime/state/thread-repositories";
+import { vcsPlacementInput } from "@t3tools/client-runtime/state/vcs";
 import { useOpenIssueLink } from "../lib/openIssueLink";
 import {
   preloadIssueDetailPanel,
@@ -953,6 +954,12 @@ function useChatMarkdownState(
         environmentId,
         input: {
           cwd: root,
+          ...(root === cwd && threadRef
+            ? vcsPlacementInput({
+                id: threadRef.threadId,
+                runIn: readThreadShell(threadRef)?.runIn,
+              })
+            : {}),
           query: rootQuery,
           limit: WORKSPACE_BASENAME_LOOKUP_LIMIT,
           kind: "file",

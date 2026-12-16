@@ -21,8 +21,7 @@ import {
   type RuntimeProcessMarker,
 } from "../runtimeExec.ts";
 import {
-  GitOnHost,
-  GitRuntimeRouterSlot,
+  runtimeGitRouter,
   unavailableError,
   type GitRuntimeRouter,
   type RoutedGitPlan,
@@ -402,12 +401,8 @@ export const decorate = (native: Spawner): Spawner => {
       if (command._tag !== "StandardCommand" || !isGitCommand(command)) {
         return yield* native.spawn(command);
       }
-      const router = (yield* GitRuntimeRouterSlot).current;
-      if (
-        router === undefined ||
-        !router.active(command.args.map(wordText), command.options.cwd) ||
-        (yield* GitOnHost)
-      ) {
+      const router = yield* runtimeGitRouter;
+      if (router === undefined || !router.active(command.args.map(wordText), command.options.cwd)) {
         return yield* native.spawn(command);
       }
       return yield* spawnGit(command, router);

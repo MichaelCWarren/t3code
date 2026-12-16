@@ -120,6 +120,7 @@ function GitOverviewSheetContent(props: GitOverviewSheetProps) {
       ? vcsEnvironment.status({
           environmentId: selectedThread.environmentId,
           input: { cwd: selectedThreadCwd },
+          thread: selectedThread,
         })
       : null,
   );

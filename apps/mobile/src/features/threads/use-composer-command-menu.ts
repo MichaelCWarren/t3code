@@ -371,6 +371,7 @@ export function useComposerCommandMenu({
     environmentId,
     cwd: trigger?.kind === "path" ? projectCwd : null,
     query: trigger?.kind === "path" ? trigger.query : null,
+    thread: { id: currentThreadId ?? undefined },
   });
   // Mounts older settled threads matching the mention, here and on linked machines, which shells
   // may leave out.

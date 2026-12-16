@@ -12,6 +12,8 @@ import type {
   ReviewDiffFileContentsInput,
   ReviewDiffFileContentsResult,
   ReviewDiffPreviewSourceKind,
+  ThreadId,
+  ThreadRunIn,
 } from "@t3tools/contracts";
 
 import { m } from "../i18n/messages";
@@ -20,6 +22,8 @@ import { resolveFileDiffPath } from "./diffRendering";
 interface GitDiffFileContentsSource {
   readonly environmentId: EnvironmentId;
   readonly cwd: string;
+  readonly threadId?: ThreadId | undefined;
+  readonly runIn?: ThreadRunIn | undefined;
   readonly sourceKind: ReviewDiffPreviewSourceKind;
   readonly baseRef: string | null;
   readonly headRef: string | null;
@@ -160,6 +164,8 @@ export function createGitDiffFileContentsLoader<E>(
       environmentId: source.environmentId,
       input: {
         cwd: source.cwd,
+        threadId: source.threadId,
+        runIn: source.runIn,
         sourceKind: source.sourceKind,
         changeType,
         baseRef: source.baseRef,

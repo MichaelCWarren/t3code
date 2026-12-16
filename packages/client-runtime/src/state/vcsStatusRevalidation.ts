@@ -1,12 +1,25 @@
 // oxlint-disable effecttsgo/global-timers -- The wake debounce runs in an atom subscription, outside an Effect runtime.
-import type { EnvironmentId } from "@t3tools/contracts";
+import type { EnvironmentId, ThreadId } from "@t3tools/contracts";
 import { Atom, type AtomRegistry } from "effect/reactivity";
 
 import { type AtomCommand, type AtomCommandResult, runAtomCommand } from "./runtime.ts";
+import {
+  createVcsPlacementThreads,
+  vcsPlacementKey,
+  type VcsRunIn,
+  type VcsThread,
+} from "./vcsPlacement.ts";
 
 export interface VcsStatusRevalidationTarget {
   readonly environmentId: EnvironmentId;
   readonly cwd: string;
+  readonly thread?: VcsThread | null;
+}
+
+interface PlacementTarget {
+  readonly environmentId: EnvironmentId;
+  readonly cwd: string;
+  readonly runIn: VcsRunIn;
 }
 
 /**
@@ -16,7 +29,9 @@ export interface VcsStatusRevalidationTarget {
  */
 export function createVcsStatusRevalidationAtomFamily<
   R,
-  TInput extends { readonly cwd: string } = { readonly cwd: string },
+  TInput extends { readonly cwd: string; readonly threadId?: ThreadId } = {
+    readonly cwd: string;
+  },
 >(input: {
   readonly refreshStatus: AtomCommand<
     { readonly environmentId: EnvironmentId; readonly input: TInput },
@@ -29,12 +44,18 @@ export function createVcsStatusRevalidationAtomFamily<
   readonly wakeDebounceMs?: number;
   readonly onRefreshed?: (result: AtomCommandResult<R, unknown>) => void;
 }) {
-  const family = Atom.family((target: VcsStatusRevalidationTarget) => {
-    const { environmentId, cwd } = target;
-    const key = `${environmentId}:${cwd}`;
+  const placementThreads = createVcsPlacementThreads();
+  const family = Atom.family((target: PlacementTarget) => {
+    const { environmentId, cwd, runIn } = target;
+    const key = vcsPlacementKey(environmentId, cwd, runIn);
 
     const refresh = async (registry: AtomRegistry.AtomRegistry) => {
-      const refreshInput = (input.makeInput?.(cwd) ?? { cwd }) as TInput;
+      const refreshInput = placementThreads.withPlacement(
+        environmentId,
+        cwd,
+        runIn,
+        input.makeInput?.(cwd) ?? { cwd },
+      ) as TInput;
       const result = await runAtomCommand(
         registry,
         input.refreshStatus,
@@ -72,6 +93,10 @@ export function createVcsStatusRevalidationAtomFamily<
     }).pipe(Atom.withLabel(`vcs-status-revalidation:${key}`));
   });
   const idle = Atom.make<void>(undefined).pipe(Atom.withLabel("vcs-status-revalidation:idle"));
-  return (target: VcsStatusRevalidationTarget | null): Atom.Atom<void> =>
-    target === null ? idle : family({ environmentId: target.environmentId, cwd: target.cwd });
+  return (target: VcsStatusRevalidationTarget | null): Atom.Atom<void> => {
+    if (target === null) return idle;
+    const { environmentId, cwd } = target;
+    const runIn = placementThreads.remember(environmentId, cwd, target.thread);
+    return family({ environmentId, cwd, runIn });
+  };
 }

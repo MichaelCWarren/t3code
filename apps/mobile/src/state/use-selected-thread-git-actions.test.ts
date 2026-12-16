@@ -279,7 +279,14 @@ describe("automatic feature branch refs", () => {
     expect(resolveAutoFeatureBranchName(refs!.map((ref) => ref.name))).toBe("feature/update-2");
     expect(state.readRefs).toHaveBeenCalledWith({
       environmentId: "environment",
-      input: { cwd: "/repo", refKind: "local", limit: 100, cursor: 0, refresh: true },
+      input: {
+        cwd: "/repo",
+        threadId: "thread",
+        refKind: "local",
+        limit: 100,
+        cursor: 0,
+        refresh: true,
+      },
     });
   });
 
@@ -310,7 +317,14 @@ describe("automatic feature branch refs", () => {
     expect(state.readRefs).toHaveBeenCalledTimes(2);
     expect(state.readRefs).toHaveBeenNthCalledWith(2, {
       environmentId: "environment",
-      input: { cwd: "/repo", refKind: "local", limit: 100, cursor: 100, refresh: false },
+      input: {
+        cwd: "/repo",
+        threadId: "thread",
+        refKind: "local",
+        limit: 100,
+        cursor: 100,
+        refresh: false,
+      },
     });
   });
 });

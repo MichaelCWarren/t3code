@@ -4,21 +4,29 @@ import {
   ProjectRuntimeId,
   type ProjectRuntimePanel,
   type RuntimeStoppedBy,
+  RUN_IN_HOST,
   type ScopedProjectRef,
   type ThreadId,
 } from "@t3tools/contracts";
 import { AsyncResult } from "effect/reactivity";
-import { T, useGT, useMessages } from "gt-react";
-import { TriangleAlertIcon } from "lucide-react";
+import { T, useGT, useMessages, Var } from "gt-react";
+import { LaptopIcon, TriangleAlertIcon } from "lucide-react";
 import { useState } from "react";
 
 import { useRelativeTimeState } from "../../hooks/useRelativeTimeState";
+import {
+  composerTargetKey,
+  useComposerDraftStore,
+  type ComposerThreadTarget,
+} from "../../composerDraftStore";
 import { useRightPanelStore } from "../../rightPanelStore";
 import { Button } from "../ui/button";
 import { Popover, PopoverPopup, PopoverTrigger } from "../ui/popover";
 import { runtimePanelEnvironment } from "../../state/runtimePanels";
 import { SharedTooltipTrigger } from "../ui/shared-tooltip";
+import { ToggleGroup, ToggleGroupItem } from "../ui/toggle-group";
 import { ComposerControl } from "../chat/ComposerControl";
+import { cancelHeldComposerSend } from "../chat/preparingComposerImages";
 import { ThreadDetailsControl } from "../chat/ThreadDetailsControl";
 import { RuntimeIcon, runtimeStateLabel } from "./RuntimeIcon";
 import { IDLE_COUNTS_ATOM, QueueCounts } from "./RuntimeQueueCounts";
@@ -27,7 +35,7 @@ import {
   runtimeLifecycleAction,
   threadDetailsQueueCounts,
 } from "./runtimePanel.logic";
-import type { ProjectRuntimeView } from "./useProjectRuntime";
+import { useThreadRunIn, type ProjectRuntimeView } from "./useProjectRuntime";
 import { useRuntimeControls } from "./useRuntimeControls";
 import {
   runtimePanelSubscriptionInput,
@@ -117,14 +125,17 @@ export function RuntimeStartProgress(props: {
 }
 
 /**
- * The runtime a project runs in, with its Run in choices and Start. `details` is the thread details
- * row; `composer` is the chip under the composer, where only the icon color shows the state.
+ * The runtime a project runs in, with Start and Stop. For an unsent draft it also offers running
+ * the thread on the host instead. `details` is the thread details row; `composer` is the chip under
+ * the composer, where only the icon color shows the state.
  */
 export function RuntimeControl(props: {
   readonly projectRef: ScopedProjectRef;
   readonly threadId: ThreadId;
   readonly runtime: ProjectRuntimeView;
   readonly display: "details" | "composer";
+  /** The unsent draft whose Run in this control edits; absent once the thread is locked. */
+  readonly draftTarget?: ComposerThreadTarget;
 }) {
   const gt = useGT();
   const messages = useMessages();
@@ -134,7 +145,21 @@ export function RuntimeControl(props: {
   const stateLabel = runtimeStateLabel(state, messages);
   const lifecycle = runtimeLifecycleAction(props.runtime);
   const countsPanel = queueCountsPanel(props.runtime.config);
-  const ariaLabel = gt`Runtime: ${{ name: props.runtime.displayName }}, ${{ state: stateLabel }}`;
+  const onHost =
+    useThreadRunIn(scopeThreadRef(props.projectRef.environmentId, props.threadId)) === RUN_IN_HOST;
+  const setDraftThreadContext = useComposerDraftStore((store) => store.setDraftThreadContext);
+  const hostLabel = gt({ context: "run on this machine" })`Host`;
+  const ariaLabel = onHost
+    ? gt`Runs on the host`
+    : gt`Runtime: ${{ name: props.runtime.displayName }}, ${{ state: stateLabel }}`;
+  const name = onHost ? hostLabel : props.runtime.displayName;
+  const icon = (className: string) =>
+    onHost ? (
+      <LaptopIcon aria-hidden className={className} />
+    ) : (
+      <RuntimeIcon state={state} className={className} />
+    );
+  const { draftTarget } = props;
   return (
     <Popover open={open} onOpenChange={setOpen}>
       {props.display === "composer" ? (
@@ -142,27 +167,31 @@ export function RuntimeControl(props: {
           render={<ComposerControl size="xs" className="min-w-0" data-composer-context-control />}
           aria-label={ariaLabel}
         >
-          <RuntimeIcon state={state} className="size-3.5 shrink-0" />
+          {icon("size-3.5 shrink-0")}
           <span data-composer-control-label className="min-w-0 truncate">
-            {props.runtime.displayName}
+            {name}
           </span>
         </PopoverTrigger>
       ) : (
         <PopoverTrigger render={<ThreadDetailsControl part="select" />} aria-label={ariaLabel}>
-          <RuntimeIcon state={state} className="size-4 shrink-0" />
+          {icon("size-4 shrink-0")}
           <span className="flex min-w-0 flex-1 items-baseline gap-1.5">
-            <span className="min-w-0 truncate">{props.runtime.displayName}</span>
+            <span className="min-w-0 truncate">{name}</span>
             <span className="ml-auto flex shrink-0 items-baseline gap-2 ps-2">
-              {countsPanel !== undefined && state === "running" ? (
-                <PanelCounts
-                  projectRef={props.projectRef}
-                  runtimeId={props.runtime.runtimeId}
-                  threadId={props.threadId}
-                  panel={countsPanel}
-                />
-              ) : null}
-              {state === "running" ? null : (
-                <span className="font-normal text-muted-foreground">{stateLabel}</span>
+              {onHost ? null : (
+                <>
+                  {countsPanel !== undefined && state === "running" ? (
+                    <PanelCounts
+                      projectRef={props.projectRef}
+                      runtimeId={props.runtime.runtimeId}
+                      threadId={props.threadId}
+                      panel={countsPanel}
+                    />
+                  ) : null}
+                  {state === "running" ? null : (
+                    <span className="font-normal text-muted-foreground">{stateLabel}</span>
+                  )}
+                </>
               )}
             </span>
           </span>
@@ -170,49 +199,84 @@ export function RuntimeControl(props: {
       )}
       <PopoverPopup align="start" padding="compact">
         <div className="flex max-w-80 min-w-52 flex-col gap-2 px-1">
-          {props.runtime.stoppedBy === undefined ? null : (
-            <RuntimeStoppedByNote stoppedBy={props.runtime.stoppedBy} />
+          {draftTarget === undefined ? null : (
+            <ToggleGroup
+              aria-label={gt`Where this thread runs`}
+              variant="segmented"
+              value={[onHost ? "host" : "runtime"]}
+              onValueChange={(value) => {
+                if (value[0] !== "host" && value[0] !== "runtime") return;
+                cancelHeldComposerSend(composerTargetKey(draftTarget));
+                setDraftThreadContext(draftTarget, {
+                  runIn: value[0] === "host" ? RUN_IN_HOST : null,
+                });
+              }}
+            >
+              <ToggleGroupItem value="runtime">{props.runtime.displayName}</ToggleGroupItem>
+              <ToggleGroupItem value="host">{hostLabel}</ToggleGroupItem>
+            </ToggleGroup>
           )}
-          {lifecycle === "retry" && props.runtime.message !== undefined ? (
-            <p className="line-clamp-3 text-xs text-destructive">{props.runtime.message}</p>
-          ) : null}
-          {lifecycle === "start" || lifecycle === "retry" ? (
-            <div>
-              <Button size="xs" disabled={!controls.canStart} onClick={() => void controls.start()}>
-                {lifecycle === "retry" ? <T>Retry</T> : <T>Start runtime</T>}
-              </Button>
-            </div>
-          ) : null}
-          {lifecycle === "starting" ? (
+          {onHost ? (
+            <p className="text-xs text-muted-foreground">
+              <T>
+                Everything in this thread runs on the host, not in{" "}
+                <Var>{props.runtime.displayName}</Var>.
+              </T>
+            </p>
+          ) : (
             <>
-              <RuntimeStartProgress since={props.runtime.since} progress={props.runtime.progress} />
-              <div>
-                <Button
-                  size="xs"
-                  variant="outline"
-                  disabled={!controls.canCancel}
-                  onClick={() => void controls.cancel()}
-                >
-                  <T>Cancel start</T>
-                </Button>
-              </div>
+              {props.runtime.stoppedBy === undefined ? null : (
+                <RuntimeStoppedByNote stoppedBy={props.runtime.stoppedBy} />
+              )}
+              {lifecycle === "retry" && props.runtime.message !== undefined ? (
+                <p className="line-clamp-3 text-xs text-destructive">{props.runtime.message}</p>
+              ) : null}
+              {lifecycle === "start" || lifecycle === "retry" ? (
+                <div>
+                  <Button
+                    size="xs"
+                    disabled={!controls.canStart}
+                    onClick={() => void controls.start()}
+                  >
+                    {lifecycle === "retry" ? <T>Retry</T> : <T>Start runtime</T>}
+                  </Button>
+                </div>
+              ) : null}
+              {lifecycle === "starting" ? (
+                <>
+                  <RuntimeStartProgress
+                    since={props.runtime.since}
+                    progress={props.runtime.progress}
+                  />
+                  <div>
+                    <Button
+                      size="xs"
+                      variant="outline"
+                      disabled={!controls.canCancel}
+                      onClick={() => void controls.cancel()}
+                    >
+                      <T>Cancel start</T>
+                    </Button>
+                  </div>
+                </>
+              ) : null}
+              {lifecycle === "stop" ? (
+                <div>
+                  <Button
+                    size="xs"
+                    variant="outline"
+                    disabled={!controls.canStop}
+                    onClick={() => {
+                      setOpen(false);
+                      void controls.stop(props.runtime.displayName);
+                    }}
+                  >
+                    <T>Stop</T>
+                  </Button>
+                </div>
+              ) : null}
             </>
-          ) : null}
-          {lifecycle === "stop" ? (
-            <div>
-              <Button
-                size="xs"
-                variant="outline"
-                disabled={!controls.canStop}
-                onClick={() => {
-                  setOpen(false);
-                  void controls.stop(props.runtime.displayName);
-                }}
-              >
-                <T>Stop</T>
-              </Button>
-            </div>
-          ) : null}
+          )}
           <div>
             <Button
               variant="link"

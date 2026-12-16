@@ -13,6 +13,7 @@ import * as ServerConfig from "../../config.ts";
 import { makeGitVcsDriverCore } from "../../vcs/GitVcsDriverCore.ts";
 import type { CreateWorktreeOptions, GitVcsDriver } from "../../vcs/GitVcsDriver.ts";
 import {
+  GitOnHost,
   GitRuntimeRouterSlot,
   type GitRuntimeRouter,
   type RoutedGitProject,
@@ -174,6 +175,31 @@ it.effect("keeps the caller's options and makes no extra git call for a host pro
     assert.strictEqual(yield* withoutRouter(input, options), created);
     assert.strictEqual(yield* withHostRouter(input, options), created);
     assert.deepStrictEqual(seen, [options, options]);
+  }).pipe(Effect.provide(layer)),
+);
+
+it.effect("skips the runtime check under GitOnHost", () =>
+  Effect.gen(function* () {
+    const real = yield* makeGitVcsDriverCore();
+    const seen: Array<CreateWorktreeOptions | undefined> = [];
+    const created: VcsCreateWorktreeResult = {
+      worktree: { path: "/somewhere/feature", refName: "feature/x" },
+    };
+    const driver: Driver = {
+      ...real,
+      createWorktree: (_input, options) => {
+        seen.push(options);
+        return Effect.succeed(created);
+      },
+      execute: () => Effect.die("A host thread must not run extra git"),
+      removeWorktree: () => Effect.die("A host thread must not remove a worktree"),
+    };
+    const options = { fastCheckout: true };
+    const input = { cwd: "/project", refName: "main", newRefName: "feature/x", path: null };
+    const create = yield* checked(driver, routerFor(routedProject("/project")));
+    const result = yield* create(input, options).pipe(Effect.provideService(GitOnHost, true));
+    assert.strictEqual(result, created);
+    assert.deepStrictEqual(seen, [options]);
   }).pipe(Effect.provide(layer)),
 );
 

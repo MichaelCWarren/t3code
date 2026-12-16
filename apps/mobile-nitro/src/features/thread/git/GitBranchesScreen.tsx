@@ -52,12 +52,14 @@ export function GitBranchesScreen() {
     void runAtomCommand(
       appAtomRegistry,
       vcsEnvironment.refreshLocalStatusForPicker,
-      { environmentId: threadRef.environmentId, input: { cwd } },
+      { environmentId: threadRef.environmentId, input: { cwd, threadId: threadRef.threadId } },
       { reportFailure: false },
     );
-  }, [cwd, threadRef.environmentId]);
+  }, [cwd, threadRef.environmentId, threadRef.threadId]);
 
   const [cursors, setCursors] = useState<ReadonlyArray<number | undefined>>([undefined]);
+  const shellId = git.shell?.id;
+  const shellRunIn = git.shell?.runIn;
   const pagesAtom = useMemo(
     () =>
       cwd === null
@@ -67,6 +69,7 @@ export function GitBranchesScreen() {
               get(
                 vcsEnvironment.listRefs({
                   environmentId: threadRef.environmentId,
+                  thread: shellId === undefined ? null : { id: shellId, runIn: shellRunIn },
                   input: {
                     cwd,
                     refKind: "local",
@@ -77,7 +80,7 @@ export function GitBranchesScreen() {
               ),
             ),
           ),
-    [cursors, cwd, threadRef.environmentId],
+    [cursors, cwd, threadRef.environmentId, shellId, shellRunIn],
   );
   const pages = useAtomValue(pagesAtom).flatMap((result) => {
     const page = AsyncResult.getOrElse(result, () => null) as {

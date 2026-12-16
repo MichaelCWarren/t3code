@@ -35,6 +35,7 @@ export function useReviewHeaderPresentation(props: {
       ? vcsEnvironment.status({
           environmentId: selectedThread.environmentId,
           input: { cwd: props.selectedThreadCwd },
+          thread: selectedThread,
         })
       : null,
   );

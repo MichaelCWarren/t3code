@@ -297,11 +297,14 @@ import * as EnvironmentAuth from "./auth/EnvironmentAuth.ts";
 import { requiredScopeForDeviceList, rpcAuthorizationError } from "./auth/RpcAuthorization.ts";
 import * as RpcAuthorization from "./auth/RpcAuthorization.ts";
 import * as RpcInstrumentation from "./observability/RpcInstrumentation.ts";
+import * as RpcGitPlacement from "./projectRuntimes/git/RpcGitPlacement.ts";
+import { makeFindOwningProject } from "./project/owningProject.ts";
 import * as ProcessDiagnostics from "./diagnostics/ProcessDiagnostics.ts";
 import * as ProcessResourceMonitor from "./diagnostics/ProcessResourceMonitor.ts";
 import * as ResourceTelemetry from "./resourceTelemetry/ResourceTelemetry.ts";
 import * as HostResources from "./resourceTelemetry/HostResources.ts";
 import * as RuntimePanels from "./projectRuntimes/panels/RuntimePanels.ts";
+import { withStoredThreadGitPlacement } from "./projectRuntimes/git/RuntimeGitRouter.ts";
 import * as RuntimeService from "./projectRuntimes/RuntimeService.ts";
 import { threadHostPathMapper } from "./projectRuntimes/threadHostPathMapper.ts";
 import * as RuntimeStartApprovalWrites from "./projectRuntimes/RuntimeStartApprovalWrites.ts";
@@ -1207,8 +1210,11 @@ function projectFileFailureContext(
 
 const PROVIDER_STATUS_DEBOUNCE_MS = 200;
 
-// Middleware added later wraps middleware added earlier, so instrumentation wraps authorization.
-const ServerWsRpcGroup = WsRpcGroup.middleware(RpcInstrumentation.RpcInstrumentation);
+// Middleware added later wraps middleware added earlier: instrumentation wraps git placement,
+// which wraps authorization.
+const ServerWsRpcGroup = WsRpcGroup.middleware(RpcGitPlacement.RpcGitPlacement).middleware(
+  RpcInstrumentation.RpcInstrumentation,
+);
 
 // RpcGroup.toLayer derives each handler's requirements by scanning every RPC in
 // the group, so its type cost grows with handlers × RPCs. Near 200 methods that
@@ -2835,6 +2841,7 @@ export const layerWsRpc = (
           ),
         [ORCHESTRATION_V2_WS_METHODS.getTurnDiff]: (input) =>
           checkpointDiffQuery.getTurnDiff(input).pipe(
+            withStoredThreadGitPlacement(threadManagement.getThreadShell, input.threadId),
             Effect.mapError(
               (cause) =>
                 new OrchestrationGetTurnDiffError({
@@ -2845,6 +2852,7 @@ export const layerWsRpc = (
           ),
         [ORCHESTRATION_V2_WS_METHODS.getFullThreadDiff]: (input) =>
           checkpointDiffQuery.getFullThreadDiff(input).pipe(
+            withStoredThreadGitPlacement(threadManagement.getThreadShell, input.threadId),
             Effect.mapError(
               (cause) =>
                 new OrchestrationGetFullThreadDiffError({
@@ -3065,7 +3073,7 @@ export const layerWsRpc = (
             Effect.andThen(
               runtimeStartApprovalWrites
                 .withLaunchApproval(
-                  input.projectId,
+                  input,
                   startup.enqueueCommand(
                     Effect.gen(function* () {
                       const projectCheckStartedAt =
@@ -3097,6 +3105,7 @@ export const layerWsRpc = (
                         interactionMode: input.interactionMode,
                         workspaceStrategy,
                         ...(input.group === undefined ? {} : { group: input.group }),
+                        ...(input.runIn === undefined ? {} : { runIn: input.runIn }),
                         ...(input.initialMessage === undefined
                           ? {}
                           : {
@@ -3114,7 +3123,25 @@ export const layerWsRpc = (
                         createdBy: "user",
                         creationSource: input.creationSource ?? "web",
                       });
-                    }).pipe(Effect.provide(intakeContext)),
+                    }).pipe(
+                      withStoredThreadGitPlacement(
+                        (threadId) =>
+                          threadManagement.getThreadShell(threadId).pipe(
+                            Effect.mapError(
+                              (cause) =>
+                                new OrchestrationV2ThreadLaunchError({
+                                  commandId: input.commandId,
+                                  projectId: input.projectId,
+                                  message: "Failed to launch thread",
+                                  cause,
+                                }),
+                            ),
+                          ),
+                        input.threadId,
+                        input,
+                      ),
+                      Effect.provide(intakeContext),
+                    ),
                   ),
                 )
                 .pipe(
@@ -4887,6 +4914,8 @@ export const layer = Layer.unwrap(
     const peerThreadRelay = yield* PeerThreadRelay.PeerThreadRelay;
     const peerClientPairing = yield* PeerClientPairing.PeerClientPairing;
     const threadHandoff = yield* ThreadHandoff.ThreadHandoff;
+    const rpcThreadManagement = yield* ThreadManagementService.ThreadManagementService;
+    const findOwningProject = yield* makeFindOwningProject;
     const sql = yield* SqlClient.SqlClient;
     return HttpRouter.add(
       "GET",
@@ -4936,7 +4965,7 @@ export const layer = Layer.unwrap(
           yield* RpcServer.make(ServerWsRpcGroup, WS_RPC_SERVER_OPTIONS).pipe(
             Effect.provideService(RpcServer.Protocol, withOutputWindow(protocol, { ackWindow })),
             Effect.provide(
-              Layer.merge(
+              Layer.mergeAll(
                 RpcAuthorization.layer(session.scopes, (method, payload) => {
                   // Anonymous product signal: the feature and its enum variant,
                   // credited to the connecting client's surface only.
@@ -4955,6 +4984,10 @@ export const layer = Layer.unwrap(
                 RpcInstrumentation.makeRpcInstrumentationLayer({
                   userAgent: request.headers["user-agent"],
                   surface: clientAnalyticsProps.surface,
+                }),
+                RpcGitPlacement.layer(session.scopes, {
+                  getThreadShell: rpcThreadManagement.getThreadShell,
+                  findOwningProject,
                 }),
               ),
             ),

@@ -4,10 +4,13 @@ import type {
   VcsRef as ContractVcsRef,
 } from "@t3tools/contracts";
 
+import type { VcsThread } from "./vcsPlacement.ts";
+
 export interface VcsRefTarget {
   readonly environmentId: EnvironmentId | null;
   readonly cwd: string | null;
   readonly query?: string | null;
+  readonly thread?: VcsThread | null;
 }
 
 export type VcsRef = ContractVcsRef;
