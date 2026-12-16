@@ -47,6 +47,7 @@ export const layerTestWith = (overrides: Partial<RuntimeService["Service"]> = {}
       forwardPort: () => Effect.void,
       publishedPorts: Effect.succeed([]),
       forwardedPorts: Effect.succeed([]),
+      runningTargets: Effect.succeed([]),
       streamStates: Stream.make([]),
       ...overrides,
     }),

@@ -49,6 +49,8 @@ import {
 import * as ProviderRegistryMock from "../provider/testUtils/providerRegistryMock.ts";
 import * as ProjectService from "../project/ProjectService.ts";
 import * as ScheduledTaskService from "../scheduledTasks/ScheduledTaskService.ts";
+import * as ProcessRunner from "../processRunner.ts";
+import * as RuntimeServiceTestkit from "../projectRuntimes/RuntimeService.testkit.ts";
 import * as SecretRequests from "../secrets/SecretRequests.ts";
 import * as RemoteDelegation from "../peer/RemoteDelegation.ts";
 import * as ServerSecretStore from "../auth/ServerSecretStore.ts";
@@ -294,6 +296,8 @@ describe("orchestrator MCP toolkit", () => {
           SecretRequests.layer.pipe(
             Layer.provide(layerMemorySecretStore),
             Layer.provide(Layer.mock(SecretResolver.SecretResolver)({})),
+            Layer.provide(RuntimeServiceTestkit.layerTestWith()),
+            Layer.provide(ProcessRunner.layer),
             Layer.provide(layerOrchestration),
           ),
         ),

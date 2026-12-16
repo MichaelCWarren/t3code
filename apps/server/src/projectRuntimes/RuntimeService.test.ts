@@ -1722,3 +1722,32 @@ it.live("a stopped runtime reads no listeners", () =>
     }),
   ),
 );
+
+it.live("runningTargets lists a running runtime and runs no command", () =>
+  scenario({ running: true }, ({ dir, service, count }) =>
+    Effect.gen(function* () {
+      const path = yield* Path.Path;
+      yield* service.refresh;
+      const before = [yield* count("statuses"), yield* count("starts"), yield* count("checks")];
+      const targets = yield* service.runningTargets;
+      assert.equal(targets.length, 1);
+      assert.equal(targets[0]?.projectId, projectId);
+      assert.equal(targets[0]?.runtimeId, runtimeId);
+      assert.equal(targets[0]?.projectRoot, path.join(dir, "app"));
+      assert.deepEqual(
+        [yield* count("statuses"), yield* count("starts"), yield* count("checks")],
+        before,
+      );
+    }),
+  ),
+);
+
+it.live("runningTargets leaves out a stopped runtime and does not start it", () =>
+  scenario({ running: false }, ({ service, count }) =>
+    Effect.gen(function* () {
+      yield* service.refresh;
+      assert.deepEqual(yield* service.runningTargets, []);
+      assert.equal(yield* count("starts"), 0);
+    }),
+  ),
+);

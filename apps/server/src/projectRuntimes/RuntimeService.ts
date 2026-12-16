@@ -11,6 +11,7 @@ import {
   type ProjectRuntimeConfig,
   type ProjectRuntimeDetectResult,
   type ProjectRuntimeId,
+  type ProjectRuntimeTarget,
   type RuntimeError,
   type RuntimeMissingError,
   type RuntimePathCheckSummary,
@@ -208,6 +209,8 @@ export class RuntimeService extends Context.Service<
         readonly port: number;
       }>
     >;
+    /** Each running runtime's target, from cached state; runs no command. */
+    readonly runningTargets: Effect.Effect<ReadonlyArray<ProjectRuntimeTarget>>;
     /** Changes only; refreshes while someone listens. */
     readonly streamStates: Stream.Stream<ReadonlyArray<RuntimeProjectState>>;
   }
@@ -349,6 +352,11 @@ const make = Effect.gen(function* () {
   const startsInFlight = new Map<string, InFlightStart>();
 
   const lastTargets = new Map<string, Target>();
+  const runningEntries = (snapshot: Snapshot) =>
+    [...snapshot.keys].flatMap(([key, keyState]) => {
+      const target = lastTargets.get(key);
+      return keyState.state === "running" && target !== undefined ? [{ key, target }] : [];
+    });
   const portsLock = Semaphore.makeUnsafe(1);
   const portsCache = new Map<
     string,
@@ -1324,12 +1332,8 @@ const make = Effect.gen(function* () {
       Effect.gen(function* () {
         const snapshot = yield* SubscriptionRef.get(snapshotRef);
         const now = yield* Clock.currentTimeMillis;
-        const running = [...snapshot.keys].flatMap(([key, keyState]) => {
-          const target = lastTargets.get(key);
-          return keyState.state === "running" && target !== undefined ? [{ key, target }] : [];
-        });
         const forwardedByKey = yield* Effect.forEach(
-          running,
+          runningEntries(snapshot),
           Effect.fnUntraced(function* ({ key, target }) {
             const [published, listeners] = yield* Effect.all(
               [
@@ -1376,6 +1380,17 @@ const make = Effect.gen(function* () {
     );
   });
 
+  const runningTargets = Effect.fn("RuntimeService.runningTargets")(function* () {
+    return runningEntries(yield* SubscriptionRef.get(snapshotRef)).map(
+      ({ target: { projectId, runtimeId, projectRoot, runtime } }) => ({
+        projectId,
+        runtimeId,
+        projectRoot,
+        runtime,
+      }),
+    );
+  });
+
   const publishedPorts = Effect.fn("RuntimeService.publishedPorts")(function* () {
     return yield* portsLock.withPermit(
       Effect.gen(function* () {
@@ -1387,12 +1402,9 @@ const make = Effect.gen(function* () {
           readonly port: number;
           readonly url?: string;
         }> = [];
-        for (const [key, keyState] of snapshot.keys) {
-          const target = lastTargets.get(key);
-          const command = target?.runtime.ports;
-          if (keyState.state !== "running" || target === undefined || command === undefined) {
-            continue;
-          }
+        for (const { key, target } of runningEntries(snapshot)) {
+          const command = target.runtime.ports;
+          if (command === undefined) continue;
           const cached = yield* cachedPorts(portsCache, key, now, runPortsCommand(target, command));
           for (const [projectId, entry] of snapshot.projects) {
             if (entry.key !== key) continue;
@@ -1470,6 +1482,7 @@ const make = Effect.gen(function* () {
     forwardPort,
     publishedPorts: publishedPorts(),
     forwardedPorts: forwardedPorts(),
+    runningTargets: runningTargets(),
     streamStates,
   });
 });

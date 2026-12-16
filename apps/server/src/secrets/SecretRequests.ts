@@ -27,9 +27,18 @@ import * as Schedule from "effect/Schedule";
 import * as Schema from "effect/Schema";
 import * as Semaphore from "effect/Semaphore";
 
+import * as KeyedLock from "@t3tools/shared/KeyedLock";
 import * as ServerSecretStore from "../auth/ServerSecretStore.ts";
 import * as Metrics from "../observability/Metrics.ts";
 import * as ThreadManagementService from "../orchestration-v2/ThreadManagementService.ts";
+import { ProcessRunner } from "../processRunner.ts";
+import * as RuntimeService from "../projectRuntimes/RuntimeService.ts";
+import {
+  existingRuntimeSecretFile,
+  sweepRuntimeSecretFiles,
+  writeRuntimeSecretFile,
+} from "../projectRuntimes/runtimeSecretFiles.ts";
+import { RuntimeSessions } from "../projectRuntimes/sessions/RuntimeSessions.ts";
 
 const SECRET_REF_PREFIX = "secret-ref:";
 const storeName = (ref: SecretRef) => `secret-request-${ref.slice(SECRET_REF_PREFIX.length)}`;
@@ -37,6 +46,11 @@ const REF_PATTERN = /^secret-ref:[0-9a-f]{32}$/;
 const SECRET_REF_TTL_MS = 24 * 60 * 60 * 1000;
 const STORE_NAME_PATTERN = /^(secret-request-[0-9a-f]{32})\.bin$/;
 const FILE_NAME_PATTERN = /^[0-9a-f]{32}(\.partial)?$/;
+
+interface SecretFile {
+  readonly existing: Effect.Effect<string | undefined, SecretRequestError>;
+  readonly write: (value: string) => Effect.Effect<string, SecretRequestError>;
+}
 
 const StoredSecret = Schema.fromJsonString(
   Schema.Struct({ projectId: Schema.String, value: Schema.String, savedAt: Schema.Number }),
@@ -108,6 +122,11 @@ const make = Effect.gen(function* () {
   const path = yield* Path.Path;
   const threadManagement = yield* ThreadManagementService.ThreadManagementService;
   const resolver = yield* SecretResolver.SecretResolver;
+  const runtimeSessions = yield* RuntimeSessions;
+  const runtimes = yield* RuntimeService.RuntimeService;
+  const processRunner = yield* ProcessRunner;
+  const inRuntime = <A, E>(effect: Effect.Effect<A, E, ProcessRunner>) =>
+    effect.pipe(Effect.provideService(ProcessRunner, processRunner));
   // Beside the store's own files so the same owner-only directory and cleanup rules apply.
   const filesDir = store.directory === undefined ? undefined : path.join(store.directory, "files");
 
@@ -270,11 +289,11 @@ const make = Effect.gen(function* () {
       ),
     );
 
-  // Serialize get/remove so concurrent consumers cannot read the same one-use ref.
-  const consumeLock = yield* Semaphore.make(1);
+  // Consume and file delivery read and remove a ref under that ref's lock, so they can't both read
+  // one one-use value. Per ref, so a slow runtime write blocks only its own ref.
+  const refLock = yield* KeyedLock.make<SecretRef>();
   const consume: SecretRequests["Service"]["consume"] = (input) =>
-    consumeRef(input).pipe(
-      consumeLock.withPermits(1),
+    refLock.withLock(input.ref, consumeRef(input)).pipe(
       Effect.tap(() => Metrics.increment(Metrics.secretRefsConsumedTotal, { result: "used" })),
       Effect.tapError(() =>
         Metrics.increment(Metrics.secretRefsConsumedTotal, { result: "rejected" }),
@@ -335,6 +354,31 @@ const make = Effect.gen(function* () {
     );
   };
 
+  // A thread whose agent runs in a project runtime can't open host paths, so its files are
+  // written inside that runtime instead.
+  const secretFilesFor = (threadId: ThreadId) => {
+    const runtime = runtimeSessions.threadRuntime(threadId);
+    if (runtime !== undefined) {
+      return Effect.succeed((name: string): SecretFile => ({
+        existing: inRuntime(existingRuntimeSecretFile(runtime, name)),
+        write: (value) => inRuntime(writeRuntimeSecretFile(runtime, name, value)),
+      }));
+    }
+    if (filesDir === undefined) {
+      return Effect.fail(new SecretRequestError({ reason: "store_failed" }));
+    }
+    return Effect.succeed((name: string): SecretFile => {
+      const file = path.join(filesDir, name);
+      return {
+        existing: fileSystem.exists(file).pipe(
+          Effect.orElseSucceed(() => false),
+          Effect.map((exists) => (exists ? file : undefined)),
+        ),
+        write: (value) => writeSecretFile(filesDir, file, value).pipe(Effect.as(file)),
+      };
+    });
+  };
+
   const saveToFile: SecretRequests["Service"]["saveToFile"] = Effect.fn(
     "SecretRequests.saveToFile",
   )(function* (input) {
@@ -353,60 +397,60 @@ const make = Effect.gen(function* () {
     ) {
       return yield* new SecretRequestError({ reason: "not_a_file_request" });
     }
-    if (filesDir === undefined) return yield* new SecretRequestError({ reason: "store_failed" });
+    const fileFor = yield* secretFilesFor(input.threadId);
     const projectId = records.thread.projectId;
     const deliver = Effect.fn("SecretRequests.deliverFile")(function* (field: FieldName) {
       const ref = yield* refFor(input.threadId, item.id, field);
-      const file = path.join(filesDir, ref.slice(SECRET_REF_PREFIX.length));
-      // One use: the file counts as delivered only once the stored copy is gone. A retry with the
-      // same clientRequestId gets the file the first call wrote and finishes that removal.
-      const removeStored = removeLogged(storeName(ref)).pipe(
-        Effect.flatMap((removed) =>
-          removed ? Effect.succeed(file) : new SecretRequestError({ reason: "consume_failed" }),
-        ),
+      const file = fileFor(ref.slice(SECRET_REF_PREFIX.length));
+      return yield* refLock.withLock(
+        ref,
+        Effect.gen(function* () {
+          const delivered =
+            (yield* file.existing) ??
+            // The stored value goes only after the file is complete, so a failed write can retry.
+            (yield* file.write(yield* readRef({ ref, projectId })));
+          // One use: the file counts as delivered only once the stored copy is gone. A retry with
+          // the same clientRequestId gets the file the first call wrote and finishes that removal.
+          if (!(yield* removeLogged(storeName(ref)))) {
+            return yield* new SecretRequestError({ reason: "consume_failed" });
+          }
+          return delivered;
+        }),
       );
-      if (yield* fileSystem.exists(file).pipe(Effect.orElseSucceed(() => false))) {
-        return yield* removeStored;
-      }
-      // The stored value goes only after the file is complete, so a failed write can retry.
-      const value = yield* readRef({ ref, projectId });
-      yield* writeSecretFile(filesDir, file, value);
-      return yield* removeStored;
     });
     const { fields } = item;
-    return yield* Effect.gen(function* () {
-      if (fields === undefined) return { file: yield* deliver(undefined) };
-      const files: Record<string, string> = {};
-      for (const field of fields) {
-        const file = yield* deliver(field.name).pipe(
-          // An optional field the user left empty was never stored.
-          Effect.catchIf(
-            (error) => field.optional === true && error.reason === "ref_unavailable",
-            () => Effect.undefined,
-          ),
-        );
-        if (file !== undefined) files[field.name] = file;
-      }
-      return { files };
-    }).pipe(consumeLock.withPermits(1));
+    if (fields === undefined) return { file: yield* deliver(undefined) };
+    const files: Record<string, string> = {};
+    for (const field of fields) {
+      const file = yield* deliver(field.name).pipe(
+        // An optional field the user left empty was never stored.
+        Effect.catchIf(
+          (error) => field.optional === true && error.reason === "ref_unavailable",
+          () => Effect.undefined,
+        ),
+      );
+      if (file !== undefined) files[field.name] = file;
+    }
+    return { files };
   });
 
   const savePasted: SecretRequests["Service"]["savePasted"] = Effect.fn(
     "SecretRequests.savePasted",
   )(function* (input) {
-    if (filesDir === undefined) return yield* new SecretRequestError({ reason: "store_failed" });
+    const fileFor = yield* secretFilesFor(input.threadId);
     const ref = yield* refFor(
       input.threadId,
       `pasted\u0000${input.requestNamespace}\u0000${input.requestKey}`,
     );
-    const file = path.join(filesDir, ref.slice(SECRET_REF_PREFIX.length));
+    const file = fileFor(ref.slice(SECRET_REF_PREFIX.length));
     // A retry with the same clientRequestId gets the file the first call wrote, unchanged, so a
     // command already holding that path never reads another value.
-    return yield* Effect.gen(function* () {
-      if (yield* fileSystem.exists(file).pipe(Effect.orElseSucceed(() => false))) return file;
-      yield* writeSecretFile(filesDir, file, input.value);
-      return file;
-    }).pipe(consumeLock.withPermits(1));
+    return yield* refLock.withLock(
+      ref,
+      Effect.gen(function* () {
+        return (yield* file.existing) ?? (yield* file.write(input.value));
+      }),
+    );
   });
 
   const sweepExpired = Effect.gen(function* () {
@@ -448,9 +492,24 @@ const make = Effect.gen(function* () {
     Effect.withSpan("SecretRequests.sweepExpiredFiles"),
   );
   const sweep = Effect.andThen(sweepExpired, sweepExpiredFiles);
+  const sweepRuntimeFiles = runtimes.runningTargets.pipe(
+    Effect.flatMap((targets) =>
+      Effect.forEach(targets, (target) => inRuntime(sweepRuntimeSecretFiles(target)), {
+        concurrency: 4,
+        discard: true,
+      }),
+    ),
+    Effect.withSpan("SecretRequests.sweepRuntimeFiles"),
+  );
   yield* sweep;
   yield* sweep.pipe(
     Effect.delay("1 hour"),
+    Effect.repeat(Schedule.spaced("1 hour")),
+    Effect.forkScoped,
+  );
+  // Starts early so a server that restarts more often than hourly still sweeps runtimes.
+  yield* sweepRuntimeFiles.pipe(
+    Effect.delay("5 minutes"),
     Effect.repeat(Schedule.spaced("1 hour")),
     Effect.forkScoped,
   );
