@@ -36,6 +36,7 @@ import * as ThreadViewers from "../src/orchestration-v2/ThreadViewers.ts";
 import * as TurnItemPositionStore from "../src/orchestration-v2/TurnItemPositionStore.ts";
 import * as ManagedPolicy from "../src/policy/ManagedPolicy.ts";
 import * as ProcessRunner from "../src/processRunner.ts";
+import * as RuntimeServiceTestkit from "../src/projectRuntimes/RuntimeService.testkit.ts";
 import * as ManagedProjectFolders from "../src/project/ManagedProjectFolders.ts";
 import * as ProjectCloneTracker from "../src/project/ProjectCloneTracker.ts";
 import * as ProjectEnrichmentService from "../src/project/ProjectEnrichmentService.ts";
@@ -270,7 +271,14 @@ function makeScheduledTaskDepsLayer(options: ScheduledTaskDepsOptions = {}) {
 
   const layerBaseSecretRequests = SecretRequests.layer.pipe(
     Layer.provide(
-      Layer.mergeAll(layerSecretStore, layerThreadManagement, layerSecretResolver, layerNode),
+      Layer.mergeAll(
+        layerSecretStore,
+        layerThreadManagement,
+        layerSecretResolver,
+        layerNode,
+        ProcessRunner.layer.pipe(Layer.provide(layerNode)),
+        RuntimeServiceTestkit.layerTestWith(),
+      ),
     ),
   );
   const layerSecretRequests =
