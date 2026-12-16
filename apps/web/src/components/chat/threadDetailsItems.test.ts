@@ -63,7 +63,11 @@ describe("thread details items", () => {
       "context",
       "machineLoad",
       "environment",
+<<<<<<< HEAD
       "runtime",
+=======
+      "workspace",
+>>>>>>> refs/upstream-tags/v0.1.17-nightly.20261216.6303^{commit}
       "openIn",
       "scripts",
       "branch",
@@ -85,8 +89,13 @@ describe("thread details items", () => {
         "tasks",
       ),
     ).toEqual([]);
+<<<<<<< HEAD
     expect(moveThreadDetailsBlock(order, "environment", "runtime").slice(0, 2)).toEqual([
       "runtime",
+=======
+    expect(moveThreadDetailsBlock(order, "environment", "workspace").slice(0, 2)).toEqual([
+      "workspace",
+>>>>>>> refs/upstream-tags/v0.1.17-nightly.20261216.6303^{commit}
       "environment",
     ]);
   });
