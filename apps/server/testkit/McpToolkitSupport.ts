@@ -48,6 +48,7 @@ import * as RemoteDelegation from "../src/peer/RemoteDelegation.ts";
 import * as SqlitePersistence from "../src/persistence/Sqlite.ts";
 import * as ManagedPolicy from "../src/policy/ManagedPolicy.ts";
 import * as ProcessRunner from "../src/processRunner.ts";
+import * as RuntimeServiceTestkit from "../src/projectRuntimes/RuntimeService.testkit.ts";
 import * as ManagedProjectFolders from "../src/project/ManagedProjectFolders.ts";
 import * as ProjectCloneTracker from "../src/project/ProjectCloneTracker.ts";
 import * as ProjectEnrichmentService from "../src/project/ProjectEnrichmentService.ts";
@@ -94,6 +95,7 @@ const layerFoundation = Layer.mergeAll(
   ManagedPolicy.layerTest(),
   FeatureFlags.layer,
   ProcessRunner.layer,
+  RuntimeServiceTestkit.layerTestWith(),
   VcsProcess.layer,
   VcsProjectConfig.layer,
   WorkspacePaths.layer,

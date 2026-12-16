@@ -7,6 +7,8 @@ import {
   MessageId,
   NodeId,
   ProjectId,
+  ProjectRuntimeId,
+  type ProjectRuntimeTarget,
   ProviderDriverKind,
   ProviderInstanceId,
   ProviderSessionId,
@@ -46,6 +48,9 @@ import * as Orchestrator from "../orchestration-v2/Orchestrator.ts";
 import * as ProjectionStore from "../orchestration-v2/ProjectionStore.ts";
 import * as ProviderAdapterRegistry from "../orchestration-v2/ProviderAdapterRegistry.ts";
 import * as ThreadManagementService from "../orchestration-v2/ThreadManagementService.ts";
+import * as ProcessRunner from "../processRunner.ts";
+import * as RuntimeServiceTestkit from "../projectRuntimes/RuntimeService.testkit.ts";
+import { RuntimeSessions } from "../projectRuntimes/sessions/RuntimeSessions.ts";
 import * as SqlitePersistence from "../persistence/Sqlite.ts";
 import * as ServerSettings from "../serverSettings.ts";
 import * as SecretRequests from "./SecretRequests.ts";
@@ -101,6 +106,17 @@ const fakeVault = () => {
   };
 };
 
+const runtimeTarget = (home: string): ProjectRuntimeTarget => ({
+  projectId,
+  runtimeId: ProjectRuntimeId.make("test-runtime"),
+  projectRoot: "/work/app",
+  runtime: {
+    displayName: "Test runtime",
+    status: { args: ["true"], runningPattern: "running" },
+    start: { args: ["true"] },
+    exec: { args: ["env", `HOME=${home}`] },
+  },
+});
 const readStoredEntries = (fs: FileSystem.FileSystem, path: Path.Path, secretsDir: string) =>
   Effect.gen(function* () {
     if (!(yield* fs.exists(secretsDir))) return [];
@@ -130,6 +146,7 @@ const withService = <A, E>(
       readonly optional?: boolean;
     }>;
     readonly directory?: string;
+    readonly threadRuntime?: (threadId: ThreadId) => ProjectRuntimeTarget | undefined;
     readonly runStatus?: "running" | "completed";
     readonly failedRecords?: number;
     readonly resolver?: Layer.Layer<SecretResolver.SecretResolver>;
@@ -200,6 +217,14 @@ const withService = <A, E>(
     const layerDeps = Layer.mergeAll(
       NodeCrypto.layer,
       NodeServices.layer,
+      ProcessRunner.layer.pipe(Layer.provide(NodeServices.layer)),
+      RuntimeServiceTestkit.layerTestWith(),
+      options.threadRuntime === undefined
+        ? Layer.empty
+        : Layer.succeed(RuntimeSessions, {
+            ...RuntimeSessions.defaultValue(),
+            threadRuntime: options.threadRuntime,
+          }),
       options.resolver ?? fakeVault().layer,
       layerSecretStore,
       layerCore,
@@ -807,5 +832,133 @@ it.effect("a pasted secret goes straight to an owner-only file, with no card", (
     yield* TestClock.setTime(Option.getOrThrow(mtime).getTime() + SECRET_FILE_TTL_MS + 1);
     yield* withService(() => Effect.void, { directory });
     assert.isFalse(yield* fs.exists(file));
+  }).pipe(Effect.provide(NodeServices.layer)),
+);
+
+it.live("a fields card in a runtime delivers one file per field inside the runtime, once", () =>
+  Effect.gen(function* () {
+    const fs = yield* FileSystem.FileSystem;
+    const path = yield* Path.Path;
+    const directory = yield* fs.makeTempDirectoryScoped({ prefix: "secret-files-test-" });
+    const home = yield* fs.makeTempDirectoryScoped({ prefix: "secret-runtime-home-" });
+    const target = runtimeTarget(home);
+    yield* withService(
+      ({ service, storedValues }) =>
+        Effect.gen(function* () {
+          yield* service.answer({
+            threadId,
+            turnItemId,
+            answer: { type: "save", values: { email: "qa@acme.dev", password: "hunter2" } },
+          });
+          const saved = yield* service.saveToFile({ threadId, turnItemId });
+          const files = "files" in saved ? saved.files : assert.fail("expected files");
+          assert.deepEqual(Object.keys(files), ["email", "password"]);
+          for (const [field, value] of [
+            ["email", "qa@acme.dev"],
+            ["password", "hunter2"],
+          ] as const) {
+            const file = files[field] ?? "";
+            assert.equal(path.dirname(file), path.join(home, ".t3", "secret-files"));
+            assert.match(path.basename(file), /^[0-9a-f]{32}$/);
+            assert.equal(yield* fs.readFileString(file), value);
+            if ((yield* HostProcess.Platform) !== "win32") {
+              assert.equal((yield* fs.stat(file)).mode & 0o777, 0o600);
+              assert.equal((yield* fs.stat(path.dirname(file))).mode & 0o777, 0o700);
+            }
+          }
+          assert.deepEqual(yield* storedValues, []);
+          assert.isFalse(yield* fs.exists(path.join(directory, "files")));
+          assert.deepEqual(yield* service.saveToFile({ threadId, turnItemId }), saved);
+        }),
+      {
+        delivery: "file",
+        directory,
+        threadRuntime: () => target,
+        fields: [
+          { name: "email", label: "Email" },
+          { name: "password", label: "Password" },
+          { name: "host", label: "Host", optional: true },
+        ],
+      },
+    );
+  }).pipe(Effect.provide(NodeServices.layer)),
+);
+
+it.live(
+  "a pasted secret in a runtime goes to the runtime's home and a retry never changes it",
+  () =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem;
+      const path = yield* Path.Path;
+      const directory = yield* fs.makeTempDirectoryScoped({ prefix: "secret-files-test-" });
+      const home = yield* fs.makeTempDirectoryScoped({ prefix: "secret-runtime-home-" });
+      const target = runtimeTarget(home);
+      const spans: Array<Tracer.NativeSpan> = [];
+      const tracer = Tracer.make({
+        span: (options) => {
+          const span = new Tracer.NativeSpan(options);
+          spans.push(span);
+          return span;
+        },
+      });
+      const pasted = "4829'$(id) 16";
+      yield* withService(
+        ({ service }) =>
+          Effect.gen(function* () {
+            const paste = (value: string) =>
+              service.savePasted({
+                threadId,
+                requestNamespace: "session-a",
+                requestKey: "key-1",
+                value,
+              });
+            const file = yield* paste(pasted);
+            assert.equal(path.dirname(file), path.join(home, ".t3", "secret-files"));
+            assert.match(path.basename(file), /^[0-9a-f]{32}$/);
+            assert.equal(yield* fs.readFileString(file), pasted);
+            assert.equal(yield* paste("other"), file);
+            assert.equal(yield* fs.readFileString(file), pasted);
+            assert.isFalse(yield* fs.exists(path.join(directory, "files")));
+          }).pipe(Effect.withTracer(tracer)),
+        { directory, threadRuntime: () => target },
+      );
+      const recorded = spans.flatMap((span) => [
+        span.name,
+        ...Array.from(span.attributes.values(), String),
+      ]);
+      assert.include(recorded, "SecretRequests.savePasted");
+      assert.isFalse(recorded.some((value) => value.includes("4829")));
+    }).pipe(Effect.provide(NodeServices.layer)),
+);
+
+it.live("a failed write inside the runtime keeps the stored copy, and a retry finishes", () =>
+  Effect.gen(function* () {
+    const fs = yield* FileSystem.FileSystem;
+    const path = yield* Path.Path;
+    const tmp = yield* fs.makeTempDirectoryScoped({ prefix: "secret-runtime-test-" });
+    yield* fs.writeFileString(path.join(tmp, "not-a-dir"), "");
+    const goodHome = path.join(tmp, "good");
+    yield* fs.makeDirectory(goodHome);
+    let target = runtimeTarget(path.join(tmp, "not-a-dir", "home"));
+    yield* withService(
+      ({ service, storedValues }) =>
+        Effect.gen(function* () {
+          yield* service.answer({
+            threadId,
+            turnItemId,
+            answer: { type: "save", secret: "ghp_secret" },
+          });
+          const failed = yield* service.saveToFile({ threadId, turnItemId }).pipe(Effect.flip);
+          assert.equal(failed.reason, "store_failed");
+          assert.isTrue((yield* storedValues).some((value) => value.includes("ghp_secret")));
+
+          target = runtimeTarget(goodHome);
+          const file = singleFile(yield* service.saveToFile({ threadId, turnItemId }));
+          assert.equal(path.dirname(file), path.join(goodHome, ".t3", "secret-files"));
+          assert.equal(yield* fs.readFileString(file), "ghp_secret");
+          assert.deepEqual(yield* storedValues, []);
+        }),
+      { delivery: "file", threadRuntime: () => target },
+    );
   }).pipe(Effect.provide(NodeServices.layer)),
 );

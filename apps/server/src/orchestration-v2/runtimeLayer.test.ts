@@ -524,6 +524,7 @@ const layerScheduledTasksForCleanup = RuntimeLayer.layerScheduledTask.pipe(
       Scheduler.layer,
       layerTerminalManagerTest,
       ProviderRegistry.layerEmpty,
+      RuntimeServiceTestkit.layerTestWith(),
     ),
   ),
 );
