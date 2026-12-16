@@ -2049,22 +2049,11 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
     if (input.thread.runIn === RUN_IN_HOST) {
       return sharedProviderSessionId(input.providerInstanceId, undefined);
     }
-    // Turn start resolves the runtime again and settles its failure on the run, so dispatch never fails here.
-    const runtime = yield* projects.get(input.thread.projectId).pipe(
-      Effect.flatMap(
-        Option.match({
-          onNone: () => Effect.undefined,
-          onSome: (project) =>
-            runtimeSessions.target({
-              projectId: input.thread.projectId,
-              workspaceRoot: project.workspaceRoot,
-              driver: input.adapter.driver,
-              instanceId: input.providerInstanceId,
-            }),
-        }),
-      ),
-      Effect.orElseSucceed(() => undefined),
-    );
+    const runtime = yield* runtimeSessions.projectTarget({
+      projectId: input.thread.projectId,
+      driver: input.adapter.driver,
+      instanceId: input.providerInstanceId,
+    });
     return sharedProviderSessionId(input.providerInstanceId, runtime);
   });
 

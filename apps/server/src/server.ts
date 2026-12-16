@@ -814,6 +814,7 @@ const layerProjectRuntimeResolver = ProjectRuntimeResolver.layer.pipe(
 
 // Read at build time by the policy and the Claude and Codex adapters, so it sits below hydration.
 const layerRuntimes = RuntimeSessions.layer.pipe(
+  Layer.provide(ProjectStore.layer),
   Layer.provideMerge(
     RuntimeExecCleanup.layer.pipe(
       Layer.provide(layerProjectRuntimeResolver),

@@ -40,6 +40,8 @@ import {
   type RuntimeStartNotice,
   type RuntimeSessionsShape,
 } from "./RuntimeSessions.ts";
+import * as ProjectStore from "../../orchestration-v2/ProjectStore.ts";
+import * as SqlitePersistence from "../../persistence/Sqlite.ts";
 
 const projectId = ProjectId.make("project-a");
 const runtimeId = "dev" as ProjectRuntimeId;
@@ -75,6 +77,7 @@ const sessionsWith = (
         ),
         RuntimeServiceTestkit.layerTestWith(input.runtimeService),
         Layer.succeed(RuntimeExecCleanup, input.cleanup ?? idleCleanup),
+        ProjectStore.layer.pipe(Layer.provide(SqlitePersistence.layerMemory)),
       ).pipe(Layer.provide(NodeServices.layer)),
     ),
   );
