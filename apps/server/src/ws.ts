@@ -338,6 +338,7 @@ import * as SessionStore from "./auth/SessionStore.ts";
 import { failEnvironmentAuthInvalid, failEnvironmentInternal } from "./auth/http.ts";
 import { isDirectRouteRequest, isTailscalePeerRequest } from "./auth/utils.ts";
 import * as SourceControlRateLimit from "@t3tools/source-control-core/server/SourceControlRateLimit";
+import * as SourceControlHost from "@t3tools/source-control-core/server/SourceControlHost";
 import { isNetworkPath, isPosixAbsolutePath } from "@t3tools/shared/path";
 import * as RelayClient from "@t3tools/shared/relayClient";
 import {
@@ -3829,7 +3830,10 @@ export const layerWsRpc = (
               ? { ...redacted, sparseWire: true as const }
               : redacted;
           }),
-        [WS_METHODS.serverDiscoverSourceControl]: (_input) => sourceControlDiscovery.discover,
+        [WS_METHODS.serverDiscoverSourceControl]: (input) =>
+          sourceControlDiscovery.discover.pipe(
+            Effect.provideService(SourceControlHost.Project, input.projectId ?? null),
+          ),
         [WS_METHODS.serverCheckSecretSource]: (input) => secretCheck.check(input.source),
         [WS_METHODS.serverCheckProjectRuntime]: (input) => runtimes.checkRuntime(input),
         [WS_METHODS.serverDetectProjectRuntime]: (input) => runtimes.detectRuntime(input.projectId),

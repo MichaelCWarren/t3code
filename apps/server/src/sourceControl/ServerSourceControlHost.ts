@@ -1,4 +1,6 @@
+import type { ServerSettings as ServerSettingsValue } from "@t3tools/contracts";
 import * as SecretResolver from "@t3tools/secret-provider-core/server/SecretResolver";
+import { mergeProjectSourceControlHosts } from "@t3tools/shared/projectSettings";
 import * as SourceControlHost from "@t3tools/source-control-core/server/SourceControlHost";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
@@ -18,11 +20,31 @@ export const layer = Layer.effect(
     const git = yield* GitVcsDriver.GitVcsDriver;
     const vcsRegistry = yield* VcsDriverRegistry.VcsDriverRegistry;
     const secrets = yield* SecretResolver.SecretResolver;
+    // Drivers read credentials here, so the project a call runs for applies to every provider.
+    const forProject = (settings: ServerSettingsValue) =>
+      SourceControlHost.Project.pipe(
+        Effect.map((projectId) => {
+          const own =
+            projectId === null
+              ? undefined
+              : settings.projectSettingsOverrides[projectId]?.sourceControlHosts;
+          return own === undefined
+            ? settings
+            : {
+                ...settings,
+                sourceControlHosts: mergeProjectSourceControlHosts(
+                  settings.sourceControlHosts,
+                  own,
+                ),
+              };
+        }),
+      );
+    const get = serverSettings.getSettings.pipe(Effect.flatMap(forProject));
     return SourceControlHost.SourceControlHost.of({
       settings: {
-        get: serverSettings.getSettings,
+        get,
         getWithSecrets: (kind) =>
-          serverSettings.getSettings.pipe(
+          get.pipe(
             Effect.flatMap((settings) =>
               resolveSourceControlHostSecrets(secrets, settings.sourceControlHosts, kind).pipe(
                 Effect.map((sourceControlHosts) =>

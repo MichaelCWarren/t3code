@@ -225,15 +225,19 @@ export function sortAgentMcpServers(
   );
 }
 
+const joinSourceParts = (parts: ReadonlyArray<string | undefined>) =>
+  parts.filter((part) => part !== undefined).join(" · ");
+
 /** Short label for the From column, using project folder names instead of full paths. */
 export function formatAgentSourcesCompact(sources: ReadonlyArray<AgentMcpServerSource>): string {
   const labels: Array<string> = [];
   const seen = new Set<string>();
   for (const source of sources) {
-    const label =
-      source.project === undefined
-        ? source.agent
-        : `${source.agent} · ${fileDisplayName(source.project)}`;
+    const label = joinSourceParts([
+      source.agent,
+      source.runtime?.displayName,
+      source.project === undefined ? undefined : fileDisplayName(source.project),
+    ]);
     if (!seen.has(label)) {
       seen.add(label);
       labels.push(label);
@@ -247,10 +251,13 @@ export function formatAgentSourcesDetail(sources: ReadonlyArray<AgentMcpServerSo
   const lines: Array<string> = [];
   const seen = new Set<string>();
   for (const source of sources) {
-    const line =
-      source.project === undefined
-        ? `${source.agent} (${source.file})`
-        : `${source.agent} · ${source.project} (${source.file})`;
+    const parts = [
+      source.agent,
+      source.runtime?.displayName,
+      source.runtime?.projectTitle,
+      source.project,
+    ];
+    const line = `${joinSourceParts(parts)} (${source.file})`;
     if (!seen.has(line)) {
       seen.add(line);
       lines.push(line);

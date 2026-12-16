@@ -10,15 +10,17 @@ import { useAtomCommand } from "../../state/use-atom-command";
 import { Button } from "../ui/button";
 import { ProviderSettingsForm } from "./ProviderSettingsForm";
 
+type HostDefinition = SourceControlDefinition & {
+  readonly settings: NonNullable<SourceControlDefinition["settings"]>;
+};
+
 export function SourceControlHostSettings({
   environmentId,
   definition,
   onSaved,
 }: {
   readonly environmentId: EnvironmentId;
-  readonly definition: SourceControlDefinition & {
-    readonly settings: NonNullable<SourceControlDefinition["settings"]>;
-  };
+  readonly definition: HostDefinition;
   readonly onSaved: () => void;
 }) {
   const saved = useEnvironmentSettings(
@@ -28,18 +30,52 @@ export function SourceControlHostSettings({
   const updateSettings = useAtomCommand(serverEnvironment.updateSettings, {
     label: `save ${definition.label} settings`,
   });
+  const save = async (fields: Record<string, unknown>) => {
+    const result = await updateSettings({
+      environmentId,
+      input: { patch: { sourceControlHosts: { [definition.kind]: fields } } },
+    });
+    if (result._tag === "Success") onSaved();
+  };
+  return (
+    <SourceControlHostSettingsForm
+      environmentId={environmentId}
+      definition={definition}
+      saved={saved}
+      save={save}
+      cleared=""
+      idPrefix={`source-control-${definition.kind}-${environmentId}`}
+    />
+  );
+}
+
+/**
+ * The fields of a host's settings form. `cleared` is what a removed field is saved as: an empty
+ * value in the environment, or null to drop a project's own field.
+ */
+export function SourceControlHostSettingsForm({
+  environmentId,
+  definition,
+  saved,
+  save: persist,
+  cleared,
+  idPrefix,
+}: {
+  readonly environmentId: EnvironmentId;
+  readonly definition: HostDefinition;
+  readonly saved: Readonly<Record<string, unknown>> | undefined;
+  readonly save: (fields: Record<string, unknown>) => Promise<void>;
+  readonly cleared: "" | null;
+  readonly idPrefix: string;
+}) {
   const [saving, setSaving] = useState(false);
   const formDefinition = { settingsSchema: definition.settings };
   const hasSaved = Object.values(saved ?? {}).some((value) => value !== "");
 
   const save = async (fields: Record<string, unknown>) => {
     setSaving(true);
-    const result = await updateSettings({
-      environmentId,
-      input: { patch: { sourceControlHosts: { [definition.kind]: fields } } },
-    });
+    await persist(fields);
     setSaving(false);
-    if (result._tag === "Success") onSaved();
   };
 
   return (
@@ -48,7 +84,7 @@ export function SourceControlHostSettings({
       <ProviderSettingsForm
         definition={formDefinition}
         value={saved ?? {}}
-        idPrefix={`source-control-${definition.kind}-${environmentId}`}
+        idPrefix={idPrefix}
         variant="settings"
         environmentId={environmentId}
         onChange={(next) => {
@@ -56,8 +92,8 @@ export function SourceControlHostSettings({
           const changed = Object.fromEntries(
             Object.entries(fields).filter(([key, value]) => !Equal.equals(saved?.[key], value)),
           );
-          const cleared = Object.keys(saved ?? {}).filter((key) => !(key in fields));
-          void save({ ...changed, ...Object.fromEntries(cleared.map((key) => [key, ""])) });
+          const removed = Object.keys(saved ?? {}).filter((key) => !(key in fields));
+          void save({ ...changed, ...Object.fromEntries(removed.map((key) => [key, cleared])) });
         }}
       />
       {hasSaved ? (
@@ -66,7 +102,7 @@ export function SourceControlHostSettings({
             size="xs"
             variant="outline"
             onClick={() =>
-              void save(Object.fromEntries(Object.keys(saved ?? {}).map((key) => [key, ""])))
+              void save(Object.fromEntries(Object.keys(saved ?? {}).map((key) => [key, cleared])))
             }
           >
             <T>Remove</T>

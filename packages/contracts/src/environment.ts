@@ -132,6 +132,8 @@ export const ExecutionEnvironmentCapabilities = Schema.Struct({
   projectRuntimeSettings: Schema.optionalKey(Schema.Boolean),
   /** Older servers keep the `sourceControlAccounts` key but ignore it, so clients hide the picker where this is absent. */
   projectSourceControlAccounts: Schema.optionalKey(Schema.Boolean),
+  /** Serves project `sourceControlHosts` overrides and `projectId` on source control discovery. */
+  projectSourceControlHosts: Schema.optionalKey(Schema.Boolean),
   projectWorktreeCleanup: Schema.optionalKey(Schema.Boolean),
   settledWorktreeCleanup: Schema.optionalKey(Schema.Boolean),
   worktreesDirectory: Schema.optionalKey(Schema.Boolean),

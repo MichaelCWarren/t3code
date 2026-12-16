@@ -36,7 +36,6 @@ import {
   SettingsRow,
   SettingsSection,
 } from "./settingsLayout";
-import { ProjectSourceControlAccountRows } from "./ProjectSourceControlAccountRows";
 import { RunInRow } from "./RunInRow";
 import { useScopedModelDisabledReason } from "./useScopedModelAvailability";
 import {
@@ -551,7 +550,6 @@ export function ProjectDefaultsSettings({ category }: { category: ProjectSetting
               </Select>
             }
           />
-          <ProjectSourceControlAccountRows />
         </>
       )}
     </SettingsSection>

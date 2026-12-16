@@ -28,13 +28,14 @@ describe("sync conflict routing", () => {
   const tempDir = () => NodeFS.mkdtempSync(NodePath.join(NodeOS.tmpdir(), "fork-sync-"));
   const marked = "<<<<<<< HEAD\nfork\n=======\nupstream\n>>>>>>> v1\n";
 
-  it("sends marked conflicts in paths the resolver may not edit to a held PR", () => {
+  it("sends conflicts in paths the resolver may not edit, and binary ones, to a held PR", () => {
     const dir = tempDir();
     const files: Record<string, string> = {
       ".github/workflows/release-desktop.yml": marked,
       "scripts/fork/open-sync-pr.sh": marked,
       "apps/web/src/a.ts": marked,
-      "apps/web/src/logo.png": "binary",
+      "apps/web/src/logo.png": "\u0000PNG",
+      "apps/web/src/moved.ts": "export const fork = 1;\n",
     };
     for (const [path, text] of Object.entries(files)) {
       NodeFS.mkdirSync(NodePath.dirname(NodePath.join(dir, path)), { recursive: true });
@@ -49,8 +50,35 @@ describe("sync conflict routing", () => {
       ".github/workflows/release-desktop.yml",
       "scripts/fork/open-sync-pr.sh",
       "apps/web/src/logo.png",
-      "apps/web/src/deleted.ts",
     ]);
+  });
+
+  it("marks a file upstream deleted that the fork changed, so the resolver gets it", () => {
+    const dir = tempDir();
+    const git = (...args: Array<string>) =>
+      NodeChildProcess.execFileSync("git", args, { cwd: dir, encoding: "utf8" });
+    git("init", "-q", "-b", "main");
+    git("config", "user.email", "test@example.com");
+    git("config", "user.name", "test");
+    NodeFS.writeFileSync(NodePath.join(dir, "run.sh"), "echo base\n", { mode: 0o755 });
+    git("add", "run.sh");
+    git("commit", "-qm", "base");
+    git("switch", "-qc", "upstream");
+    git("rm", "-q", "run.sh");
+    git("commit", "-qm", "upstream deletes");
+    git("switch", "-q", "main");
+    NodeFS.writeFileSync(NodePath.join(dir, "run.sh"), "echo fork\n");
+    git("commit", "-qam", "fork changes");
+    expect(() => git("merge", "-q", "upstream")).toThrow();
+
+    NodeChildProcess.execFileSync("bash", [script("note-unmarked-conflicts.sh")], {
+      cwd: dir,
+      input: "run.sh\n",
+    });
+    expect(NodeFS.readFileSync(NodePath.join(dir, "run.sh"), "utf8")).toBe(
+      "<<<<<<< fork-sync: upstream deleted or moved this file, and the fork had changed it\necho fork\n",
+    );
+    expect(NodeFS.statSync(NodePath.join(dir, "run.sh")).mode & 0o111).not.toBe(0);
   });
 
   it("opens a held PR without the label the resolver requires, and dispatches the resolver for a labelled one", () => {
@@ -157,9 +185,17 @@ describe("fork-daily-release.yml", () => {
   const allFiles = [
     ".github/workflows/fork-daily-release.yml",
     "scripts/fork/disable-inherited-workflows.sh",
+    "scripts/fork/note-unmarked-conflicts.sh",
     "scripts/fork/open-sync-pr.sh",
   ].map((path) => ({ path, text: read(path) }));
   const workflowJobs = jobs(workflow);
+
+  it("fails the run while a sync PR waits on a human, after the day's release starts", () => {
+    const held = workflowJobs.held ?? "";
+    expect(held).toContain("needs: [sync, release]");
+    expect(held).toContain("always() && needs.sync.outputs.outcome == 'held'");
+    expect(held).toContain("exit 1");
+  });
 
   it("pushes only to a non-main branch ref", () => {
     const pushes = linesMatching(workflow, /git push/);

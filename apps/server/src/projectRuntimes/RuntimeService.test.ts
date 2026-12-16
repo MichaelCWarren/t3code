@@ -1120,6 +1120,37 @@ const itScenario = <A, E>(
 ) => it.effect(name, () => scenario({ running: true, ...options }, body));
 
 itScenario(
+  "knownTargets lists the resolved target with its last state and runs nothing",
+  ({ dir, service, count }) =>
+    Effect.gen(function* () {
+      const path = yield* Path.Path;
+      assert.deepEqual(yield* service.knownTargets, []);
+      yield* service.refresh;
+      const statuses = yield* count("statuses");
+      const targets = yield* service.knownTargets;
+      assert.deepEqual(
+        targets.map(({ runtimeId: id, runtime, projectRoot, projectTitle, state }) => ({
+          id,
+          displayName: runtime.displayName,
+          projectRoot,
+          projectTitle,
+          state,
+        })),
+        [
+          {
+            id: runtimeId,
+            displayName: "Test runtime",
+            projectRoot: path.join(dir, "app"),
+            projectTitle: projectId,
+            state: "running",
+          },
+        ],
+      );
+      assert.equal(yield* count("statuses"), statuses);
+    }),
+);
+
+itScenario(
   "a second ensureReady inside the ready window skips the status command",
   ({ service, count }) =>
     Effect.gen(function* () {

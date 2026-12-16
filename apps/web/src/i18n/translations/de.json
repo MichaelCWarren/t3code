@@ -20786,6 +20786,31 @@
   "871c4d2ef9412bb1": "Server aus den eigenen Konfigurationen deiner Agenten. Beim Hinzufügen wird ein Eintrag nach T3 Code kopiert, ohne ihre Dateien zu ändern.",
   "7d15dc75ec276b91": "Konfigurationen deiner Agenten werden gelesen …",
   "14f96c8b70800339": "Konfigurationen deiner Agenten konnten nicht gelesen werden",
+  "246d122aa365ee54": [
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " · ",
+    {
+      "i": 2,
+      "v": "v"
+    },
+    " läuft nicht. Starte es, um die Server zu sehen."
+  ],
+  "aba2d0a8ffc55763": [
+    "Die Agent-Konfigurationen in ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " · ",
+    {
+      "i": 2,
+      "v": "v"
+    },
+    " konnten nicht gelesen werden."
+  ],
   "afa0931235ed3081": "Keine MCP-Server gefunden",
   "4002187b09b9de57": "Weder Claude, Codex, Grok Build, Kiro, Antigravity noch fx nennt einen in seiner Konfiguration.",
   "3a47c1420ef44a91": "Alle Agenten",
@@ -23863,51 +23888,68 @@
   "36d85d11f5bec0b9": "runtime container devcontainer docker compose exec run in path map mounts panels git hooks laufzeit ausführen pfadzuordnung host befehle",
   "82282535384a68b7": "preset new devcontainer docker compose container vorlage neu",
   "a1076c9e3ccf8290": "Diese Umgebung unterstützt keine Runtimes. Aktualisiere T3 Code darauf.",
-  "19130e40b85bb7a5": "GitHub-Konto",
-  "46985f905caec9a1": [
-    "Globale Auswahl (",
-    {
-      "t": "RedactedLogin",
-      "i": 1
-    },
-    ")"
+  "9895aa38960f6428": [
+    "Dieses Projekt verwendet eigene ",
+    { "i": 1, "v": "v" },
+    "-Einstellungen. Hosts und Felder, die es nicht festlegt, kommen aus der Umgebung."
   ],
-  "adaa18d9d45cd8a8": "Globale Auswahl",
-  "599ca8e56dd797e9": [
-    "Das ",
-    {
-      "i": 1,
-      "v": "v"
-    },
-    "-Login, das dieses Projekt auf ",
-    {
-      "i": 2,
-      "v": "v"
-    },
-    " verwendet. Es hat Vorrang vor einem gespeicherten Token, der App-Anmeldung und ",
-    {
-      "i": 3,
-      "v": "v"
-    },
+  "6e8d2d25f7675d43": [
+    "Dieses Projekt verwendet die ",
+    { "i": 1, "v": "v" },
+    "-Einstellungen der Umgebung. Was hier festgelegt wird, gilt nur für dieses Projekt."
+  ],
+  "b981bce1449a0272": "Einstellungen der Umgebung verwenden",
+  "1339611d88961078": [
+    "Die ",
+    { "i": 1, "v": "v" },
+    "-Anmeldung gehört zur Umgebung und wird von allen Projekten geteilt. Ein hier festgelegtes Login oder Token hat Vorrang davor."
+  ],
+  "d5b5d4b445e77ec9": [
+    "Das",
+    " ",
+    { "t": "code", "i": 1, "c": { "i": 2, "v": "v" } },
+    "-",
+    "Login, das dieses Projekt auf jedem Host verwendet. Es hat Vorrang vor einem gespeicherten Token, der App-Anmeldung und",
+    " ",
+    { "t": "code", "i": 3, "c": { "i": 4, "v": "v" } },
     "."
   ],
-  "b3bd64fcbe165d89": [
-    "Dieses Login ist auf diesem Rechner nicht bei ",
-    {
-      "i": 1,
-      "v": "v"
-    },
-    " angemeldet. ",
-    {
-      "i": 2,
-      "v": "v"
-    },
-    "-Anfragen für dieses Projekt schlagen fehl, bis es angemeldet oder ein anderes gewählt ist."
+  "9079ba33d141841f": ["Auswahl der Umgebung (", { "t": "RedactedLogin", "i": 1 }, ")"],
+  "080128515adcff7f": "Auswahl der Umgebung",
+  "a160b83352ca774c": [
+    "Dieses Login ist auf diesem Server nicht bei ",
+    { "i": 1, "v": "v" },
+    " angemeldet, daher schlagen",
+    " ",
+    { "i": 2, "v": "v" },
+    "-Anfragen für dieses Projekt fehl, bis es angemeldet oder ein anderes gewählt ist."
   ],
-  "6199b7cd604a8549": "Globale Auswahl verwenden",
-  "744c4ea36fb108ec": ["Aktives ", ["cli"], " Konto"],
-  "5d6028665b68c54f": "gh login konto persönlich arbeit organisation pro projekt github host",
   "4e448986104bf41e": "Auf Host forken",
   "cd30acaf57f616b3": ["Auf ", ["runtime"], " forken"],
-  "524e3952f1dafa38": "Thread konnte nicht geforkt werden"
+  "524e3952f1dafa38": "Thread konnte nicht geforkt werden",
+  "cda9cad1dcc036e0": "Auswahl der Umgebung verwenden",
+  "1a5a52eb4279aa0c": "Dieses Projekt",
+  "ee8c1a3027427eaa": [
+    "Verwendet das",
+    " ",
+    { "t": "code", "i": 1, "c": { "i": 2, "v": "v" } },
+    "-",
+    "Login auf dem Server, das alle Projekte teilen."
+  ],
+  "4e21598d0c62e215": "Verwendet die Anmeldung des Servers, die alle Projekte teilen.",
+  "eddc48ca1b07cabe": ["Für dieses Projekt gespeichert für ", ["hosts"], "."],
+  "6bb3b951b4d1778e": "Kein Token für dieses Projekt; es verwendet das der Umgebung.",
+  "fcd2499435ed58b2": [
+    "Ein hier gespeichertes Token wird für dieses Projekt anstelle des Tokens der Umgebung für diesen Host verwendet, und vor",
+    " ",
+    { "t": "code", "i": 1, "c": { "i": 2, "v": "v" } },
+    " ",
+    "und dem",
+    " ",
+    { "t": "code", "i": 3, "c": { "i": 4, "v": "v" } },
+    "-",
+    "Login. Gib ihm ",
+    { "i": 5, "v": "v" },
+    "."
+  ]
 }

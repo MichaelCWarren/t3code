@@ -20822,6 +20822,31 @@
   "871c4d2ef9412bb1": "Serveurs issus des propres configurations de vos agents. En ajouter un le copie dans T3 Code sans modifier leurs fichiers.",
   "7d15dc75ec276b91": "Lecture des configurations de vos agents…",
   "14f96c8b70800339": "Impossible de lire les configurations de vos agents",
+  "246d122aa365ee54": [
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " · ",
+    {
+      "i": 2,
+      "v": "v"
+    },
+    " n'est pas en cours d'exécution. Démarrez-le pour voir ses serveurs."
+  ],
+  "aba2d0a8ffc55763": [
+    "Impossible de lire les configurations des agents dans ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " · ",
+    {
+      "i": 2,
+      "v": "v"
+    },
+    "."
+  ],
   "afa0931235ed3081": "Aucun serveur MCP trouvé",
   "4002187b09b9de57": "Ni Claude, ni Codex, ni Grok Build, ni Kiro, ni Antigravity, ni fx n’en nomme dans sa configuration.",
   "3a47c1420ef44a91": "Tous les agents",
@@ -23905,51 +23930,68 @@
   "36d85d11f5bec0b9": "runtime container devcontainer docker compose exec run in path map mounts panels git hooks exécuter dans correspondance de chemins panneaux commandes hôte",
   "82282535384a68b7": "preset new devcontainer docker compose container préréglage nouveau",
   "a1076c9e3ccf8290": "Cet environnement ne prend pas en charge les runtimes. Mettez à jour T3 Code dessus.",
-  "19130e40b85bb7a5": "Compte GitHub",
-  "46985f905caec9a1": [
-    "Choix global (",
-    {
-      "t": "RedactedLogin",
-      "i": 1
-    },
-    ")"
+  "9895aa38960f6428": [
+    "Ce projet utilise ses propres paramètres ",
+    { "i": 1, "v": "v" },
+    ". Les hôtes et champs qu'il ne définit pas reprennent ceux de l'environnement."
   ],
-  "adaa18d9d45cd8a8": "Choix global",
-  "599ca8e56dd797e9": [
-    "L'identifiant ",
-    {
-      "i": 1,
-      "v": "v"
-    },
-    " que ce projet utilise sur ",
-    {
-      "i": 2,
-      "v": "v"
-    },
-    ". Il passe avant un jeton enregistré, la connexion de l'app et ",
-    {
-      "i": 3,
-      "v": "v"
-    },
+  "6e8d2d25f7675d43": [
+    "Ce projet utilise les paramètres ",
+    { "i": 1, "v": "v" },
+    " de l'environnement. Ce qui est défini ici s'applique uniquement à ce projet."
+  ],
+  "b981bce1449a0272": "Utiliser les paramètres de l'environnement",
+  "1339611d88961078": [
+    "La connexion ",
+    { "i": 1, "v": "v" },
+    " appartient à l'environnement et est partagée par tous les projets. Une connexion ou un jeton défini ici passe avant."
+  ],
+  "d5b5d4b445e77ec9": [
+    "La connexion",
+    " ",
+    { "t": "code", "i": 1, "c": { "i": 2, "v": "v" } },
+    " ",
+    "que ce projet utilise sur chaque hôte. Elle passe avant un jeton enregistré, la connexion de l'app et",
+    " ",
+    { "t": "code", "i": 3, "c": { "i": 4, "v": "v" } },
     "."
   ],
-  "b3bd64fcbe165d89": [
-    "Cet identifiant n'est pas connecté à ",
-    {
-      "i": 1,
-      "v": "v"
-    },
-    " sur cette machine : les requêtes ",
-    {
-      "i": 2,
-      "v": "v"
-    },
-    " pour ce projet échouent tant qu'il n'est pas connecté ou qu'un autre n'est pas choisi."
+  "9079ba33d141841f": ["Choix de l'environnement (", { "t": "RedactedLogin", "i": 1 }, ")"],
+  "080128515adcff7f": "Choix de l'environnement",
+  "a160b83352ca774c": [
+    "Cette connexion n'est pas active dans ",
+    { "i": 1, "v": "v" },
+    " sur ce serveur, donc les requêtes",
+    " ",
+    { "i": 2, "v": "v" },
+    " de ce projet échouent jusqu'à ce qu'elle le soit ou qu'une autre soit choisie."
   ],
-  "6199b7cd604a8549": "Utiliser le choix global",
-  "744c4ea36fb108ec": ["Compte ", ["cli"], " actif"],
-  "5d6028665b68c54f": "gh identifiant compte personnel travail organisation par projet github hôte",
   "4e448986104bf41e": "Forker vers l’hôte",
   "cd30acaf57f616b3": ["Forker vers ", ["runtime"]],
-  "524e3952f1dafa38": "Impossible de forker le fil"
+  "524e3952f1dafa38": "Impossible de forker le fil",
+  "cda9cad1dcc036e0": "Utiliser le choix de l'environnement",
+  "1a5a52eb4279aa0c": "Ce projet",
+  "ee8c1a3027427eaa": [
+    "Utilise la connexion",
+    " ",
+    { "t": "code", "i": 1, "c": { "i": 2, "v": "v" } },
+    " ",
+    "du serveur, partagée par tous les projets."
+  ],
+  "4e21598d0c62e215": "Utilise la connexion du serveur, partagée par tous les projets.",
+  "eddc48ca1b07cabe": ["Enregistré pour ce projet pour ", ["hosts"], "."],
+  "6bb3b951b4d1778e": "Aucun jeton pour ce projet ; il utilise celui de l'environnement.",
+  "fcd2499435ed58b2": [
+    "Un jeton enregistré ici est utilisé pour ce projet à la place du jeton de l'environnement pour cet hôte, et avant",
+    " ",
+    { "t": "code", "i": 1, "c": { "i": 2, "v": "v" } },
+    " ",
+    "et la connexion",
+    " ",
+    { "t": "code", "i": 3, "c": { "i": 4, "v": "v" } },
+    ". ",
+    "Accordez-lui ",
+    { "i": 5, "v": "v" },
+    "."
+  ]
 }

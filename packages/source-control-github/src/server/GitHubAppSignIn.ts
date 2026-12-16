@@ -121,6 +121,8 @@ export const make = Effect.gen(function* () {
         ).signIns,
     ),
     Effect.orElseSucceed((): Readonly<Record<string, string>> => ({})),
+    // The sign-in belongs to the environment, and a write rewrites it from this read.
+    Effect.provideService(SourceControlHost.Project, null),
   );
 
   const readSession = (host: string) =>

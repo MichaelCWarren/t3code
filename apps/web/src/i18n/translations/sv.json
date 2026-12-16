@@ -20607,6 +20607,31 @@
   "871c4d2ef9412bb1": "Servrar från dina agenters egna konfigurationer. När du lägger till en kopieras den till T3 Code utan att ändra deras filer.",
   "7d15dc75ec276b91": "Läser dina agenters konfigurationer …",
   "14f96c8b70800339": "Det gick inte att läsa dina agenters konfigurationer",
+  "246d122aa365ee54": [
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " · ",
+    {
+      "i": 2,
+      "v": "v"
+    },
+    " körs inte. Starta den för att se dess servrar."
+  ],
+  "aba2d0a8ffc55763": [
+    "Det gick inte att läsa agenternas konfigurationer i ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " · ",
+    {
+      "i": 2,
+      "v": "v"
+    },
+    "."
+  ],
   "afa0931235ed3081": "Inga MCP-servrar hittades",
   "4002187b09b9de57": "Varken Claude, Codex, Grok Build, Kiro, Antigravity eller fx anger någon i sin konfiguration.",
   "3a47c1420ef44a91": "Alla agenter",
@@ -23625,51 +23650,68 @@
   "36d85d11f5bec0b9": "runtime container devcontainer docker compose exec run in path map mounts panels git hooks kör i sökvägsmappning paneler värdkommandon",
   "82282535384a68b7": "preset new devcontainer docker compose container förinställning ny",
   "a1076c9e3ccf8290": "Den här miljön stöder inte runtimes. Uppdatera T3 Code på den.",
-  "19130e40b85bb7a5": "GitHub-konto",
-  "46985f905caec9a1": [
-    "Globalt val (",
-    {
-      "t": "RedactedLogin",
-      "i": 1
-    },
-    ")"
+  "9895aa38960f6428": [
+    "Det här projektet använder egna ",
+    { "i": 1, "v": "v" },
+    "-inställningar. Värdar och fält som det inte anger använder miljöns."
   ],
-  "adaa18d9d45cd8a8": "Globalt val",
-  "599ca8e56dd797e9": [
-    "Inloggningen för ",
-    {
-      "i": 1,
-      "v": "v"
-    },
-    " som det här projektet använder på ",
-    {
-      "i": 2,
-      "v": "v"
-    },
-    ". Den går före en sparad token, appinloggningen och ",
-    {
-      "i": 3,
-      "v": "v"
-    },
+  "6e8d2d25f7675d43": [
+    "Det här projektet använder miljöns ",
+    { "i": 1, "v": "v" },
+    "-inställningar. Det du anger här gäller bara det här projektet."
+  ],
+  "b981bce1449a0272": "Använd miljöns inställningar",
+  "1339611d88961078": [
+    "Inloggningen med ",
+    { "i": 1, "v": "v" },
+    " hör till miljön och delas av alla projekt. En inloggning eller token som anges här går före den."
+  ],
+  "d5b5d4b445e77ec9": [
+    "Den",
+    " ",
+    { "t": "code", "i": 1, "c": { "i": 2, "v": "v" } },
+    "-",
+    "inloggning som det här projektet använder på varje värd. Den går före en sparad token, appinloggningen och",
+    " ",
+    { "t": "code", "i": 3, "c": { "i": 4, "v": "v" } },
     "."
   ],
-  "b3bd64fcbe165d89": [
+  "9079ba33d141841f": ["Miljöns val (", { "t": "RedactedLogin", "i": 1 }, ")"],
+  "080128515adcff7f": "Miljöns val",
+  "a160b83352ca774c": [
     "Den här inloggningen är inte inloggad i ",
-    {
-      "i": 1,
-      "v": "v"
-    },
-    " på den här datorn, så ",
-    {
-      "i": 2,
-      "v": "v"
-    },
-    "-förfrågningar för projektet misslyckas tills den loggas in eller en annan väljs."
+    { "i": 1, "v": "v" },
+    " på den här servern, så",
+    " ",
+    { "i": 2, "v": "v" },
+    "-förfrågningar för det här projektet misslyckas tills den loggas in eller en annan väljs."
   ],
-  "6199b7cd604a8549": "Använd globalt val",
-  "744c4ea36fb108ec": ["Aktivt ", ["cli"], " -konto"],
-  "5d6028665b68c54f": "gh inloggning konto personligt arbete organisation per projekt github värd",
   "4e448986104bf41e": "Forka till värd",
   "cd30acaf57f616b3": ["Forka till ", ["runtime"]],
-  "524e3952f1dafa38": "Det gick inte att forka tråden"
+  "524e3952f1dafa38": "Det gick inte att forka tråden",
+  "cda9cad1dcc036e0": "Använd miljöns val",
+  "1a5a52eb4279aa0c": "Det här projektet",
+  "ee8c1a3027427eaa": [
+    "Använder",
+    " ",
+    { "t": "code", "i": 1, "c": { "i": 2, "v": "v" } },
+    "-",
+    "inloggningen på servern, som alla projekt delar."
+  ],
+  "4e21598d0c62e215": "Använder serverns inloggning, som alla projekt delar.",
+  "eddc48ca1b07cabe": ["Sparad för det här projektet för ", ["hosts"], "."],
+  "6bb3b951b4d1778e": "Ingen token för det här projektet; det använder miljöns.",
+  "fcd2499435ed58b2": [
+    "En token som sparas här används för det här projektet i stället för miljöns token för den värden, och före",
+    " ",
+    { "t": "code", "i": 1, "c": { "i": 2, "v": "v" } },
+    " ",
+    "och",
+    " ",
+    { "t": "code", "i": 3, "c": { "i": 4, "v": "v" } },
+    "-",
+    "inloggningen. Ge den ",
+    { "i": 5, "v": "v" },
+    "."
+  ]
 }

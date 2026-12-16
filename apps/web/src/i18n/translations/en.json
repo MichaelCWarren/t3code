@@ -20469,6 +20469,32 @@
   "871c4d2ef9412bb1": "Servers from your agents' own configs. Adding one copies it to T3 Code without changing their files.",
   "7d15dc75ec276b91": "Reading your agents' configs…",
   "14f96c8b70800339": "Couldn't read your agents' configs",
+  "246d122aa365ee54": [
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " · ",
+    {
+      "i": 2,
+      "v": "v"
+    },
+    " isn't running. Start it to see its servers."
+  ],
+  "aba2d0a8ffc55763": [
+    "Couldn't read the agents' configs in ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " ·",
+    " ",
+    {
+      "i": 2,
+      "v": "v"
+    },
+    "."
+  ],
   "afa0931235ed3081": "No MCP servers found",
   "4002187b09b9de57": "None of Claude, Codex, Grok Build, Kiro, Antigravity or fx names one in its config.",
   "3a47c1420ef44a91": "All agents",
@@ -23484,52 +23510,68 @@
   "36d85d11f5bec0b9": "runtime container devcontainer docker compose exec run in path map mounts panels git hooks host commands",
   "82282535384a68b7": "preset new devcontainer docker compose container",
   "a1076c9e3ccf8290": "This environment does not support runtimes. Update T3 Code on it.",
-  "19130e40b85bb7a5": "GitHub account",
-  "46985f905caec9a1": [
-    "Global choice (",
-    {
-      "t": "RedactedLogin",
-      "i": 1
-    },
-    ")"
+  "9895aa38960f6428": [
+    "This project uses its own ",
+    { "i": 1, "v": "v" },
+    " settings. Hosts and fields it leaves unset use the environment's."
   ],
-  "adaa18d9d45cd8a8": "Global choice",
-  "599ca8e56dd797e9": [
+  "6e8d2d25f7675d43": [
+    "This project uses the environment's ",
+    { "i": 1, "v": "v" },
+    " settings. Anything set here applies to this project only."
+  ],
+  "b981bce1449a0272": "Use environment settings",
+  "1339611d88961078": [
     "The ",
-    {
-      "i": 1,
-      "v": "v"
-    },
-    " login this project uses on ",
-    {
-      "i": 2,
-      "v": "v"
-    },
-    ". It goes ahead of a saved token, the app sign-in and ",
-    {
-      "i": 3,
-      "v": "v"
-    },
+    { "i": 1, "v": "v" },
+    " sign-in belongs to the environment and is shared by every project. A login or token set here goes ahead of it."
+  ],
+  "d5b5d4b445e77ec9": [
+    "The",
+    " ",
+    { "t": "code", "i": 1, "c": { "i": 2, "v": "v" } },
+    " ",
+    "login this project uses on each host. It goes ahead of a saved token, the app sign-in and",
+    " ",
+    { "t": "code", "i": 3, "c": { "i": 4, "v": "v" } },
     "."
   ],
-  "b3bd64fcbe165d89": [
+  "9079ba33d141841f": ["Environment's choice (", { "t": "RedactedLogin", "i": 1 }, ")"],
+  "080128515adcff7f": "Environment's choice",
+  "a160b83352ca774c": [
     "This login is not signed in to ",
-    {
-      "i": 1,
-      "v": "v"
-    },
-    " on this machine, so",
+    { "i": 1, "v": "v" },
+    " on this server, so",
     " ",
-    {
-      "i": 2,
-      "v": "v"
-    },
+    { "i": 2, "v": "v" },
     " requests for this project fail until it is signed in or another is picked."
   ],
-  "6199b7cd604a8549": "Use global choice",
-  "744c4ea36fb108ec": ["Active ", ["cli"], " account"],
-  "5d6028665b68c54f": "gh login account personal work organization per project github host",
   "4e448986104bf41e": "Fork to Host",
   "cd30acaf57f616b3": ["Fork to ", ["runtime"]],
-  "524e3952f1dafa38": "Failed to fork thread"
+  "524e3952f1dafa38": "Failed to fork thread",
+  "cda9cad1dcc036e0": "Use environment's choice",
+  "1a5a52eb4279aa0c": "This project",
+  "ee8c1a3027427eaa": [
+    "Uses the",
+    " ",
+    { "t": "code", "i": 1, "c": { "i": 2, "v": "v" } },
+    " ",
+    "login on the server, which every project shares."
+  ],
+  "4e21598d0c62e215": "Uses the server's sign-in, which every project shares.",
+  "eddc48ca1b07cabe": ["Saved for this project for ", ["hosts"], "."],
+  "6bb3b951b4d1778e": "No token for this project; it uses the environment's.",
+  "fcd2499435ed58b2": [
+    "A token saved here is used for this project in place of the environment's token for that host, and before",
+    " ",
+    { "t": "code", "i": 1, "c": { "i": 2, "v": "v" } },
+    " ",
+    "and the",
+    " ",
+    { "t": "code", "i": 3, "c": { "i": 4, "v": "v" } },
+    " ",
+    "login. Give it ",
+    { "i": 5, "v": "v" },
+    "."
+  ]
 }

@@ -5,6 +5,7 @@ import {
   type EnvironmentId,
   globalIdleCompaction,
   idleCompactionPatch,
+  isSecretReference,
   isNullableProjectSettingsOverride,
   readsIdleCompactionModes,
   PROJECT_SCOPED_SERVER_SETTING_KEYS,
@@ -304,6 +305,38 @@ function projectOverrideWrites(
   return [...writes.values()];
 }
 
+/**
+ * A project's own source control settings with a sparse patch applied, so each project keeps its
+ * own saved-secret markers. Per-host maps merge per host; null removes a field or a host.
+ */
+function patchProjectSourceControlHosts(
+  current: ProjectSettingsOverrides["sourceControlHosts"],
+  patch: Readonly<Record<string, Readonly<Record<string, unknown>>>>,
+): ProjectSettingsOverrides["sourceControlHosts"] {
+  const kinds: Record<string, Record<string, unknown>> = { ...current };
+  for (const [kind, fields] of Object.entries(patch)) {
+    const next: Record<string, unknown> = { ...kinds[kind] };
+    for (const [field, value] of Object.entries(fields)) {
+      if (value === null) {
+        delete next[field];
+      } else if (isPlainObject(value) && !isSecretReference(value)) {
+        const byHost: Record<string, unknown> = { ...(next[field] as object | undefined) };
+        for (const [host, entry] of Object.entries(value)) {
+          if (entry === null) delete byHost[host];
+          else byHost[host] = entry;
+        }
+        if (Object.keys(byHost).length === 0) delete next[field];
+        else next[field] = byHost;
+      } else {
+        next[field] = value;
+      }
+    }
+    if (Object.keys(next).length === 0) delete kinds[kind];
+    else kinds[kind] = next;
+  }
+  return Object.keys(kinds).length === 0 ? undefined : kinds;
+}
+
 /** Puts an idle compaction mode in the form each destination server reads. */
 function forDestination(previous: ServerSettings, patch: ServerSettingsPatch): ServerSettingsPatch {
   if (patch.idleCompaction === undefined) return patch;
@@ -317,8 +350,8 @@ export function planScopedSettingsPatch(
   patch: ScopedSettingsPatch,
   options?: {
     readonly deviceOnly?: boolean;
-    /** The host a `sourceControlAccounts` patch edits; leaving it out of the patch clears it. */
-    readonly accountHost?: string | undefined;
+    /** The hosts a `sourceControlAccounts` patch edits; one left out of the patch is cleared. */
+    readonly accountHost?: string | readonly string[] | undefined;
   },
 ) {
   const isProjectScope = scope.kind === "project" || scope.kind === "checkout";
@@ -375,16 +408,26 @@ export function planScopedSettingsPatch(
                   continue;
                 }
                 if (key === "sourceControlAccounts") {
+                  const edited = new Set([options?.accountHost ?? []].flat());
                   const accounts = {
                     ...Object.fromEntries(
                       Object.entries(current.sourceControlAccounts ?? {}).filter(
-                        ([host]) => host !== options?.accountHost,
+                        ([host]) => !edited.has(host),
                       ),
                     ),
                     ...serverPatch.sourceControlAccounts,
                   };
                   if (Object.keys(accounts).length === 0) delete next[key];
                   else next[key] = accounts;
+                  continue;
+                }
+                if (key === "sourceControlHosts") {
+                  const hosts = patchProjectSourceControlHosts(
+                    current.sourceControlHosts,
+                    serverPatch.sourceControlHosts ?? {},
+                  );
+                  if (hosts === undefined) delete next[key];
+                  else next[key] = hosts;
                   continue;
                 }
                 const base: unknown = effective[key as keyof ServerSettings];

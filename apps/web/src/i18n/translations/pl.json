@@ -22248,6 +22248,31 @@
   "871c4d2ef9412bb1": "Serwery z własnych konfiguracji Twoich agentów. Dodanie kopiuje serwer do T3 Code bez zmieniania ich plików.",
   "7d15dc75ec276b91": "Odczytywanie konfiguracji agentów…",
   "14f96c8b70800339": "Nie udało się odczytać konfiguracji agentów",
+  "246d122aa365ee54": [
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " · ",
+    {
+      "i": 2,
+      "v": "v"
+    },
+    " nie jest uruchomiony. Uruchom go, aby zobaczyć jego serwery."
+  ],
+  "aba2d0a8ffc55763": [
+    "Nie udało się odczytać konfiguracji agentów w ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " · ",
+    {
+      "i": 2,
+      "v": "v"
+    },
+    "."
+  ],
   "afa0931235ed3081": "Nie znaleziono serwerów MCP",
   "4002187b09b9de57": "Żaden z Claude, Codex, Grok Build, Kiro, Antigravity ani fx nie wymienia serwera w swojej konfiguracji.",
   "3a47c1420ef44a91": "Wszyscy agenci",
@@ -25480,51 +25505,68 @@
   "36d85d11f5bec0b9": "runtime container devcontainer docker compose exec run in path map mounts panels git hooks uruchom w mapa ścieżek panele polecenia hosta",
   "82282535384a68b7": "preset new devcontainer docker compose container szablon nowy",
   "a1076c9e3ccf8290": "To środowisko nie obsługuje runtime. Zaktualizuj na nim T3 Code.",
-  "19130e40b85bb7a5": "Konto GitHub",
-  "46985f905caec9a1": [
-    "Wybór globalny (",
-    {
-      "t": "RedactedLogin",
-      "i": 1
-    },
-    ")"
+  "9895aa38960f6428": [
+    "Ten projekt używa własnych ustawień ",
+    { "i": 1, "v": "v" },
+    ". Hosty i pola, których nie ustawia, pochodzą ze środowiska."
   ],
-  "adaa18d9d45cd8a8": "Wybór globalny",
-  "599ca8e56dd797e9": [
-    "Login ",
-    {
-      "i": 1,
-      "v": "v"
-    },
-    " używany przez ten projekt na ",
-    {
-      "i": 2,
-      "v": "v"
-    },
-    ". Ma pierwszeństwo przed zapisanym tokenem, logowaniem aplikacji i ",
-    {
-      "i": 3,
-      "v": "v"
-    },
+  "6e8d2d25f7675d43": [
+    "Ten projekt używa ustawień ",
+    { "i": 1, "v": "v" },
+    " środowiska. To, co ustawisz tutaj, dotyczy tylko tego projektu."
+  ],
+  "b981bce1449a0272": "Użyj ustawień środowiska",
+  "1339611d88961078": [
+    "Logowanie ",
+    { "i": 1, "v": "v" },
+    " należy do środowiska i jest wspólne dla wszystkich projektów. Login lub token ustawiony tutaj ma pierwszeństwo."
+  ],
+  "d5b5d4b445e77ec9": [
+    "Login",
+    " ",
+    { "t": "code", "i": 1, "c": { "i": 2, "v": "v" } },
+    " ",
+    "używany przez ten projekt na każdym hoście. Ma pierwszeństwo przed zapisanym tokenem, logowaniem aplikacji i",
+    " ",
+    { "t": "code", "i": 3, "c": { "i": 4, "v": "v" } },
     "."
   ],
-  "b3bd64fcbe165d89": [
+  "9079ba33d141841f": ["Wybór środowiska (", { "t": "RedactedLogin", "i": 1 }, ")"],
+  "080128515adcff7f": "Wybór środowiska",
+  "a160b83352ca774c": [
     "Ten login nie jest zalogowany w ",
-    {
-      "i": 1,
-      "v": "v"
-    },
-    " na tym komputerze, więc żądania ",
-    {
-      "i": 2,
-      "v": "v"
-    },
-    " dla tego projektu kończą się błędem, dopóki się nie zaloguje lub nie wybierzesz innego."
+    { "i": 1, "v": "v" },
+    " na tym serwerze, więc żądania",
+    " ",
+    { "i": 2, "v": "v" },
+    " tego projektu kończą się błędem, dopóki nie zostanie zalogowany lub wybrany inny."
   ],
-  "6199b7cd604a8549": "Użyj wyboru globalnego",
-  "744c4ea36fb108ec": ["Aktywne konto ", ["cli"]],
-  "5d6028665b68c54f": "gh login konto osobiste praca organizacja per projekt github host",
   "4e448986104bf41e": "Forkuj na hosta",
   "cd30acaf57f616b3": ["Forkuj do ", ["runtime"]],
-  "524e3952f1dafa38": "Nie udało się sforkować wątku"
+  "524e3952f1dafa38": "Nie udało się sforkować wątku",
+  "cda9cad1dcc036e0": "Użyj wyboru środowiska",
+  "1a5a52eb4279aa0c": "Ten projekt",
+  "ee8c1a3027427eaa": [
+    "Używa loginu",
+    " ",
+    { "t": "code", "i": 1, "c": { "i": 2, "v": "v" } },
+    " ",
+    "na serwerze, wspólnego dla wszystkich projektów."
+  ],
+  "4e21598d0c62e215": "Używa logowania serwera, wspólnego dla wszystkich projektów.",
+  "eddc48ca1b07cabe": ["Zapisano dla tego projektu dla ", ["hosts"], "."],
+  "6bb3b951b4d1778e": "Brak tokenu dla tego projektu; używa tokenu środowiska.",
+  "fcd2499435ed58b2": [
+    "Token zapisany tutaj jest używany w tym projekcie zamiast tokenu środowiska dla tego hosta oraz przed",
+    " ",
+    { "t": "code", "i": 1, "c": { "i": 2, "v": "v" } },
+    " ",
+    "i loginem",
+    " ",
+    { "t": "code", "i": 3, "c": { "i": 4, "v": "v" } },
+    ". ",
+    "Nadaj mu ",
+    { "i": 5, "v": "v" },
+    "."
+  ]
 }

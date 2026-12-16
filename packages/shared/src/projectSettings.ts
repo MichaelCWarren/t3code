@@ -1,4 +1,5 @@
 import {
+  isSecretReference,
   type DisabledSkills,
   type DisabledSkillsProjectOverride,
   type McpServerConfig,
@@ -19,6 +20,8 @@ import {
   type ThreadEnvMode,
   type WorktreeCleanupRules,
 } from "@t3tools/contracts";
+import * as Predicate from "effect/Predicate";
+
 import { readCustomModelEntries } from "./model.ts";
 import { isWindowsAbsolutePath, normalizeProjectPathForComparison } from "./path.ts";
 import { fallbackTextGenerationModelSelection } from "./serverSettings.ts";
@@ -150,6 +153,14 @@ function resolveProjectOverrides(
       sources[key] = "project";
       continue;
     }
+    if (key === "sourceControlHosts") {
+      effective[key] = mergeProjectSourceControlHosts(
+        settings.sourceControlHosts,
+        overrides.sourceControlHosts,
+      );
+      sources[key] = "project";
+      continue;
+    }
     if (key === "disabledSkills") {
       effective[key] = mergeProjectDisabledSkills(
         settings.disabledSkills,
@@ -221,6 +232,38 @@ function mergeProjectMcpServers(
     if (inherited !== undefined) merged[name] = { ...inherited, enabled: entry.enabled };
   }
   return merged as McpServers;
+}
+
+/** A per-hostname map such as `tokens`, as opposed to one field or a secret reference. */
+function isHostMap(value: unknown): value is Readonly<Record<string, unknown>> {
+  return Predicate.isObject(value) && !Array.isArray(value) && !isSecretReference(value);
+}
+
+/**
+ * The environment's source control settings with a project's applied per kind. Per-host maps
+ * merge per host. Any other field the project sets replaces all of the environment's other
+ * fields, since they form one credential: an inherited access token would outrank a project's
+ * own email and API token.
+ */
+export function mergeProjectSourceControlHosts(
+  environment: ServerSettings["sourceControlHosts"],
+  project: ProjectSettingsOverrides["sourceControlHosts"],
+): ServerSettings["sourceControlHosts"] {
+  if (project === undefined) return environment;
+  const merged: Record<string, Readonly<Record<string, unknown>>> = { ...environment };
+  for (const [kind, fields] of Object.entries(project)) {
+    const inherited = Object.hasOwn(environment, kind) ? (environment[kind] ?? {}) : {};
+    const ownsFields = Object.values(fields).some((value) => !isHostMap(value));
+    const next: Record<string, unknown> = ownsFields
+      ? Object.fromEntries(Object.entries(inherited).filter(([, value]) => isHostMap(value)))
+      : { ...inherited };
+    for (const [field, value] of Object.entries(fields)) {
+      const base = next[field];
+      next[field] = isHostMap(value) && isHostMap(base) ? { ...base, ...value } : value;
+    }
+    merged[kind] = next;
+  }
+  return merged;
 }
 
 /**
@@ -303,15 +346,47 @@ export function resolveProjectSourceControlAccount(
   return accounts !== undefined && Object.hasOwn(accounts, key) ? accounts[key] : undefined;
 }
 
-export function sourceControlAccountsSignature(
+/**
+ * What a project's source control calls on `host` run as, apart from the environment: its login,
+ * else the project itself when its own settings for `kind` reach the host. Null when neither, so
+ * the call can share the environment's credential. Without `kind`, any kind's settings count.
+ */
+export function resolveProjectSourceControlCredential(
+  settings: ServerSettings,
+  projectId: ProjectId | null,
+  host: string,
+  kind?: string,
+): string | null {
+  if (projectId === null) return null;
+  const login = resolveProjectSourceControlAccount(settings, projectId, host);
+  if (login !== undefined) return login;
+  const hosts = settings.projectSettingsOverrides[projectId]?.sourceControlHosts ?? {};
+  const key = host.trim().toLowerCase();
+  const reaches = Object.entries(hosts).some(
+    ([entryKind, fields]) =>
+      (kind === undefined || entryKind === kind) &&
+      Object.values(fields).some((value) => !isHostMap(value) || Object.hasOwn(value, key)),
+  );
+  // Logins cannot hold a colon, so this never names a real account.
+  return reaches ? `project:${projectId}` : null;
+}
+
+/** Changes whenever any project's source control login or credentials change. */
+export function sourceControlCredentialsSignature(
   settings: Pick<ServerSettings, "projectSettingsOverrides">,
 ): string {
   return JSON.stringify(
     Object.entries(settings.projectSettingsOverrides)
       .flatMap(([projectId, overrides]) =>
-        overrides.sourceControlAccounts === undefined
+        overrides.sourceControlAccounts === undefined && overrides.sourceControlHosts === undefined
           ? []
-          : [[projectId, Object.entries(overrides.sourceControlAccounts).sort()] as const],
+          : [
+              [
+                projectId,
+                Object.entries(overrides.sourceControlAccounts ?? {}).sort(),
+                overrides.sourceControlHosts ?? null,
+              ] as const,
+            ],
       )
       .sort(([left], [right]) => left.localeCompare(right)),
   );

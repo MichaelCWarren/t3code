@@ -1198,7 +1198,8 @@ const WsServerUpdateSettingsRpc = Rpc.make(WS_METHODS.serverUpdateSettings, {
 });
 
 const WsServerDiscoverSourceControlRpc = Rpc.make(WS_METHODS.serverDiscoverSourceControl, {
-  payload: Schema.Struct({}),
+  /** With `projectId`, credentials are reported as that project's calls would use them. */
+  payload: Schema.Struct({ projectId: Schema.optional(ProjectId) }),
   success: SourceControlDiscoveryResult,
   error: EnvironmentAuthorizationError,
 });

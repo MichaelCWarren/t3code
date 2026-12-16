@@ -1289,6 +1289,7 @@ export const PROJECT_SCOPED_SERVER_SETTING_KEYS = [
   "disabledSkills",
   "runIn",
   "sourceControlAccounts",
+  "sourceControlHosts",
 ] as const;
 export type ProjectScopedServerSettingKey = (typeof PROJECT_SCOPED_SERVER_SETTING_KEYS)[number];
 
@@ -1335,6 +1336,10 @@ export const ProjectSettingsOverrides = Schema.Struct({
   disabledSkills: ForwardCompatibleOptional(DisabledSkillsProjectOverride),
   runIn: ForwardCompatibleOptional(RunInSetting),
   sourceControlAccounts: ForwardCompatibleOptional(SourceControlAccounts),
+  // Sparse: a kind's per-host maps merge per host; its other fields replace the environment's as a set.
+  sourceControlHosts: ForwardCompatibleOptional(
+    Schema.Record(Schema.String, SourceControlHostSettings),
+  ),
 } satisfies Record<ProjectScopedServerSettingKey | "providerInstances", unknown>);
 export type ProjectSettingsOverrides = typeof ProjectSettingsOverrides.Type;
 

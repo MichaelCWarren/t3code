@@ -906,6 +906,59 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))("server settings"
     }).pipe(Effect.provide(layerServerSettings())),
   );
 
+  it.effect("keeps a project's source control secrets apart from the environment's", () =>
+    Effect.gen(function* () {
+      const serverSettings = yield* ServerSettingsModule.ServerSettingsService;
+      const secrets = yield* ServerSecretStore.ServerSecretStore;
+      const serverConfig = yield* ServerConfig.ServerConfig;
+      const fileSystem = yield* FileSystem.FileSystem;
+      const projectId = ProjectId.make("work");
+      const slot = (kind: string, field: string, serverHost: string | null) =>
+        secrets.get(sourceControlHostSecretName({ kind, field, serverHost, projectId }));
+
+      const saved = yield* serverSettings.updateSettings({
+        sourceControlHosts: { github: { tokens: { "github.com": "ghp_personal" } } },
+        projectSettingsOverrides: {
+          [projectId]: {
+            sourceControlHosts: {
+              github: { tokens: { "github.com": "ghp_work" } },
+              bitbucket: { accessToken: "bb-work" },
+            },
+          },
+        },
+      });
+      const raw = yield* fileSystem.readFileString(serverConfig.settingsPath);
+      for (const secret of ["ghp_work", "bb-work"]) assert.notInclude(raw, secret);
+      assert.isTrue(Option.isSome(yield* slot("github", "tokens", "github.com")));
+      assert.isTrue(Option.isSome(yield* slot("bitbucket", "accessToken", null)));
+      assert.deepEqual(saved.sourceControlHosts.github?.tokens, { "github.com": "ghp_personal" });
+      assert.deepEqual(saved.projectSettingsOverrides[projectId]?.sourceControlHosts, {
+        github: { tokens: { "github.com": "ghp_work" } },
+        bitbucket: { accessToken: "bb-work" },
+      });
+
+      const forClient = ServerSettingsModule.redactServerSettingsForClient(saved, {
+        secretReferences: true,
+      }).projectSettingsOverrides[projectId];
+      assert.notInclude(JSON.stringify(forClient), "ghp_work");
+      assert.notInclude(JSON.stringify(forClient), "bb-work");
+      const echoed = yield* serverSettings.updateSettings({
+        projectSettingsOverrides: { [projectId]: forClient! },
+      });
+      assert.deepEqual(echoed.projectSettingsOverrides[projectId]?.sourceControlHosts, {
+        github: { tokens: { "github.com": "ghp_work" } },
+        bitbucket: { accessToken: "bb-work" },
+      });
+
+      yield* serverSettings.updateSettings({ projectSettingsOverrides: { [projectId]: null } });
+      assert.isTrue(Option.isNone(yield* slot("github", "tokens", "github.com")));
+      assert.isTrue(Option.isNone(yield* slot("bitbucket", "accessToken", null)));
+      assert.deepEqual((yield* serverSettings.getSettings).sourceControlHosts.github?.tokens, {
+        "github.com": "ghp_personal",
+      });
+    }).pipe(Effect.provide(layerServerSettingsWithSecrets())),
+  );
+
   it.effect(
     "keeps source control host secrets in the secret store and tells clients only that one is set",
     () =>

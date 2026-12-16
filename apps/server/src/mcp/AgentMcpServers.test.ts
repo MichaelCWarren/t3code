@@ -1,14 +1,91 @@
+import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { assert, it } from "@effect/vitest";
-import { ProviderDriverKind } from "@t3tools/contracts";
+import {
+  ProviderDriverKind,
+  type ProjectRuntimeConfig,
+  type ProjectRuntimeId,
+  type RuntimeRunState,
+} from "@t3tools/contracts";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
 import * as Path from "effect/Path";
 
+import { layer as processRunnerLayer } from "../processRunner.ts";
+import * as RuntimeServiceTestkit from "../projectRuntimes/RuntimeService.testkit.ts";
 import * as AgentMcpServers from "./AgentMcpServers.ts";
-import { parseClaudeJson, parseCodexToml } from "./AgentMcpServers.ts";
+import {
+  mergeAgentMcpServers,
+  parseClaudeJson,
+  parseCodexToml,
+  withIcons,
+} from "./AgentMcpServers.ts";
+import * as McpServerIcons from "./McpServerIcons.ts";
+
+const claude = { agent: "Claude", driver: ProviderDriverKind.make("claudeAgent") };
+
+const runtimeConfig = (
+  exec: Partial<ProjectRuntimeConfig["exec"]>,
+  rest: Partial<ProjectRuntimeConfig> = {},
+): ProjectRuntimeConfig => ({
+  displayName: "Dev container",
+  status: { args: ["true"], runningPattern: "running" },
+  start: { args: ["true"] },
+  exec: { args: ["env"], cwd: "args", ...exec },
+  ...rest,
+});
+
+// The -u flags keep the developer's real config folders out of the test.
+const execInHome = (home: string): ProjectRuntimeConfig["exec"]["args"] => [
+  "env",
+  "-u",
+  "CLAUDE_CONFIG_DIR",
+  "-u",
+  "CODEX_HOME",
+  "-u",
+  "CURSOR_CONFIG_DIR",
+  "-u",
+  "FX_HOME",
+  `HOME=${home}`,
+];
+
+const target = (
+  runtime: ProjectRuntimeConfig,
+  state: RuntimeRunState | undefined,
+  runtimeId = "dev",
+) => ({
+  runtimeId: runtimeId as ProjectRuntimeId,
+  runtime,
+  projectRoot: "/work/app",
+  projectTitle: "app",
+  state,
+});
+
+const layerWith = (
+  targets: ReadonlyArray<ReturnType<typeof target>>,
+  icons?: Layer.Layer<McpServerIcons.McpServerIcons>,
+) =>
+  AgentMcpServers.layer.pipe(
+    Layer.provideMerge(icons ?? Layer.empty),
+    Layer.provideMerge(
+      RuntimeServiceTestkit.layerTestWith({ knownTargets: Effect.succeed(targets) }),
+    ),
+    Layer.provideMerge(processRunnerLayer),
+    Layer.provideMerge(NodeServices.layer),
+    Layer.provideMerge(NodeCrypto.layer),
+  );
+
+const usher = { mcpServers: { usher: { command: "/mnt/usher/bin/usher", args: ["mcp"] } } };
+
+const claudeFile = (path: string, file: unknown) => ({
+  ...claude,
+  path,
+  runtimePath: path,
+  parse: parseClaudeJson,
+  text: JSON.stringify(file),
+});
 
 it("brings references along and leaves written secrets for the user", () => {
   const [server] = parseClaudeJson(
@@ -144,8 +221,248 @@ it.effect("lists a server several agents share once, with each file", () =>
         },
       ],
     );
-  }).pipe(
-    Effect.scoped,
-    Effect.provide(AgentMcpServers.layer.pipe(Layer.provideMerge(NodeServices.layer))),
-  ),
+  }).pipe(Effect.scoped, Effect.provide(layerWith([]))),
+);
+
+it("merges a runtime's copy of a server into the host row, each path shortened by its own home", () => {
+  const runtime = { id: "dev", displayName: "Dev container", projectTitle: "t3code" };
+  const notes = { command: "notes-mcp", args: [] };
+  const servers = mergeAgentMcpServers([
+    {
+      home: "/Users/me",
+      files: [claudeFile("/Users/me/.claude.json", { mcpServers: { notes } })],
+    },
+    {
+      home: "/home/vscode",
+      runtime,
+      files: [
+        claudeFile("/home/vscode/.claude.json", {
+          mcpServers: { notes },
+          projects: {
+            "/Users/me/proj": { mcpServers: { linter: { command: "lint-mcp", args: [] } } },
+          },
+        }),
+      ],
+    },
+  ]);
+  assert.deepStrictEqual(
+    servers.map(({ name, sources }) => ({ name, sources })),
+    [
+      {
+        name: "notes",
+        sources: [
+          { ...claude, file: "~/.claude.json" },
+          { ...claude, file: "~/.claude.json", runtime },
+        ],
+      },
+      {
+        name: "linter",
+        sources: [{ ...claude, file: "~/.claude.json", project: "/Users/me/proj", runtime }],
+      },
+    ],
+  );
+});
+
+it.effect("skips the icon lookup for a runtime's loopback server and no other", () =>
+  Effect.gen(function* () {
+    const requested: Array<string> = [];
+    const icons = McpServerIcons.McpServerIcons.of({
+      iconFor: (url) =>
+        Effect.sync(() => {
+          requested.push(url);
+          return `data:image/png;base64,${url}`;
+        }),
+    });
+    const http = (url: string) => ({ type: "http", url });
+    const servers = mergeAgentMcpServers([
+      {
+        home: "/Users/me",
+        files: [
+          claudeFile("/Users/me/.claude.json", {
+            mcpServers: { local: http("http://127.0.0.1:5000/mcp") },
+          }),
+        ],
+      },
+      {
+        home: "/home/vscode",
+        runtime: { id: "dev", displayName: "Dev container", projectTitle: "t3code" },
+        files: [
+          claudeFile("/home/vscode/.claude.json", {
+            mcpServers: {
+              dev: http("http://localhost:4000/mcp"),
+              tracker: http("https://tracker.example/mcp"),
+            },
+          }),
+        ],
+      },
+    ]);
+    const withIconRows = yield* withIcons(servers, icons);
+    assert.deepStrictEqual(requested, ["http://127.0.0.1:5000/mcp", "https://tracker.example/mcp"]);
+    assert.deepStrictEqual(
+      withIconRows.flatMap(({ name, icon }) => (icon === undefined ? [] : [name])),
+      ["local", "tracker"],
+    );
+  }),
+);
+
+const listWith = (hostHome: string) =>
+  AgentMcpServers.AgentMcpServers.pipe(
+    Effect.flatMap((agentServers) => agentServers.list),
+    Effect.provideService(HostProcess.HomeDirectory, hostHome),
+    Effect.provideService(HostProcess.Environment, {}),
+  );
+
+const temp = Effect.gen(function* () {
+  const fs = yield* FileSystem.FileSystem;
+  const path = yield* Path.Path;
+  const dir = yield* fs.realPath(yield* fs.makeTempDirectoryScoped({ prefix: "t3-agent-mcp-" }));
+  return { fs, path, dir };
+}).pipe(Effect.provide(NodeServices.layer));
+
+const runtimeRef = { id: "dev", displayName: "Dev container", projectTitle: "app" };
+
+it.live("reads a running runtime's own agent config with its home and labels the source", () =>
+  Effect.gen(function* () {
+    const { fs, path, dir } = yield* temp;
+    const hostHome = path.join(dir, "host");
+    const runtimeHome = path.join(dir, "runtime");
+    yield* fs.makeDirectory(hostHome);
+    yield* fs.makeDirectory(runtimeHome);
+    yield* fs.writeFileString(path.join(runtimeHome, ".claude.json"), JSON.stringify(usher));
+    const runtime = runtimeConfig({ args: execInHome(runtimeHome) });
+    const { servers, runtimesNotRead } = yield* listWith(hostHome).pipe(
+      Effect.provide(layerWith([target(runtime, "running")])),
+    );
+    assert.deepStrictEqual(
+      servers.map(({ name, sources }) => ({ name, sources })),
+      [
+        {
+          name: "usher",
+          sources: [{ ...claude, file: "~/.claude.json", runtime: runtimeRef }],
+        },
+      ],
+    );
+    assert.deepStrictEqual(runtimesNotRead, []);
+  }).pipe(Effect.scoped),
+);
+
+it.live("a runtime's CLAUDE_CONFIG_DIR picks the file the agents read", () =>
+  Effect.gen(function* () {
+    const { fs, path, dir } = yield* temp;
+    const hostHome = path.join(dir, "host");
+    const runtimeHome = path.join(dir, "runtime");
+    const other = path.join(dir, "other");
+    yield* Effect.forEach([hostHome, runtimeHome, other], (folder) => fs.makeDirectory(folder));
+    yield* fs.writeFileString(path.join(other, ".claude.json"), JSON.stringify(usher));
+    const runtime = runtimeConfig(
+      { args: execInHome(runtimeHome) },
+      { env: { CLAUDE_CONFIG_DIR: other } },
+    );
+    const { servers } = yield* listWith(hostHome).pipe(
+      Effect.provide(layerWith([target(runtime, "running")])),
+    );
+    assert.deepStrictEqual(
+      servers.map(({ name }) => name),
+      ["usher"],
+    );
+  }).pipe(Effect.scoped),
+);
+
+it.live("a runtime that isn't running is named and never exec'd", () =>
+  Effect.gen(function* () {
+    const { fs, path, dir } = yield* temp;
+    const runtime = runtimeConfig({ args: ["sh", "-c", `touch ${path.join(dir, "ran")}`, "x"] });
+    const { runtimesNotRead } = yield* listWith(dir).pipe(
+      Effect.provide(
+        layerWith([
+          target(runtime, undefined, "never-seen"),
+          target(runtime, "stopped", "stopped"),
+          target(runtime, "starting", "starting"),
+          target(runtime, "error", "error"),
+        ]),
+      ),
+    );
+    assert.deepStrictEqual(
+      runtimesNotRead.map(({ id, reason }) => ({ id, reason })),
+      [
+        { id: "never-seen", reason: "notRunning" },
+        { id: "stopped", reason: "notRunning" },
+        { id: "starting", reason: "notRunning" },
+        { id: "error", reason: "notRunning" },
+      ],
+    );
+    assert.isFalse(yield* fs.exists(path.join(dir, "ran")));
+  }).pipe(Effect.scoped),
+);
+
+it.live("a runtime that can't be read is named as failed and the host list still returns", () =>
+  Effect.gen(function* () {
+    const { fs, path, dir } = yield* temp;
+    yield* fs.writeFileString(path.join(dir, ".claude.json"), JSON.stringify(usher));
+    const runtime = runtimeConfig({ args: ["sh", "-c", "exit 125", "x"], failureExitCode: 125 });
+    // The same runtime id in another project reads fine, which must not hide this failure.
+    const readable = {
+      ...target(runtimeConfig({ args: execInHome(dir) }), "running"),
+      projectRoot: "/work/other",
+    };
+    const { servers, runtimesNotRead } = yield* listWith(dir).pipe(
+      Effect.provide(layerWith([readable, target(runtime, "running")])),
+    );
+    assert.deepStrictEqual(
+      servers.map(({ name }) => name),
+      ["usher"],
+    );
+    assert.deepStrictEqual(runtimesNotRead, [{ ...runtimeRef, reason: "failed" }]);
+  }).pipe(Effect.scoped),
+);
+
+it.live("output over the cap is a failed read, not a partial list", () =>
+  Effect.gen(function* () {
+    const { fs, path, dir } = yield* temp;
+    const runtimeHome = path.join(dir, "runtime");
+    yield* fs.makeDirectory(runtimeHome);
+    const padding = "x".repeat(5 * 1024 * 1024);
+    yield* fs.writeFileString(
+      path.join(runtimeHome, ".claude.json"),
+      JSON.stringify({ ...usher, padding }),
+    );
+    const runtime = runtimeConfig({ args: execInHome(runtimeHome) });
+    const { servers, runtimesNotRead } = yield* listWith(dir).pipe(
+      Effect.provide(layerWith([target(runtime, "running")])),
+    );
+    assert.deepStrictEqual(servers, []);
+    assert.deepStrictEqual(runtimesNotRead, [{ ...runtimeRef, reason: "failed" }]);
+  }).pipe(Effect.scoped),
+);
+
+it.live("no icon lookup for a runtime-only loopback URL", () =>
+  Effect.gen(function* () {
+    const { fs, path, dir } = yield* temp;
+    const runtimeHome = path.join(dir, "runtime");
+    yield* fs.makeDirectory(runtimeHome);
+    yield* fs.writeFileString(
+      path.join(runtimeHome, ".claude.json"),
+      JSON.stringify({ mcpServers: { dev: { type: "http", url: "http://localhost:3000/mcp" } } }),
+    );
+    const requested: Array<string> = [];
+    const icons = Layer.succeed(
+      McpServerIcons.McpServerIcons,
+      McpServerIcons.McpServerIcons.of({
+        iconFor: (url) =>
+          Effect.sync(() => {
+            requested.push(url);
+            return undefined;
+          }),
+      }),
+    );
+    const runtime = runtimeConfig({ args: execInHome(runtimeHome) });
+    const { servers } = yield* listWith(dir).pipe(
+      Effect.provide(layerWith([target(runtime, "running")], icons)),
+    );
+    assert.deepStrictEqual(
+      servers.map(({ name }) => name),
+      ["dev"],
+    );
+    assert.deepStrictEqual(requested, []);
+  }).pipe(Effect.scoped),
 );

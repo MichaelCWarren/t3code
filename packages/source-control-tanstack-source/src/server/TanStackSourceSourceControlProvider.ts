@@ -6,6 +6,7 @@ import {
   type SourceControlProviderDiscoveryItem,
 } from "@t3tools/contracts";
 import * as HostProcess from "@t3tools/shared/HostProcess";
+import { resolveProjectSourceControlAccount } from "@t3tools/shared/projectSettings";
 import {
   isExecutableOnPath,
   isMissingExecutable,
@@ -149,6 +150,37 @@ export const makeDiscovery = Effect.gen(function* () {
           detail: `${HOST} is turned off in Settings → Source control & issues.`,
         }),
       });
+
+    const projectId = yield* SourceControlHost.Project;
+    const projectLogin =
+      projectId === null || current === undefined
+        ? undefined
+        : resolveProjectSourceControlAccount(current, projectId, HOST);
+    if (projectLogin !== undefined) {
+      const signedIn = accounts.some(
+        (entry) =>
+          entry.host === HOST &&
+          entry.environmentVariable === null &&
+          entry.authenticated &&
+          entry.account === projectLogin,
+      );
+      return item({
+        available: installed,
+        auth: signedIn
+          ? providerAuth({
+              status: "authenticated",
+              host: HOST,
+              account: projectLogin,
+              detail:
+                "Using the src login this project picks; it overrides saved tokens and SRC_TOKEN.",
+            })
+          : providerAuth({
+              status: "unauthenticated",
+              host: HOST,
+              detail: `The src login this project picks is not signed in on this server. Run \`${LOGIN}\` for it, or pick another login for the project.`,
+            }),
+      });
+    }
 
     const saved = yield* Effect.result(
       requireSettingsSecretLiteral(settings.tokens[HOST], current?.secretProviders ?? {}),

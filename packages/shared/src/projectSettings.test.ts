@@ -14,9 +14,10 @@ import {
   resolveNewThreadEnvMode,
   resolveProjectSettings,
   resolveProjectSourceControlAccount,
+  resolveProjectSourceControlCredential,
   resolveSendEnvMode,
   resolveWorktreeCleanup,
-  sourceControlAccountsSignature,
+  sourceControlCredentialsSignature,
 } from "./projectSettings.ts";
 import { applyServerSettingsPatch } from "./serverSettings.ts";
 
@@ -405,7 +406,64 @@ describe("resolveProjectSourceControlAccount", () => {
   });
 });
 
-describe("sourceControlAccountsSignature", () => {
+describe("project sourceControlHosts", () => {
+  const decode = Schema.decodeUnknownSync(ServerSettings);
+  const settings = decode({
+    sourceControlHosts: {
+      github: {
+        hosts: { "github.com": { account: "personal" } },
+        tokens: { "github.com": "ghp_personal", "ghe.example.com": "ghp_ghe" },
+        signIns: { "github.com": "session" },
+      },
+      bitbucket: { accessToken: "bb-environment", email: "", apiToken: "" },
+    },
+    projectSettingsOverrides: {
+      [projectId]: {
+        sourceControlAccounts: { "source.tanstack.com": "work" },
+        sourceControlHosts: {
+          github: { tokens: { "github.com": "ghp_work" } },
+          bitbucket: { email: "me@work.test", apiToken: "bb-work" },
+        },
+      },
+    },
+  });
+
+  it("merges per-host maps per host and replaces a kind's other fields as one credential", () => {
+    const resolved = resolveProjectSettings(settings, projectId);
+    expect(resolved.sources.sourceControlHosts).toBe("project");
+    expect(resolved.settings.sourceControlHosts).toEqual({
+      github: {
+        hosts: { "github.com": { account: "personal" } },
+        tokens: { "github.com": "ghp_work", "ghe.example.com": "ghp_ghe" },
+        signIns: { "github.com": "session" },
+      },
+      bitbucket: { email: "me@work.test", apiToken: "bb-work" },
+    });
+    expect(resolveProjectSettings(settings, otherProjectId).settings.sourceControlHosts).toBe(
+      settings.sourceControlHosts,
+    );
+  });
+
+  it("names the project only where its own login or credentials reach the host", () => {
+    expect(resolveProjectSourceControlCredential(settings, projectId, "source.tanstack.com")).toBe(
+      "work",
+    );
+    expect(resolveProjectSourceControlCredential(settings, projectId, "GitHub.com", "github")).toBe(
+      `project:${projectId}`,
+    );
+    expect(
+      resolveProjectSourceControlCredential(settings, projectId, "ghe.example.com", "github"),
+    ).toBeNull();
+    expect(
+      resolveProjectSourceControlCredential(settings, projectId, "bitbucket.org", "bitbucket"),
+    ).toBe(`project:${projectId}`);
+    expect(
+      resolveProjectSourceControlCredential(settings, otherProjectId, "github.com", "github"),
+    ).toBeNull();
+  });
+});
+
+describe("sourceControlCredentialsSignature", () => {
   it("does not depend on the order of projects or hosts", () => {
     const decode = Schema.decodeUnknownSync(ServerSettings);
     const first = decode({
@@ -420,6 +478,8 @@ describe("sourceControlAccountsSignature", () => {
         [projectId]: { sourceControlAccounts: { "ghe.example.com": "b", "github.com": "a" } },
       },
     });
-    expect(sourceControlAccountsSignature(reordered)).toBe(sourceControlAccountsSignature(first));
+    expect(sourceControlCredentialsSignature(reordered)).toBe(
+      sourceControlCredentialsSignature(first),
+    );
   });
 });

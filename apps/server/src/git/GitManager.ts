@@ -52,7 +52,7 @@ import {
 import {
   hasProjectSettingsOverrides,
   resolveProjectSettings,
-  sourceControlAccountsSignature,
+  sourceControlCredentialsSignature,
 } from "@t3tools/shared/projectSettings";
 import {
   mergeGitStatusParts,
@@ -1876,7 +1876,7 @@ export const make = Effect.gen(function* () {
   // The lookup cache has no login in its key, so a failure cached under the old login would
   // outlive the change.
   yield* serverSettingsService.streamChanges.pipe(
-    Stream.map(sourceControlAccountsSignature),
+    Stream.map(sourceControlCredentialsSignature),
     Stream.changes,
     Stream.runForEach(() => Cache.invalidateAll(prLookupCache)),
     Effect.forkScoped,

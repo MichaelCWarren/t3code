@@ -188,6 +188,16 @@ export class RuntimeService extends Context.Service<
       readonly projectId: ProjectId;
       readonly port: number;
     }) => Effect.Effect<void, RuntimePortForwardError>;
+    /** Every runtime target seen so far with its last known state. Resolves and runs nothing. */
+    readonly knownTargets: Effect.Effect<
+      ReadonlyArray<{
+        readonly runtimeId: ProjectRuntimeId;
+        readonly runtime: ProjectRuntimeConfig;
+        readonly projectRoot: string;
+        readonly projectTitle: string;
+        readonly state: RuntimeRunState | undefined;
+      }>
+    >;
     /** Runs each running runtime's ports command; runs nothing when none is running. */
     readonly publishedPorts: Effect.Effect<
       ReadonlyArray<{
@@ -1376,6 +1386,17 @@ const make = Effect.gen(function* () {
     );
   });
 
+  const knownTargets = Effect.fn("RuntimeService.knownTargets")(function* () {
+    const snapshot = yield* SubscriptionRef.get(snapshotRef);
+    return [...lastTargets].map(([key, target]) => ({
+      runtimeId: target.runtimeId,
+      runtime: target.runtime,
+      projectRoot: target.projectRoot,
+      projectTitle: target.projectName,
+      state: snapshot.keys.get(key)?.state,
+    }));
+  });
+
   const publishedPorts = Effect.fn("RuntimeService.publishedPorts")(function* () {
     return yield* portsLock.withPermit(
       Effect.gen(function* () {
@@ -1468,6 +1489,7 @@ const make = Effect.gen(function* () {
     reportMissing,
     refresh,
     forwardPort,
+    knownTargets: knownTargets(),
     publishedPorts: publishedPorts(),
     forwardedPorts: forwardedPorts(),
     streamStates,

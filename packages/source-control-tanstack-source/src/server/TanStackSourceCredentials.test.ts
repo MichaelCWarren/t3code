@@ -1,7 +1,7 @@
 import { assert, describe, it } from "@effect/vitest";
-import { VcsProcessExitError } from "@t3tools/contracts";
+import { ProjectId, VcsProcessExitError } from "@t3tools/contracts";
 import * as HostProcess from "@t3tools/shared/HostProcess";
-import type * as SourceControlHost from "@t3tools/source-control-core/server/SourceControlHost";
+import * as SourceControlHost from "@t3tools/source-control-core/server/SourceControlHost";
 import * as TestSourceControlHost from "@t3tools/source-control-testing/TestSourceControlHost";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
@@ -104,6 +104,43 @@ describe("TanStackSourceCredentials", () => {
       assert.strictEqual(calls[0]?.env?.SRC_TOKEN, "");
       yield* credentials.get(HOST);
       assert.strictEqual(calls.length, 2);
+    }).pipe(Effect.provide(layer));
+  });
+
+  it.effect("puts the project's login before every other source and never falls back", () => {
+    const project = ProjectId.make("work");
+    const { layer, calls } = harness(
+      (input) =>
+        input.args.includes("work-login")
+          ? Effect.succeed(processOutput("tsp_work\n"))
+          : notSignedIn(input),
+      { SRC_TOKEN: "tsp_env" },
+    );
+    const inProject = Effect.provideService(SourceControlHost.Project, project);
+    return Effect.gen(function* () {
+      const credentials = yield* TanStackSourceCredentials.TanStackSourceCredentials;
+      const settings = yield* TestSourceControlHost.TestSourceControlHostSettings;
+      yield* settings.update({
+        sourceControlHosts: { "tanstack-source": { tokens: { [HOST]: "tsp_saved" } } },
+        projectSettingsOverrides: {
+          [project]: { sourceControlAccounts: { [HOST]: "work-login" } },
+        },
+      });
+      const credential = yield* credentials.get(HOST).pipe(inProject);
+      assert.strictEqual(Redacted.value(credential.token), "tsp_work");
+      assert.strictEqual(credential.source, "project");
+      assert.strictEqual((yield* credentials.get(HOST)).source, "settings");
+
+      yield* settings.update({
+        projectSettingsOverrides: { [project]: { sourceControlAccounts: { [HOST]: "gone" } } },
+      });
+      const error = yield* Effect.flip(credentials.get(HOST).pipe(inProject));
+      assert.strictEqual(error._tag, "TanStackSourceNotSignedInError");
+      assert.include(error.message, "this project");
+      assert.deepStrictEqual(
+        calls.map((call) => call.args.at(-1)),
+        ["work-login", "gone"],
+      );
     }).pipe(Effect.provide(layer));
   });
 

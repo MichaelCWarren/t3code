@@ -20698,6 +20698,31 @@
   "871c4d2ef9412bb1": "Servidores de la configuración propia de tus agentes. Añadir uno lo copia a T3 Code sin cambiar sus archivos.",
   "7d15dc75ec276b91": "Leyendo las configuraciones de tus agentes…",
   "14f96c8b70800339": "No se pudieron leer las configuraciones de tus agentes",
+  "246d122aa365ee54": [
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " · ",
+    {
+      "i": 2,
+      "v": "v"
+    },
+    " no está en ejecución. Inícialo para ver sus servidores."
+  ],
+  "aba2d0a8ffc55763": [
+    "No se pudieron leer las configuraciones de los agentes en ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " · ",
+    {
+      "i": 2,
+      "v": "v"
+    },
+    "."
+  ],
   "afa0931235ed3081": "No se encontraron servidores MCP",
   "4002187b09b9de57": "Ni Claude, Codex, Grok Build, Kiro, Antigravity ni fx nombran ninguno en su configuración.",
   "3a47c1420ef44a91": "Todos los agentes",
@@ -23793,51 +23818,68 @@
   "36d85d11f5bec0b9": "runtime container devcontainer docker compose exec run in path map mounts panels git hooks entorno de ejecución ejecutar en mapa de rutas paneles comandos del host",
   "82282535384a68b7": "preset new devcontainer docker compose container preajuste nuevo",
   "a1076c9e3ccf8290": "Este entorno no admite runtimes. Actualiza T3 Code en él.",
-  "19130e40b85bb7a5": "Cuenta de GitHub",
-  "46985f905caec9a1": [
-    "Elección global (",
-    {
-      "t": "RedactedLogin",
-      "i": 1
-    },
-    ")"
+  "9895aa38960f6428": [
+    "Este proyecto usa su propia configuración de ",
+    { "i": 1, "v": "v" },
+    ". Los hosts y campos que no define usan los del entorno."
   ],
-  "adaa18d9d45cd8a8": "Elección global",
-  "599ca8e56dd797e9": [
+  "6e8d2d25f7675d43": [
+    "Este proyecto usa la configuración de ",
+    { "i": 1, "v": "v" },
+    " del entorno. Lo que se defina aquí solo se aplica a este proyecto."
+  ],
+  "b981bce1449a0272": "Usar la configuración del entorno",
+  "1339611d88961078": [
     "El inicio de sesión de ",
-    {
-      "i": 1,
-      "v": "v"
-    },
-    " que usa este proyecto en ",
-    {
-      "i": 2,
-      "v": "v"
-    },
-    ". Tiene prioridad sobre un token guardado, el inicio de sesión de la app y ",
-    {
-      "i": 3,
-      "v": "v"
-    },
+    { "i": 1, "v": "v" },
+    " pertenece al entorno y lo comparten todos los proyectos. Un inicio de sesión o token definido aquí tiene prioridad."
+  ],
+  "d5b5d4b445e77ec9": [
+    "El inicio de sesión de",
+    " ",
+    { "t": "code", "i": 1, "c": { "i": 2, "v": "v" } },
+    " ",
+    "que este proyecto usa en cada host. Tiene prioridad sobre un token guardado, el inicio de sesión de la app y",
+    " ",
+    { "t": "code", "i": 3, "c": { "i": 4, "v": "v" } },
     "."
   ],
-  "b3bd64fcbe165d89": [
+  "9079ba33d141841f": ["Elección del entorno (", { "t": "RedactedLogin", "i": 1 }, ")"],
+  "080128515adcff7f": "Elección del entorno",
+  "a160b83352ca774c": [
     "Este inicio de sesión no está activo en ",
-    {
-      "i": 1,
-      "v": "v"
-    },
-    " en esta máquina, así que las solicitudes de ",
-    {
-      "i": 2,
-      "v": "v"
-    },
-    " para este proyecto fallan hasta que inicie sesión o se elija otro."
+    { "i": 1, "v": "v" },
+    " en este servidor, así que las solicitudes de",
+    " ",
+    { "i": 2, "v": "v" },
+    " de este proyecto fallan hasta que se inicie sesión o se elija otro."
   ],
-  "6199b7cd604a8549": "Usar la elección global",
-  "744c4ea36fb108ec": ["Cuenta de ", ["cli"], " activa"],
-  "5d6028665b68c54f": "gh inicio de sesión cuenta personal trabajo organización por proyecto github host",
   "4e448986104bf41e": "Bifurcar al host",
   "cd30acaf57f616b3": ["Bifurcar a ", ["runtime"]],
-  "524e3952f1dafa38": "No se pudo bifurcar el hilo"
+  "524e3952f1dafa38": "No se pudo bifurcar el hilo",
+  "cda9cad1dcc036e0": "Usar la elección del entorno",
+  "1a5a52eb4279aa0c": "Este proyecto",
+  "ee8c1a3027427eaa": [
+    "Usa el inicio de sesión de",
+    " ",
+    { "t": "code", "i": 1, "c": { "i": 2, "v": "v" } },
+    " ",
+    "del servidor, que comparten todos los proyectos."
+  ],
+  "4e21598d0c62e215": "Usa el inicio de sesión del servidor, que comparten todos los proyectos.",
+  "eddc48ca1b07cabe": ["Guardado para este proyecto en ", ["hosts"], "."],
+  "6bb3b951b4d1778e": "No hay token para este proyecto; usa el del entorno.",
+  "fcd2499435ed58b2": [
+    "Un token guardado aquí se usa para este proyecto en lugar del token del entorno para ese host, y antes que",
+    " ",
+    { "t": "code", "i": 1, "c": { "i": 2, "v": "v" } },
+    " ",
+    "y el inicio de sesión de",
+    " ",
+    { "t": "code", "i": 3, "c": { "i": 4, "v": "v" } },
+    ". ",
+    "Dale ",
+    { "i": 5, "v": "v" },
+    "."
+  ]
 }

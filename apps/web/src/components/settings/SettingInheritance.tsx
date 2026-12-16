@@ -1,5 +1,4 @@
 import { idleCompactionModeLabel } from "@t3tools/client-runtime/contract-labels";
-import { readHostCredentialSettings } from "@t3tools/client-runtime/source-control-clients";
 import {
   DEFAULT_SERVER_SETTINGS,
   globalIdleCompaction,
@@ -24,7 +23,6 @@ import { Button, InlineButton } from "../ui/button";
 import { Collapsible, CollapsiblePanel, CollapsibleTrigger } from "../ui/collapsible";
 import { Popover, PopoverPopup, PopoverTrigger } from "../ui/popover";
 import { useOptionalSettingsScope } from "./SettingsScopeContext";
-import { RedactedLogin } from "./SourceControlAccountSettings";
 import type { ProjectOverrideEntry, ScopedSettingsTarget, SettingField } from "./scopedSettings";
 import {
   isProjectScopedSettingKey,
@@ -38,8 +36,6 @@ interface InheritanceLayer {
   readonly key: "project" | "environment" | "t3.json" | "built-in";
   readonly label: string;
   readonly value: string;
-  /** A source control login, drawn redacted like the row's own picker. */
-  readonly account?: string;
   readonly effective: boolean;
   readonly set: boolean;
 }
@@ -64,24 +60,12 @@ const BACKGROUND_ACTIVITY_PROFILE_LABELS: Record<string, string | Msg> = {
   custom: msg({ context: "background activity power profile" })`Advanced`,
 };
 
-function layerValue(
-  key: keyof ServerSettings,
-  value: unknown,
-  resolve: MessageResolver,
-): Pick<InheritanceLayer, "value" | "account"> {
-  const formatted = { value: formatValue(key, value, resolve) };
-  return key === "sourceControlAccounts" && typeof value === "string"
-    ? { ...formatted, account: value }
-    : formatted;
-}
-
 function formatValue(
   key: keyof ServerSettings,
   value: unknown,
   resolve: MessageResolver = m,
 ): string {
   if (value === null || value === undefined) {
-    if (key === "sourceControlAccounts") return resolve(msg`Active ${{ cli: "gh" }} account`);
     return key === "pullRequestMergeMethod"
       ? resolve(msg("Last selected"))
       : key === "sidebarAutoSettleAfterDays"
@@ -196,11 +180,7 @@ export function settingInheritanceLayers(
   field?: SettingField,
 ): readonly InheritanceLayer[] {
   const pick = (value: unknown): unknown => pickSettingField(value, field);
-  // The environment layer of the per-host project login is the global host choice.
-  const environmentValue =
-    key === "sourceControlAccounts" && typeof field === "string"
-      ? readHostCredentialSettings(environmentSettings, "github").hosts[field]?.account
-      : pick(settingValueForLayer(environmentSettings, key));
+  const environmentValue = pick(settingValueForLayer(environmentSettings, key));
   const defaultValue = pick(settingValueForLayer(DEFAULT_SERVER_SETTINGS, key));
   const keySource = isProjectScopedSettingKey(key) ? target.sources[key] : "environment";
   const source =
@@ -220,7 +200,7 @@ export function settingInheritanceLayers(
       key: "project",
       label: resolve(msg("Project")),
       ...(source === "project"
-        ? layerValue(key, pick(target.settings[key]), resolve)
+        ? { value: formatValue(key, pick(target.settings[key]), resolve) }
         : { value: resolve(msg("Inherits")) }),
       effective: source === "project",
       set: source === "project",
@@ -230,7 +210,7 @@ export function settingInheritanceLayers(
     key: "environment",
     label: target.label,
     ...(environmentSet
-      ? layerValue(key, environmentValue, resolve)
+      ? { value: formatValue(key, environmentValue, resolve) }
       : { value: resolve(msg("Inherits")) }),
     effective: source === "environment" && environmentSet,
     set: environmentSet,
@@ -286,7 +266,6 @@ export function SettingInheritance({
   field,
   overridingProjects = [],
   onClearOverrides,
-  accountsRevealed = false,
 }: {
   state: SettingInheritanceState;
   summary: string;
@@ -299,7 +278,6 @@ export function SettingInheritance({
   field?: SettingField | undefined;
   overridingProjects?: readonly SettingOverridingProject[];
   onClearOverrides?: (entries: readonly ProjectOverrideEntry[]) => void;
-  accountsRevealed?: boolean | undefined;
 }) {
   const messages = useMessages();
   const gt = useGT();
@@ -431,13 +409,7 @@ export function SettingInheritance({
                             : "text-muted-foreground/60",
                       )}
                     >
-                      {layer.account === undefined ? (
-                        <span className="max-w-32 truncate">{layer.value}</span>
-                      ) : (
-                        <span className="flex max-w-32 min-w-0">
-                          <RedactedLogin revealed={accountsRevealed} account={layer.account} />
-                        </span>
-                      )}
+                      <span className="max-w-32 truncate">{layer.value}</span>
                       {layer.effective ? (
                         <CheckIcon aria-hidden className="size-3.5 shrink-0 text-primary" />
                       ) : (
