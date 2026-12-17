@@ -25,9 +25,9 @@ import {
 import { projectRuntimeById, projectRuntimePathMapProblems } from "@t3tools/shared/projectRuntimes";
 import * as Result from "effect/Result";
 import * as Schema from "effect/Schema";
-import { msg } from "gt-react";
+import { mSource, msg } from "gt-react";
 
-import { m, type MessageResolver } from "../../i18n/messages";
+import type { MessageResolver } from "../../i18n/messages";
 
 const isRuntimeId = Schema.is(ProjectRuntimeId);
 const isSlug = Schema.is(RunInSetting);
@@ -278,7 +278,7 @@ const splitAssignments = (text: string) =>
 /** The settings entry a draft saves, or every field that blocks it, one message each. */
 export function runtimeFromDraft(
   draft: ProjectRuntimeDraft,
-  resolve: MessageResolver = m,
+  resolve: MessageResolver = mSource,
 ): Result.Result<ProjectRuntimeConfig, ProjectRuntimeDraftIssues> {
   const issues: Record<string, string> = {};
   const issue = (key: string, message: string) => {
@@ -560,7 +560,7 @@ export interface AddProjectRuntimeIssues {
 export function runtimeFromAddDraft(
   input: { readonly name: string; readonly preset: ProjectRuntimePreset },
   existingIds: ReadonlySet<string>,
-  resolve: MessageResolver = m,
+  resolve: MessageResolver = mSource,
 ): Result.Result<
   { readonly id: ProjectRuntimeId; readonly config: ProjectRuntimeConfig },
   AddProjectRuntimeIssues
@@ -603,7 +603,7 @@ export function runInPresentation(
     readonly detect: RunInDetect;
     readonly environmentLabel: string;
   },
-  resolve: MessageResolver = m,
+  resolve: MessageResolver = mSource,
 ): RunInPresentation {
   const runtimes = input.runtimes ?? {};
   const matchedName =
@@ -667,7 +667,7 @@ export function runInPresentation(
 /** The fix for a path that is not shared, in the user's terms. */
 export function runtimePathProblemFix(
   problem: RuntimePathProblem["problem"],
-  resolve: MessageResolver = m,
+  resolve: MessageResolver = mSource,
 ): string {
   return problem === "host-missing"
     ? resolve(msg("Create the folder, or correct the setting that points to it."))

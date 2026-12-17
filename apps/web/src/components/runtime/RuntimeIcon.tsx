@@ -1,8 +1,8 @@
 import type { RuntimeRunState } from "@t3tools/contracts";
 import { Box } from "lucide-react";
-import { msg } from "gt-react";
+import { mSource, msg } from "gt-react";
 
-import { m, type MessageResolver } from "../../i18n/messages";
+import type { MessageResolver } from "../../i18n/messages";
 import { cn } from "../../lib/utils";
 
 const STATE_TINT: Record<RuntimeRunState, string> = {
@@ -20,7 +20,10 @@ export function RuntimeIcon(props: {
   return <Box aria-hidden className={cn(STATE_TINT[props.state], props.className)} />;
 }
 
-export function runtimeStateLabel(state: RuntimeRunState, resolve: MessageResolver = m): string {
+export function runtimeStateLabel(
+  state: RuntimeRunState,
+  resolve: MessageResolver = mSource,
+): string {
   switch (state) {
     case "running":
       return resolve(msg("Running"));

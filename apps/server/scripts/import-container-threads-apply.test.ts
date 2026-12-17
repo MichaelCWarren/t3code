@@ -28,7 +28,7 @@ import type * as PlatformError from "effect/PlatformError";
 import type * as SqlError from "effect/sql/SqlError";
 
 import { toSafeThreadAttachmentSegment } from "../src/attachmentStore.ts";
-import { CodexProviderCapabilitiesV2 } from "../src/orchestration-v2/Adapters/CodexAdapterV2.ts";
+import { CodexProviderCapabilities } from "../src/orchestration-v2/Adapters/CodexAdapterSupport.ts";
 import * as ProjectionStore from "../src/orchestration-v2/ProjectionStore.ts";
 import { migrationManifest, runMigrations } from "../src/persistence/Migrations.ts";
 import type { ContainerPathMapRule } from "./containerMigrationPaths.ts";
@@ -873,7 +873,7 @@ it.layer(Layer.merge(NodeServices.layer, NodeCrypto.layer))(
               status: "ready",
               cwd: "/workspaces/repo/live",
               model: modelSelection.model,
-              capabilities: CodexProviderCapabilitiesV2,
+              capabilities: CodexProviderCapabilities,
               createdAt: now,
               updatedAt: now,
               lastError: null,

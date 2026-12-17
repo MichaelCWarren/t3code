@@ -324,6 +324,8 @@ export function useReviewDiffData(input: {
   const nativeReviewDiffData = getCachedNativeReviewDiffData({
     parsedDiff: fileFilter.parsed,
     comments: selectedSectionInlineComments,
+    locale,
+    resolve: messages,
   });
   const pendingReviewCommentCount = inlineReviewComments.length;
 

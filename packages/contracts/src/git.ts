@@ -253,6 +253,7 @@ const VcsStatusLocalShape = {
   hasPrimaryRemote: Schema.Boolean,
   isDefaultRef: Schema.Boolean,
   refName: Schema.NullOr(GitRefName),
+  headSha: Schema.optional(TrimmedNonEmptyString),
   hasWorkingTreeChanges: Schema.Boolean,
   workingTree: Schema.Struct({
     // Absolute worktree root on the environment that every files[].path is
@@ -415,6 +416,7 @@ export const GitCommandFailureReason = Schema.Literals([
   "host_key_unverified",
   "not_a_repository",
   "path_already_exists",
+  "push_hook_failed",
   "push_rejected_by_remote",
   "push_rejected_non_fast_forward",
   "ref_name_conflict",

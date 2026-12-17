@@ -6,10 +6,9 @@ import {
   squashAtomCommandFailure,
 } from "@t3tools/client-runtime/state/runtime";
 import type { ProjectId, ScopedProjectRef } from "@t3tools/contracts";
-import { msg } from "gt-react";
+import { msg, useMessages } from "gt-react";
 import { useState } from "react";
 
-import { m } from "../../i18n/messages";
 import { ensureLocalApi } from "../../localApi";
 import { runtimePanelEnvironment } from "../../state/runtimePanels";
 import { useAtomCommand } from "../../state/use-atom-command";
@@ -32,6 +31,7 @@ export async function confirmRuntimeAction(text: string, destructive: boolean): 
 
 /** Start, Stop and Cancel for a project's runtime, gated by the caller's permission on the environment. */
 export function useRuntimeControls(projectRef: ScopedProjectRef | null) {
+  const m = useMessages();
   const environmentId = projectRef?.environmentId ?? NO_ENVIRONMENT;
   const startRuntime = useAtomCommand(runtimePanelEnvironment.startRuntime);
   const stopRuntime = useAtomCommand(runtimePanelEnvironment.stopRuntime);

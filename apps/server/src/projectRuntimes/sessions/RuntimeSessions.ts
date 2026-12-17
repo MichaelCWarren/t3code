@@ -23,7 +23,7 @@ import {
   type ProviderSessionId,
 } from "@t3tools/contracts";
 import * as IdAllocator from "@t3tools/provider-core/server/IdAllocator";
-import type { ProviderAdapterV2RuntimePolicy } from "@t3tools/provider-core/server/ProviderAdapter";
+import type { ProviderAdapterRuntimePolicy } from "@t3tools/provider-core/server/ProviderAdapter";
 import type { McpProviderSessionConfig } from "@t3tools/provider-core/server/mcpSession";
 import {
   projectRuntimeRoutes,
@@ -35,8 +35,10 @@ import * as Context from "effect/Context";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
+import * as Option from "effect/Option";
 import type { EventSinkV2Shape } from "../../orchestration-v2/EventSink.ts";
 import type { ProviderSessionManagerV2Shape } from "../../orchestration-v2/ProviderSessionManager.ts";
+import { ProjectStoreV2 } from "../../orchestration-v2/ProjectStore.ts";
 import { ProjectRuntimeResolver } from "../ProjectRuntimeResolver.ts";
 import { RuntimeService } from "../RuntimeService.ts";
 import {
@@ -65,6 +67,15 @@ export interface RuntimeSessionsShape {
     ProjectRuntimeTarget | undefined,
     RuntimeProviderUnsupportedError | RuntimeMissingError
   >;
+  /**
+   * `target` for a stored project. Never fails: a missing project or failed lookup is
+   * `undefined`, and turn start resolves the runtime again. Host-only sessions read nothing.
+   */
+  readonly projectTarget: (input: {
+    readonly projectId: ProjectId;
+    readonly driver: ProviderDriverKind | undefined;
+    readonly instanceId: ProviderInstanceId;
+  }) => Effect.Effect<ProjectRuntimeTarget | undefined>;
   readonly ensureReady: RuntimeService["Service"]["ensureReady"];
   readonly sessionKey: (providerSessionId: ProviderSessionId) => string | undefined;
   readonly recordSessionKey: (providerSessionId: ProviderSessionId, key: string) => void;
@@ -112,6 +123,7 @@ export const RuntimeSessions = Context.Reference<RuntimeSessionsShape>(
   {
     defaultValue: () => ({
       target: () => Effect.undefined,
+      projectTarget: () => Effect.undefined,
       ensureReady: () => Effect.succeed(null),
       sessionKey: () => undefined,
       recordSessionKey: () => {},
@@ -128,6 +140,7 @@ export const RuntimeSessions = Context.Reference<RuntimeSessionsShape>(
 
 export const make = Effect.gen(function* () {
   const resolver = yield* ProjectRuntimeResolver;
+  const projects = yield* ProjectStoreV2;
   const runtimeService = yield* RuntimeService;
   const cleanup = yield* RuntimeExecCleanup;
   const sessionKeys = new Map<ProviderSessionId, string>();
@@ -168,8 +181,20 @@ export const make = Effect.gen(function* () {
     },
   );
 
+  const projectTarget: RuntimeSessionsShape["projectTarget"] = (input) =>
+    projects.get(input.projectId).pipe(
+      Effect.flatMap(
+        Option.match({
+          onNone: () => Effect.undefined,
+          onSome: (project) => target({ ...input, workspaceRoot: project.workspaceRoot }),
+        }),
+      ),
+      Effect.orElseSucceed(() => undefined),
+    );
+
   return RuntimeSessions.of({
     target,
+    projectTarget,
     ensureReady: runtimeService.ensureReady,
     sessionKey: (providerSessionId) => sessionKeys.get(providerSessionId),
     recordSessionKey: (providerSessionId, key) => void sessionKeys.set(providerSessionId, key),
@@ -262,7 +287,7 @@ export const prepareRuntimeSession = Effect.fn("RuntimeSessions.prepare")(functi
     ProviderSessionManagerV2Shape,
     "isLive" | "releaseUnlessBusy" | "otherWorkingThreads"
   >;
-  readonly policy: Pick<ProviderAdapterV2RuntimePolicy, "runtime">;
+  readonly policy: Pick<ProviderAdapterRuntimePolicy, "runtime">;
   readonly projectId: ProjectId;
   readonly providerSessionId: ProviderSessionId;
   readonly threadId: ThreadId;
@@ -417,7 +442,7 @@ export const keepProviderSessionId = <E, R>(
 ): Effect.Effect<ProviderSessionId, E, R> =>
   stored == null || isDerivedSharedId(stored, providerInstanceId) ? fresh : Effect.succeed(stored);
 
-type RuntimeMcpPolicy = Pick<ProviderAdapterV2RuntimePolicy, "runtime">;
+type RuntimeMcpPolicy = Pick<ProviderAdapterRuntimePolicy, "runtime">;
 
 const runtimeMcpEndpoint = (endpoint: string, policy: RuntimeMcpPolicy): string =>
   policy.runtime === undefined ? endpoint : runtimeHostUrl(endpoint, policy.runtime.runtime);

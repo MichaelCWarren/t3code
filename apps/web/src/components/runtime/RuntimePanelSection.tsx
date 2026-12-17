@@ -17,10 +17,9 @@ import type {
 } from "@t3tools/contracts";
 import { Cause } from "effect";
 import { AsyncResult, Atom } from "effect/reactivity";
-import { msg, T, useGT } from "gt-react";
+import { msg, T, useGT, useMessages } from "gt-react";
 import { useState } from "react";
 
-import { m } from "../../i18n/messages";
 import { cn } from "../../lib/utils";
 import { runtimePanelEnvironment } from "../../state/runtimePanels";
 import { useAtomCommand } from "../../state/use-atom-command";
@@ -145,6 +144,7 @@ export function RuntimePanelSection(props: {
 }) {
   const { environmentId, projectId, runtimeId, threadId, panel } = props;
   const gt = useGT();
+  const m = useMessages();
   const active = useRuntimePanelOnScreen(props.visible);
   const input = runtimePanelSubscriptionInput({ projectId, runtimeId, threadId, panel });
   const result = useAtomValue(
@@ -161,7 +161,7 @@ export function RuntimePanelSection(props: {
     ? (() => {
         const cause = Cause.squash(result.cause);
         return (
-          runtimePanelErrorText(cause) ??
+          runtimePanelErrorText(cause, m) ??
           thrownErrorMessage(cause, m) ??
           gt`Could not reach the panel`
         );
@@ -207,7 +207,7 @@ export function RuntimePanelSection(props: {
       if (isAtomCommandInterrupted(outcome)) return null;
       const failure = squashAtomCommandFailure(outcome);
       return (
-        runtimePanelErrorText(failure) ??
+        runtimePanelErrorText(failure, m) ??
         thrownErrorMessage(failure, m) ??
         m(msg("The action failed"))
       );
