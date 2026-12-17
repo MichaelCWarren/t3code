@@ -56,12 +56,12 @@ const isRecord = (value: unknown): value is Record<string, unknown> =>
   typeof value === "object" && value !== null && !Array.isArray(value);
 const stringOf = (value: unknown) => (typeof value === "string" ? value : undefined);
 
-/** Written values stay behind for the user to enter again; a plain reference comes along. */
+/** Written values stay behind for the user to enter again; a plain reference or "" comes along. */
 function variables(record: unknown, valuesToEnter: Array<string>, label = (name: string) => name) {
   if (!isRecord(record)) return [];
   return Object.entries(record).flatMap(([name, value]) => {
     if (typeof value !== "string") return [];
-    if (REFERENCE.test(value)) return [{ name, value, sensitive: false }];
+    if (value === "" || REFERENCE.test(value)) return [{ name, value, sensitive: false }];
     valuesToEnter.push(label(name));
     return [{ name, value: "", sensitive: true }];
   });
@@ -95,7 +95,8 @@ function jsonEntry(name: string, entry: unknown, project?: string): FoundMcpServ
   if (!isRecord(entry)) return undefined;
   const valuesToEnter: Array<string> = [];
   const dropped = Object.keys(entry).filter((key) => !JSON_ENTRY_KEYS.has(key));
-  const disabled = entry.disabled === true || entry.enabled === false;
+  // As in a pasted settings.json entry: `enabled` wins over `disabled` when both are set.
+  const disabled = "enabled" in entry ? entry.enabled === false : entry.disabled === true;
   const common = {
     valuesToEnter,
     dropped,
@@ -116,6 +117,8 @@ function jsonEntry(name: string, entry: unknown, project?: string): FoundMcpServ
   const url = stringOf(entry.url) ?? stringOf(entry.serverUrl) ?? stringOf(entry.httpUrl);
   if (url === undefined) return undefined;
   if (entry.type === "sse") return found(name, undefined, { ...common, unsupported: "sse" });
+  // Claude's WebSocket servers aren't HTTP ones, and T3 has no transport for them.
+  if (entry.type === "ws") return undefined;
   const headers = variables(entry.headers, valuesToEnter, (header) => `${header} header`);
   return found(name, { type: "http", url, headers }, common);
 }
@@ -184,10 +187,12 @@ export function parseCodexToml(text: string): ReadonlyArray<FoundMcpServer> {
     };
     // Names Codex passes through from its own environment, skipping unset ones: an empty default
     // keeps T3 from leaving the whole server out over one.
-    const passedThrough = (Array.isArray(entry.env_vars) ? entry.env_vars : []).flatMap(
-      (variable) =>
-        typeof variable === "string" ? [{ name: variable, value: `\${${variable}:-}` }] : [],
-    );
+    const passedThrough = (Array.isArray(entry.env_vars) ? entry.env_vars : []).flatMap((item) => {
+      // Codex also takes `{ name, source }`; T3 starts the server on its own host either way.
+      const variable =
+        typeof item === "string" ? item : isRecord(item) ? stringOf(item.name) : undefined;
+      return variable === undefined ? [] : [{ name: variable, value: `\${${variable}:-}` }];
+    });
     const command = stringOf(entry.command);
     if (command !== undefined) {
       const args = Array.isArray(entry.args)
@@ -290,6 +295,7 @@ const configFiles = Effect.gen(function* () {
   const path = yield* Path.Path;
   const home = yield* HostProcess.HomeDirectory;
   const env = yield* HostProcess.Environment;
+<<<<<<< HEAD
   return AGENT_CONFIG_FILES.map(({ dirVariable, dir, file, ...config }): ConfigFile => {
     const set = dirVariable === undefined ? undefined : env[dirVariable]?.trim();
     const hostDir = set === undefined || set.length === 0 ? path.join(home, dir) : set;
@@ -300,6 +306,51 @@ const configFiles = Effect.gen(function* () {
       runtimePath: `${dirVariable === undefined ? runtimeDir : `\${${dirVariable}:-${runtimeDir}}`}/${file}`,
     };
   });
+=======
+  const dir = (variable: string, fallback: string) => {
+    const value = env[variable]?.trim();
+    return value === undefined || value.length === 0 ? path.join(home, fallback) : value;
+  };
+  return [
+    {
+      agent: "Claude",
+      driver: ProviderDriverKind.make("claudeAgent"),
+      path: path.join(dir("CLAUDE_CONFIG_DIR", ""), ".claude.json"),
+      parse: parseClaudeJson,
+    },
+    {
+      agent: "Codex",
+      driver: ProviderDriverKind.make("codex"),
+      path: path.join(dir("CODEX_HOME", ".codex"), "config.toml"),
+      parse: parseCodexToml,
+    },
+    {
+      agent: "Grok Build",
+      driver: ProviderDriverKind.make("cursor"),
+      // CURSOR_CONFIG_DIR moves only Cursor's cli-config.json; it loads MCP servers from here.
+      path: path.join(home, ".cursor", "mcp.json"),
+      parse: parseMcpServersJson,
+    },
+    {
+      agent: "Kiro",
+      driver: ProviderDriverKind.make("kiro"),
+      path: path.join(home, ".kiro", "settings", "mcp.json"),
+      parse: parseMcpServersJson,
+    },
+    {
+      agent: "Antigravity",
+      driver: ProviderDriverKind.make("antigravity"),
+      path: path.join(home, ".gemini", "antigravity", "mcp_config.json"),
+      parse: parseMcpServersJson,
+    },
+    {
+      agent: "fx",
+      driver: ProviderDriverKind.make("fx"),
+      path: path.join(dir("FX_HOME", ".fx"), "mcp.json"),
+      parse: parseMcpServersJson,
+    },
+  ] satisfies ReadonlyArray<ConfigFile>;
+>>>>>>> refs/upstream-tags/v0.1.17-nightly.20261217.6373^{commit}
 });
 
 /** Two files name the same server when everything T3 would save matches. */
