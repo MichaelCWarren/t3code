@@ -52,8 +52,8 @@ import {
   readEnvironmentServerConfig,
   readEnvironmentServerConfigLoaded,
   readEnvironmentSupportsAutoSettleOptOut,
+  readProjects,
   readThreadShell,
-  useProjects,
 } from "../state/entities";
 import { useForkThread } from "./useForkThread";
 import { usePrimaryEnvironmentId } from "../state/environments";
@@ -95,15 +95,13 @@ export function useThreadActionMenu(input: {
   const m = useMessages();
   const { threadRef, projectCwd, onStartRename, onFind, canShareWithGuest, shortcutLabel } = input;
   const router = useRouter();
+<<<<<<< HEAD
   const forkThread = useForkThread();
   const projects = useProjects();
+=======
+>>>>>>> refs/upstream-tags/v0.1.17-nightly.20261217.6373^{commit}
   const primaryEnvironmentId = usePrimaryEnvironmentId();
   const projectGroupingSettings = useClientSettings(selectProjectGroupingSettings);
-  const logicalProjectKeyByPhysicalKey = buildPhysicalToLogicalProjectKeyMap({
-    projects,
-    settings: projectGroupingSettings,
-    primaryEnvironmentId,
-  });
   const {
     settleThread,
     unsettleThread,
@@ -182,7 +180,7 @@ export function useThreadActionMenu(input: {
         canSnoozeNow: canSnooze(thread, { now: now.toISOString() }),
         isRegeneratingTitle,
         isRunning: !threadRuntimeCanArchive(thread.runtime),
-        hasCompletedRun: canMarkLatestRunUnread(thread.latestRun),
+        hasCompletedRun: canMarkLatestRunUnread(thread.latestRun, thread.source),
         supports,
         snoozePresets,
         canShareWithGuest,
@@ -271,11 +269,17 @@ export function useThreadActionMenu(input: {
           });
           return;
         case "project-settings": {
+          const projects = readProjects();
           const project = projects.find(
             (candidate) =>
               candidate.environmentId === thread.environmentId && candidate.id === thread.projectId,
           );
           if (!project) return;
+          const logicalProjectKeyByPhysicalKey = buildPhysicalToLogicalProjectKeyMap({
+            projects,
+            settings: projectGroupingSettings,
+            primaryEnvironmentId,
+          });
           const projectKey =
             logicalProjectKeyByPhysicalKey.get(derivePhysicalProjectKey(project)) ??
             deriveLogicalProjectKeyFromSettings(project, projectGroupingSettings);
