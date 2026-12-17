@@ -96,6 +96,7 @@ import * as WindowsProcessTable from "../process/windowsProcessTable.ts";
 import * as PortScanner from "../preview/PortScanner.ts";
 import * as NativeTelemetryClient from "../resourceTelemetry/NativeTelemetryClient.ts";
 import { terminalOutputStream } from "./OutputProtocol.ts";
+import { resolveShellKind, waitsForShellReadiness, watchShellReadiness } from "./ShellReadiness.ts";
 import * as PtyAdapter from "@t3tools/shared/PtyAdapter";
 import { HOST_RUNTIME_KEY } from "../projectRuntimes/runtimeExec.ts";
 import {
@@ -4262,7 +4263,7 @@ export const makeWithOptions = Effect.fn("TerminalManager.makeWithOptions")(func
       ),
     );
 
-  const open: TerminalManager["Service"]["open"] = (input, options) =>
+  const openSession: TerminalManager["Service"]["open"] = (input, options) =>
     withThreadLock(
       input.threadId,
       resolveLaunchInputEnvironment(input).pipe(
@@ -4274,6 +4275,48 @@ export const makeWithOptions = Effect.fn("TerminalManager.makeWithOptions")(func
           : (effect) => effect,
       ),
     );
+
+  // An rc-file prompt can swallow input typed while a new shell starts, so wait as setup scripts do.
+  const openWithInitialInput = Effect.fn("terminal.openWithInitialInput")(function* (
+    input: TerminalOpenInput,
+    initialInput: string,
+    options?: { readonly closeOnInterrupt?: boolean },
+  ) {
+    const target = { threadId: input.threadId, terminalId: input.terminalId };
+    const readiness = yield* watchShellReadiness(subscribe, target);
+    const existing = yield* getSession(input.threadId, input.terminalId);
+    const runningPid =
+      Option.isSome(existing) && existing.value.status === "running" ? existing.value.pid : null;
+    const opened = yield* openSession(input, options).pipe(
+      Effect.onError(() => Effect.sync(readiness.unsubscribe)),
+    );
+    const pid = opened.pid;
+    if (pid === null) {
+      readiness.unsubscribe();
+      return opened;
+    }
+    const shell = yield* getShell(target).pipe(Effect.orElseSucceed(() => null));
+    const waits =
+      pid !== runningPid && waitsForShellReadiness(shell === null ? null : resolveShellKind(shell));
+    yield* (waits ? readiness.wait : Effect.succeed("ready" as const)).pipe(
+      Effect.flatMap((state) =>
+        state === "exited"
+          ? Effect.void
+          : write({ ...target, data: initialInput, expectedPid: pid }),
+      ),
+      Effect.catchCause((cause) =>
+        Effect.logWarning("terminal initial input was not written", { ...target, cause }),
+      ),
+      Effect.ensuring(Effect.sync(readiness.unsubscribe)),
+      Effect.forkIn(workerScope),
+    );
+    return opened;
+  });
+
+  const open: TerminalManager["Service"]["open"] = (input, options) =>
+    input.initialInput === undefined
+      ? openSession(input, options)
+      : openWithInitialInput(input, input.initialInput, options);
 
   const getShell = Effect.fn("terminal.getShell")(function* (input: TerminalObserveInput) {
     const session = yield* requireSession(input.threadId, input.terminalId);

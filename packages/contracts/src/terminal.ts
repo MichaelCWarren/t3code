@@ -245,6 +245,9 @@ const TerminalSessionInput = Schema.Struct({
 });
 export type TerminalSessionInput = typeof TerminalSessionInput.Encoded;
 
+/** Longest `data` one `terminal.write` carries, in UTF-16 code units. */
+export const TERMINAL_WRITE_MAX_LENGTH = 65_536;
+
 export const TerminalOpenInput = Schema.Struct({
   ...TerminalSessionInput.fields,
   cwd: TrimmedNonEmptyStringSchema,
@@ -254,6 +257,11 @@ export const TerminalOpenInput = Schema.Struct({
   env: Schema.optional(TerminalEnvSchema),
   providerInstanceId: Schema.optional(ProviderInstanceId),
   stopOnSettle: Schema.optional(Schema.Boolean),
+  // Typed once a newly started shell reads input, or at once into one already running.
+  // Older servers drop it; check the `terminalInitialInput` capability before sending it.
+  initialInput: Schema.optionalKey(
+    Schema.String.check(Schema.isMaxLength(TERMINAL_WRITE_MAX_LENGTH)),
+  ),
 });
 export type TerminalOpenInput = typeof TerminalOpenInput.Type;
 
@@ -283,9 +291,6 @@ export const TerminalAttachInput = Schema.Struct({
   resume: Schema.optional(Schema.Boolean),
 });
 export type TerminalAttachInput = typeof TerminalAttachInput.Type;
-
-/** Longest `data` one `terminal.write` carries, in UTF-16 code units. */
-export const TERMINAL_WRITE_MAX_LENGTH = 65_536;
 
 export const TERMINAL_BRACKETED_PASTE_START = "\x1b[200~";
 export const TERMINAL_BRACKETED_PASTE_END = "\x1b[201~";

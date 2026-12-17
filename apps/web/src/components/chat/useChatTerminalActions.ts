@@ -19,6 +19,7 @@ import {
   type ProjectScript,
   type ScopedThreadRef,
   type ThreadId,
+  TERMINAL_WRITE_MAX_LENGTH,
 } from "@t3tools/contracts";
 import { projectScriptTerminalInput } from "@t3tools/shared/projectScripts";
 import { type SetStateAction } from "react";
@@ -55,6 +56,8 @@ import {
 } from "../ChatView.logic";
 import { useLocalStorage } from "~/hooks/useLocalStorage";
 import { previewEnvironment } from "../../state/preview";
+import { environmentPresentations } from "../../state/presentation";
+import { appAtomRegistry } from "../../rpc/atomRegistry";
 import { readEnvironmentScope } from "../../state/session";
 import { useAtomCommand } from "../../state/use-atom-command";
 import type { ChatShortcutCommands } from "./useChatShortcuts";
@@ -257,6 +260,17 @@ export function useChatTerminalActions(input: ChatTerminalActionsInput) {
     if (!activeThreadRef) {
       return;
     }
+    const commandInput =
+      options?.shellHistory === "preserve"
+        ? `${script.command}\r`
+        : projectScriptTerminalInput(script.command);
+    // The server holds the command until a new shell reads input; older servers drop it, so
+    // they still get the write that follows the open.
+    const serverTypesCommand =
+      commandInput.length <= TERMINAL_WRITE_MAX_LENGTH &&
+      appAtomRegistry
+        .get(environmentPresentations.serverConfigsAtom)
+        .get(activeThreadRef.environmentId)?.environment.capabilities.terminalInitialInput === true;
 
     const launched = terminalActions.launchTerminal({
       // The drawer opens with the target already placed: opening it empty would claim
@@ -272,6 +286,7 @@ export function useChatTerminalActions(input: ChatTerminalActionsInput) {
       stopOnSettle: script.stopOnSettle ?? false,
       ...(script.runOnHost ? { host: true } : {}),
       ...(options?.env ? { extraEnv: options.env } : {}),
+      ...(serverTypesCommand ? { initialInput: commandInput } : {}),
     });
     if (!launched) return;
     const targetTerminalId = launched.terminalId;
@@ -288,22 +303,20 @@ export function useChatTerminalActions(input: ChatTerminalActionsInput) {
       return;
     }
 
-    const writeResult = await terminalActions.writeToTerminal(
-      targetTerminalId,
-      options?.shellHistory === "preserve"
-        ? `${script.command}\r`
-        : projectScriptTerminalInput(script.command),
-    );
-    if (!writeResult) return;
-    if (writeResult._tag === "Failure") {
-      if (!isAtomCommandInterrupted(writeResult)) {
-        const error = squashAtomCommandFailure(writeResult);
-        setThreadError(
-          activeThreadId,
-          thrownErrorMessage(error, m) ?? m(msg`Failed to run script "${{ name: script.name }}".`),
-        );
+    if (!serverTypesCommand) {
+      const writeResult = await terminalActions.writeToTerminal(targetTerminalId, commandInput);
+      if (!writeResult) return;
+      if (writeResult._tag === "Failure") {
+        if (!isAtomCommandInterrupted(writeResult)) {
+          const error = squashAtomCommandFailure(writeResult);
+          setThreadError(
+            activeThreadId,
+            thrownErrorMessage(error, m) ??
+              m(msg`Failed to run script "${{ name: script.name }}".`),
+          );
+        }
+        return;
       }
-      return;
     }
     if (
       script.autoOpenPreview &&

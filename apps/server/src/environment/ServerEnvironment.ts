@@ -245,6 +245,7 @@ export const make = Effect.gen(function* () {
       requiredWorktreeBootstrap: true,
       worktreeLaunchWithoutBaseRef: true,
       threadSettlement: true,
+      terminalInitialInput: true,
       threadAutoSettlement: true,
       storageCleanup: true,
       storageCleanupRun: true,
