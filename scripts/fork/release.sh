@@ -4,7 +4,7 @@
 #
 #   scripts/fork/release.sh [ref]        On the Mac. Runs every step below, the Linux ones through `dev exec`.
 #   scripts/fork/release.sh linux [ref]  In the dev container. Picks the version, writes the notes, builds the JS
-#                                        bundle and the CLI archive.
+#                                        bundle and the CLI archive. Node downloads like the mac step's.
 #   scripts/fork/release.sh mac          On the Mac. Packages and signs that bundle as the DMG. Node, pnpm, and Rust
 #                                        download into ~/.cache/t3code-fork-release (FORK_TOOLCHAIN_DIR) and stay there.
 #   scripts/fork/release.sh publish      Anywhere gh is signed in. Creates the release and points the update feed at it.
@@ -57,26 +57,37 @@ install_build_deps() {
   fi
 }
 
-# Node, pnpm, and Rust for the Mac build, at the versions the release commit pins. Everything,
-# download caches included, stays in $toolchain and only this script's PATH sees it, so deleting
-# that folder removes it all.
-use_mac_toolchain() {
-  local package_json="$1" node_version pnpm_version node_name expected
-  node_version="$(sed -n 's/^ *"node": *"\([0-9.]*\)".*/\1/p' "$package_json" | head -n 1)"
-  pnpm_version="$(sed -n 's/^ *"packageManager": *"pnpm@\([0-9.]*\)".*/\1/p' "$package_json")"
-  [ -n "$node_version" ] && [ -n "$pnpm_version" ] || die "Could not read the Node or pnpm version from $package_json."
-  mkdir -p "$toolchain/cache"
-
-  node_name="node-v$node_version-darwin-arm64"
+# The Node the release commit pins, because build-exe refuses any other. It stays in $toolchain and
+# only this script's PATH sees it.
+use_pinned_node() {
+  local node_version os node_name
+  node_version="$(sed -n 's/^ *"node": *"\([0-9.]*\)".*/\1/p' "$1" | head -n 1)"
+  [ -n "$node_version" ] || die "Could not read the Node version from $1."
+  case "$(uname -s)" in Darwin) os=darwin ;; *) os=linux ;; esac
+  node_name="node-v$node_version-$os-arm64"
+  mkdir -p "$toolchain"
   if [ ! -x "$toolchain/$node_name/bin/node" ]; then
     step "Downloading Node $node_version into $toolchain"
     curl -fsSL --retry 3 -o "$toolchain/$node_name.tar.gz" "https://nodejs.org/dist/v$node_version/$node_name.tar.gz"
     curl -fsSL --retry 3 "https://nodejs.org/dist/v$node_version/SHASUMS256.txt" | grep " $node_name.tar.gz\$" |
-      (cd "$toolchain" && shasum -a 256 -c -) || die "The Node download failed its checksum."
+      (cd "$toolchain" && sha256 -c -) || die "The Node download failed its checksum."
     tar -xzf "$toolchain/$node_name.tar.gz" -C "$toolchain"
     rm -f "$toolchain/$node_name.tar.gz"
   fi
   export PATH="$toolchain/$node_name/bin:$PATH"
+  # usher's node shim runs the next node on PATH, so it goes back in front to keep builds in the queue.
+  if [ -d /mnt/usher/shims ]; then export PATH="/mnt/usher/shims:$PATH"; fi
+}
+
+# Node, pnpm, and Rust for the Mac build, at the versions the release commit pins. Everything,
+# download caches included, stays in $toolchain and only this script's PATH sees it, so deleting
+# that folder removes it all.
+use_mac_toolchain() {
+  local package_json="$1" pnpm_version expected
+  pnpm_version="$(sed -n 's/^ *"packageManager": *"pnpm@\([0-9.]*\)".*/\1/p' "$package_json")"
+  [ -n "$pnpm_version" ] || die "Could not read the pnpm version from $package_json."
+  mkdir -p "$toolchain/cache"
+  use_pinned_node "$package_json"
   export npm_config_cache="$toolchain/cache/npm"
 
   if [ ! -x "$toolchain/pnpm-$pnpm_version/bin/pnpm" ]; then
@@ -140,6 +151,7 @@ build_linux() {
 
   step "Preparing $wt at $sha"
   reset_worktree "$wt" "$sha"
+  use_pinned_node "$wt/package.json"
   install_build_deps "$wt"
 
   local version tag name upstream_tag
