@@ -5,6 +5,7 @@ import {
   EnvironmentId,
   PROJECT_RUNTIME_PRESETS,
   ProjectId,
+  RUNTIME_DROP_COPY_MAX_BYTES,
   RuntimeCommandError,
   RuntimeMissingError,
   RuntimeStartNotApprovedError,
@@ -33,6 +34,7 @@ import * as Scope from "effect/Scope";
 import type * as SqlClient from "effect/sql/SqlClient";
 import * as Stream from "effect/Stream";
 import * as TestClock from "effect/testing/TestClock";
+import { removeDroppedCopies } from "../attachmentStore.ts";
 import * as ServerConfig from "../config.ts";
 import { ServerEnvironment } from "../environment/ServerEnvironment.ts";
 import * as SqlitePersistence from "../persistence/Sqlite.ts";
@@ -130,6 +132,7 @@ const scenario = <A, E>(
       ports?: string;
     };
     readonly exec?: Partial<ProjectRuntimeConfig["exec"]>;
+    readonly pathMap?: (dir: string) => NonNullable<ProjectRuntimeConfig["pathMap"]>;
     readonly resolution?: (runtime: ProjectRuntimeConfig) => ProjectRuntimeResolution;
     /** The runtime user's home, under the scenario folder. */
     readonly runtimeHome?: string;
@@ -178,6 +181,7 @@ const scenario = <A, E>(
       start: { args: sh(commands.start ?? defaultStart(dir)) },
       stop: { args: sh(commands.stop ?? defaultStop(dir)) },
       ...(commands.ports === undefined ? {} : { ports: { args: sh(commands.ports) } }),
+      ...(options.pathMap === undefined ? {} : { pathMap: options.pathMap(dir) }),
       exec: {
         args: countingExecArgs(
           dir,
@@ -1781,6 +1785,263 @@ it.live("a stopped runtime reads no listeners", () =>
       assert.deepEqual(yield* service.forwardedPorts, []);
       assert.equal(yield* count("listens"), 0);
       assert.deepEqual(forwardedPorts, []);
+    }),
+  ),
+);
+
+const dropInput = (paths: ReadonlyArray<string>, threadId = messageThreadId) => ({
+  projectId,
+  threadId,
+  paths,
+});
+
+const writeFiles = (files: Readonly<Record<string, string>>) =>
+  Effect.gen(function* () {
+    const fs = yield* FileSystem.FileSystem;
+    const path = yield* Path.Path;
+    for (const [file, text] of Object.entries(files)) {
+      yield* fs.makeDirectory(path.dirname(file), { recursive: true });
+      yield* fs.writeFileString(file, text);
+    }
+  });
+
+it.live(
+  "resolveDropPaths returns paths unchanged for a host thread or when agents run on the host",
+  () =>
+    Effect.gen(function* () {
+      const unchangedIn = (
+        options: Pick<Parameters<typeof scenario>[0], "resolution">,
+        threadId: ThreadId,
+      ) =>
+        scenario({ running: true, ...options }, ({ dir, service, count }) =>
+          Effect.gen(function* () {
+            const outside = `${dir}/outside/a.txt`;
+            yield* writeFiles({ [outside]: "a" });
+            yield* service.check(projectId);
+            const before = yield* count("checks");
+            const results = yield* service.resolveDropPaths(dropInput([outside], threadId));
+            assert.deepEqual(results, [{ _tag: "Mapped", hostPath: outside, path: outside }]);
+            assert.equal(yield* count("checks"), before);
+          }),
+        );
+      yield* unchangedIn({}, hostThreadId);
+      yield* unchangedIn(
+        {
+          resolution: (runtime) => ({
+            kind: "runtime",
+            source: "chosen",
+            runtimeId,
+            runtime: { ...runtime, routes: { agents: false } },
+          }),
+        },
+        messageThreadId,
+      );
+    }),
+);
+
+it.live("resolveDropPaths maps the project root and attachments without an exec", () =>
+  scenario(
+    { running: true, pathMap: (dir) => [{ hostPath: `${dir}/app`, runtimePath: "/workspace" }] },
+    ({ dir, service, count }) =>
+      Effect.gen(function* () {
+        const serverConfig = yield* ServerConfig.ServerConfig;
+        const attachment = `${serverConfig.attachmentsDir}/a.png`;
+        yield* service.check(projectId);
+        const before = yield* count("checks");
+        const results = yield* service.resolveDropPaths(
+          dropInput([`${dir}/app/src/a.ts`, attachment]),
+        );
+        assert.deepEqual(results, [
+          { _tag: "Mapped", hostPath: `${dir}/app/src/a.ts`, path: "/workspace/src/a.ts" },
+          { _tag: "Mapped", hostPath: attachment, path: attachment },
+        ]);
+        assert.equal(yield* count("checks"), before);
+      }),
+  ),
+);
+
+it.live("resolveDropPaths probes every outside path with one exec", () =>
+  scenario({ running: true }, ({ dir, service, count }) =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem;
+      const paths = [`${dir}/outside/a.txt`, `${dir}/outside/b.txt`, `${dir}/outside/folder`];
+      yield* writeFiles({ [paths[0]!]: "a", [paths[1]!]: "bb" });
+      yield* fs.makeDirectory(paths[2]!, { recursive: true });
+      yield* service.check(projectId);
+      const before = yield* count("checks");
+      const results = yield* service.resolveDropPaths(dropInput(paths));
+      assert.deepEqual(
+        results,
+        paths.map((hostPath) => ({ _tag: "Mapped", hostPath, path: hostPath })),
+      );
+      assert.equal((yield* count("checks")) - before, 1);
+    }),
+  ),
+);
+
+it.live("resolveDropPaths copies a file the runtime sees at a different size", () =>
+  scenario(
+    {
+      running: true,
+      pathMap: (dir) => [{ hostPath: `${dir}/outside`, runtimePath: `${dir}/view` }],
+    },
+    ({ dir, service }) =>
+      Effect.gen(function* () {
+        const host = `${dir}/outside/f.txt`;
+        yield* writeFiles({ [host]: "aaaa", [`${dir}/view/f.txt`]: "bb" });
+        yield* service.check(projectId);
+        const [first] = yield* service.resolveDropPaths(dropInput([host]));
+        assert.equal(first?._tag, "Copied");
+        yield* writeFiles({ [`${dir}/view/f.txt`]: "aaaa" });
+        const [second] = yield* service.resolveDropPaths(dropInput([host]));
+        assert.deepEqual(second, { _tag: "Mapped", hostPath: host, path: `${dir}/view/f.txt` });
+      }),
+  ),
+);
+
+it.live("resolveDropPaths copies unseen files and folders into the thread's staging folder", () =>
+  scenario(
+    {
+      running: true,
+      pathMap: (dir) => [{ hostPath: `${dir}/outside`, runtimePath: "/t3-drop-missing/outside" }],
+    },
+    ({ dir, service }) =>
+      Effect.gen(function* () {
+        const fs = yield* FileSystem.FileSystem;
+        const serverConfig = yield* ServerConfig.ServerConfig;
+        const report = `${dir}/outside/report.txt`;
+        yield* writeFiles({
+          [report]: "report bytes",
+          [`${dir}/outside/docs/deep/n.txt`]: "nested",
+        });
+        yield* fs.makeDirectory(`${dir}/outside/sub`, { recursive: true });
+        const readOnly = `${dir}/outside/docs/deep`;
+        yield* fs.chmod(readOnly, 0o555);
+        yield* Effect.addFinalizer(() => fs.chmod(readOnly, 0o755).pipe(Effect.ignore));
+        yield* service.check(projectId);
+        const stagingPrefix = `${serverConfig.attachmentsDir}/dropped/thread-a/`;
+        const copiedPath = (
+          result: { readonly _tag: string; readonly path?: string } | undefined,
+        ) => {
+          assert.equal(result?._tag, "Copied");
+          assert.isTrue(result?.path?.startsWith(stagingPrefix));
+          return result?.path ?? "";
+        };
+
+        const [one] = yield* service.resolveDropPaths(dropInput([report]));
+        const [two] = yield* service.resolveDropPaths(dropInput([report]));
+        const [folder] = yield* service.resolveDropPaths(dropInput([`${dir}/outside/docs`]));
+        const [dotted] = yield* service.resolveDropPaths(dropInput([`${dir}/outside/sub/..`]));
+
+        const first = copiedPath(one);
+        const second = copiedPath(two);
+        assert.match(first.slice(stagingPrefix.length), /^[^/]+\/report\.txt$/);
+        assert.notEqual(first, second);
+        assert.equal(yield* fs.readFileString(first), "report bytes");
+        assert.equal(yield* fs.readFileString(second), "report bytes");
+        assert.equal(yield* fs.readFileString(`${copiedPath(folder)}/deep/n.txt`), "nested");
+        assert.match(copiedPath(dotted).slice(stagingPrefix.length), /^[^/]+\/outside$/);
+        assert.equal((yield* fs.stat(`${copiedPath(folder)}/deep`)).mode & 0o777, 0o555);
+        yield* removeDroppedCopies(fs, {
+          attachmentsDir: serverConfig.attachmentsDir,
+          threadId: "thread-a",
+        });
+        assert.isFalse(yield* fs.exists(stagingPrefix));
+      }),
+  ),
+);
+
+it.live("resolveDropPaths starts a stopped runtime, then probes", () =>
+  scenario({}, ({ dir, service, count }) =>
+    Effect.gen(function* () {
+      const file = `${dir}/outside/a.txt`;
+      yield* writeFiles({ [file]: "a" });
+      const [result] = yield* service.resolveDropPaths(dropInput([file]));
+      assert.deepEqual(result, { _tag: "Mapped", hostPath: file, path: file });
+      assert.equal(yield* count("starts"), 1);
+    }),
+  ),
+);
+
+it.live("resolveDropPaths copies when the runtime fails to start", () =>
+  scenario(
+    { commands: (dir) => ({ start: `echo x >> ${dir}/starts; exit 1` }) },
+    ({ dir, service, count }) =>
+      Effect.gen(function* () {
+        const file = `${dir}/outside/a.txt`;
+        yield* writeFiles({ [file]: "a" });
+        const [result] = yield* service.resolveDropPaths(dropInput([file]));
+        assert.equal(result?._tag, "Copied");
+        assert.equal(yield* count("starts"), 1);
+        assert.equal(yield* count("checks"), 0);
+      }),
+  ),
+);
+
+it.live("resolveDropPaths leaves a stopped runtime alone when every path is shared", () =>
+  scenario({}, ({ dir, service, count }) =>
+    Effect.gen(function* () {
+      const inProject = `${dir}/app/a.txt`;
+      const [result] = yield* service.resolveDropPaths(dropInput([inProject]));
+      assert.deepEqual(result, { _tag: "Mapped", hostPath: inProject, path: inProject });
+      assert.equal(yield* count("starts"), 0);
+    }),
+  ),
+);
+
+it.live("resolveDropPaths copies when the probe fails and leaves the state running", () =>
+  scenario(
+    {
+      running: true,
+      exec: { args: sh(`case "$*" in *t3-drop-probe*) exit 3;; esac; exec "$@"`) },
+    },
+    ({ dir, service }) =>
+      Effect.gen(function* () {
+        const path = yield* Path.Path;
+        const file = `${dir}/outside/a.txt`;
+        yield* writeFiles({ [file]: "a" });
+        yield* service.check(projectId);
+        const [result] = yield* service.resolveDropPaths(dropInput([file]));
+        assert.equal(result?._tag, "Copied");
+        assert.equal(yield* service.runState(runtimeId, path.join(dir, "app")), "running");
+      }),
+  ),
+);
+
+it.live("resolveDropPaths refuses an item over 1 GB without writing", () =>
+  scenario(
+    {
+      running: true,
+      pathMap: (dir) => [{ hostPath: `${dir}/outside`, runtimePath: "/t3-drop-missing/outside" }],
+    },
+    ({ dir, service }) =>
+      Effect.gen(function* () {
+        const fs = yield* FileSystem.FileSystem;
+        const serverConfig = yield* ServerConfig.ServerConfig;
+        const big = `${dir}/outside/big.bin`;
+        const folderBig = `${dir}/outside/folder/big.bin`;
+        yield* fs.makeDirectory(`${dir}/outside/folder`, { recursive: true });
+        for (const file of [big, folderBig]) {
+          yield* fs.writeFileString(file, "");
+          yield* fs.truncate(file, RUNTIME_DROP_COPY_MAX_BYTES + 1);
+        }
+        yield* service.check(projectId);
+        const results = yield* service.resolveDropPaths(dropInput([big, `${dir}/outside/folder`]));
+        assert.deepEqual(
+          results.map((result) => result._tag),
+          ["TooLarge", "TooLarge"],
+        );
+        assert.isFalse(yield* fs.exists(`${serverConfig.attachmentsDir}/dropped`));
+      }),
+  ),
+);
+
+it.live("resolveDropPaths reports a missing host path as failed", () =>
+  scenario({ running: true }, ({ dir, service }) =>
+    Effect.gen(function* () {
+      const [result] = yield* service.resolveDropPaths(dropInput([`${dir}/outside/gone.txt`]));
+      assert.equal(result?._tag, "Failed");
+      assert.include(result?._tag === "Failed" ? result.message : "", "gone.txt");
     }),
   ),
 );

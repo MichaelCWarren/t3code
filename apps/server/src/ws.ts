@@ -3841,6 +3841,7 @@ export const layerWsRpc = (
         [WS_METHODS.runtimesStop]: (input) => runtimes.stop(input.projectId, "person"),
         [WS_METHODS.runtimesCancelStart]: (input) => runtimes.cancelStart(input.projectId),
         [WS_METHODS.runtimesCheck]: (input) => runtimes.check(input.projectId),
+        [WS_METHODS.runtimesResolveDropPaths]: (input) => runtimes.resolveDropPaths(input),
         [WS_METHODS.subscribeRuntimePanel]: (input) => runtimePanels.stream(input),
         [WS_METHODS.subscribeRuntimePanelCounts]: (input) => runtimePanels.streamCounts(input),
         [WS_METHODS.runtimePanelRunAction]: (input) => runtimePanels.runAction(input),

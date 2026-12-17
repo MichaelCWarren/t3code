@@ -4,6 +4,9 @@ import * as NodeFS from "node:fs";
 import * as NodePath from "node:path";
 import * as Effect from "effect/Effect";
 import type * as FileSystem from "effect/FileSystem";
+import * as Option from "effect/Option";
+import type { PlatformError } from "effect/PlatformError";
+import * as Semaphore from "effect/Semaphore";
 
 import type { ChatAttachment } from "@t3tools/contracts";
 import {
@@ -31,7 +34,9 @@ const ATTACHMENT_ID_PATTERN = new RegExp(
 
 export const PENDING_ATTACHMENT_THREAD_SEGMENT = "pending";
 const PENDING_ATTACHMENT_MAX_AGE_MS = 24 * 60 * 60 * 1000;
+const DROPPED_COPIES_MAX_AGE_MS = 7 * 24 * 60 * 60 * 1000;
 const PARTIAL_UPLOAD_MAX_AGE_MS = 60 * 60 * 1000;
+const DROPPED_COPIES_DIR = "dropped";
 
 export function toSafeThreadAttachmentSegment(threadId: string): string | null {
   const segment = threadId
@@ -46,6 +51,20 @@ export function toSafeThreadAttachmentSegment(threadId: string): string | null {
     return null;
   }
   return segment === PENDING_ATTACHMENT_THREAD_SEGMENT ? "_pending" : segment;
+}
+
+// shortcut: thread ids differing only by case, punctuation or past 80 chars share a staging folder and are deleted together, move to a hashed segment if thread ids stop being UUID-style.
+export function droppedCopiesThreadDir(input: {
+  readonly attachmentsDir: string;
+  readonly threadId: string;
+}): string | null {
+  const segment = toSafeThreadAttachmentSegment(input.threadId);
+  return segment === null
+    ? null
+    : resolveAttachmentRelativePath({
+        attachmentsDir: input.attachmentsDir,
+        relativePath: `${DROPPED_COPIES_DIR}/${segment}`,
+      });
 }
 
 export function attachmentFileExtension(fileName: string): string {
@@ -191,6 +210,55 @@ export const removeAttachmentFiles = Effect.fn("AttachmentStore.removeAttachment
   );
 });
 
+// The realPath guard stops a symlink the runtime planted in the mounted attachments dir from pointing removal outside it.
+export const removeDroppedCopies = Effect.fn("AttachmentStore.removeDroppedCopies")(function* (
+  fileSystem: FileSystem.FileSystem,
+  input: { readonly attachmentsDir: string; readonly threadId: string },
+) {
+  const threadDir = droppedCopiesThreadDir(input);
+  if (threadDir === null || !(yield* fileSystem.exists(threadDir))) {
+    return;
+  }
+  const realRoot = yield* fileSystem.realPath(input.attachmentsDir);
+  const expectedThreadDir = NodePath.join(
+    realRoot,
+    DROPPED_COPIES_DIR,
+    NodePath.basename(threadDir),
+  );
+  if ((yield* fileSystem.realPath(threadDir)) !== expectedThreadDir) {
+    yield* Effect.logWarning("Skipped removing dropped copies outside the attachments folder.", {
+      threadDir,
+    });
+    return;
+  }
+  yield* removeStagedTree(fileSystem, threadDir);
+});
+
+// Anything can leave part of a copy read-only after staging: `copy` keeps source modes, and agents and runtimes write into it.
+export const removeStagedTree = Effect.fn("AttachmentStore.removeStagedTree")(function* (
+  fileSystem: FileSystem.FileSystem,
+  root: string,
+) {
+  yield* addOwnerAccessToFolders(fileSystem, root).pipe(Effect.ignore);
+  yield* fileSystem.remove(root, { recursive: true, force: true });
+});
+
+const addOwnerAccessToFolders = Effect.fn("AttachmentStore.addOwnerAccessToFolders")(function* (
+  fileSystem: FileSystem.FileSystem,
+  path: string,
+): Effect.fn.Return<void, PlatformError> {
+  const info = yield* fileSystem.lstat(path);
+  if (info.type !== "Directory") return;
+  yield* fileSystem.chmod(path, info.mode | 0o700);
+  for (const entry of yield* fileSystem.readDirectoryEntries(path)) {
+    if (entry.type === "Directory") {
+      yield* addOwnerAccessToFolders(fileSystem, NodePath.join(path, entry.name)).pipe(
+        Effect.ignore,
+      );
+    }
+  }
+});
+
 export function resolveAttachmentPathById(input: {
   readonly attachmentsDir: string;
   readonly attachmentId: string;
@@ -320,6 +388,56 @@ export function sweepStalePendingAttachments(input: {
 
   return { deleted };
 }
+
+// Startup and every drop that tries a copy both start a sweep; a second one at once only repeats the work.
+const droppedCopiesSweep = Semaphore.makeUnsafe(1);
+
+// Symlinks are never followed: entries are typed by lstat and removal unlinks a link itself, so a planted link cannot reach outside the root.
+export const sweepStaleDroppedCopies = Effect.fn("AttachmentStore.sweepStaleDroppedCopies")(
+  function* (
+    fileSystem: FileSystem.FileSystem,
+    input: { readonly attachmentsDir: string; readonly nowMs: number },
+  ) {
+    const root = NodePath.join(input.attachmentsDir, DROPPED_COPIES_DIR);
+    const rootIsFolder = yield* fileSystem.lstat(root).pipe(
+      Effect.map((info) => info.type === "Directory"),
+      Effect.orElseSucceed(() => false),
+    );
+    const segments = rootIsFolder
+      ? yield* fileSystem.readDirectoryEntries(root).pipe(Effect.orElseSucceed(() => []))
+      : [];
+
+    let deleted = 0;
+    for (const segment of segments) {
+      if (segment.type !== "Directory") continue;
+      const threadDir = NodePath.join(root, segment.name);
+      for (const entry of yield* fileSystem
+        .readDirectory(threadDir)
+        .pipe(Effect.orElseSucceed(() => []))) {
+        const entryPath = NodePath.join(threadDir, entry);
+        const removed = yield* fileSystem.lstat(entryPath).pipe(
+          Effect.flatMap((info) =>
+            Option.exists(
+              info.mtime,
+              (mtime) => input.nowMs - mtime.getTime() > DROPPED_COPIES_MAX_AGE_MS,
+            )
+              ? removeStagedTree(fileSystem, entryPath).pipe(Effect.as(true))
+              : Effect.succeed(false),
+          ),
+          Effect.orElseSucceed(() => false),
+        );
+        if (removed) deleted += 1;
+      }
+      // A folder that still holds copies fails as not empty and stays.
+      yield* fileSystem.remove(threadDir).pipe(Effect.ignore);
+    }
+    if (deleted > 0) {
+      yield* Effect.logInfo("Removed expired dropped copies.", { deleted });
+    }
+    return { deleted };
+  },
+  droppedCopiesSweep.withPermitsIfAvailable(1),
+);
 
 function parseAttachmentIdFromRelativePath(relativePath: string): string | null {
   const normalized = normalizeAttachmentRelativePath(relativePath);

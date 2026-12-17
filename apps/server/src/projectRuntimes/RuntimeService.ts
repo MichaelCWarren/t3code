@@ -1,4 +1,5 @@
 import {
+  RUN_IN_HOST,
   RuntimeCommandError,
   RuntimeNotConfiguredError,
   RuntimePathCheckError,
@@ -11,6 +12,8 @@ import {
   type ProjectRuntimeConfig,
   type ProjectRuntimeDetectResult,
   type ProjectRuntimeId,
+  type RuntimeDropPathResult,
+  type RuntimeDropPathsInput,
   type RuntimeError,
   type RuntimeMissingError,
   type RuntimePathCheckSummary,
@@ -26,6 +29,7 @@ import {
   projectRuntimePlaceholderValues,
   toRuntimePath,
   projectRuntimeById,
+  projectRuntimeRoutes,
 } from "@t3tools/shared/projectRuntimes";
 import * as Cause from "effect/Cause";
 import * as Clock from "effect/Clock";
@@ -49,6 +53,8 @@ import * as ServerConfig from "../config.ts";
 import { ServerEnvironment } from "../environment/ServerEnvironment.ts";
 import { mcpHttpEndpoint } from "../mcp/McpSessionRegistry.ts";
 import { ProjectStoreV2 } from "../orchestration-v2/ProjectStore.ts";
+import { ProjectionStoreV2 } from "../orchestration-v2/ProjectionStore.ts";
+import { droppedCopiesThreadDir, sweepStaleDroppedCopies } from "../attachmentStore.ts";
 import { makeProgressLineReader } from "../process/progressLines.ts";
 import { ProcessRunner, type ProcessRunError } from "../processRunner.ts";
 import { resolveClaudeHomePath } from "../provider/Drivers/ClaudeHome.ts";
@@ -69,6 +75,8 @@ import {
   runtimeDiagnostics,
   runtimeKey,
 } from "./runtimeExec.ts";
+import { dropCopyFailed, probeRuntimePaths, stageDroppedCopy } from "./runtimeDropPaths.ts";
+import { tail, truncate } from "./runtimeMessages.ts";
 import { RuntimeStartApprovals } from "./RuntimeStartApprovals.ts";
 import { MAX_PORTS, parseRuntimePorts, type RuntimePublishedPort } from "./runtimePorts.ts";
 import {
@@ -85,7 +93,6 @@ const REFRESH_CONCURRENCY = 4;
 const STATUS_TIMEOUT_SECONDS = 30;
 const START_TIMEOUT_SECONDS = 600;
 const STOP_TIMEOUT_SECONDS = 120;
-const MAX_MESSAGE_CHARS = 2_000;
 // Long enough that a checkpoint's burst of git calls shares one status check.
 const READY_TTL_MS = 5_000;
 const RUNNING_PATTERN_INPUT_MAX_CHARS = 16_384;
@@ -218,6 +225,10 @@ export class RuntimeService extends Context.Service<
         readonly port: number;
       }>
     >;
+    /** Starts a stopped runtime as a thread send would, only when a path needs probing. */
+    readonly resolveDropPaths: (
+      input: RuntimeDropPathsInput,
+    ) => Effect.Effect<ReadonlyArray<RuntimeDropPathResult>>;
     /** Changes only; refreshes while someone listens. */
     readonly streamStates: Stream.Stream<ReadonlyArray<RuntimeProjectState>>;
   }
@@ -265,9 +276,6 @@ interface Snapshot {
   readonly keys: ReadonlyMap<string, KeyState>;
   readonly projects: ReadonlyMap<ProjectId, ProjectEntry>;
 }
-
-const truncate = (text: string) => text.slice(0, MAX_MESSAGE_CHARS);
-const tail = (text: string) => text.slice(-MAX_MESSAGE_CHARS);
 
 const progressLineListener = (onLine: (line: string) => void) => {
   const read = makeProgressLineReader();
@@ -322,6 +330,7 @@ const resolutionSettingsOf = (settings: ServerSettings) =>
 const make = Effect.gen(function* () {
   const runner = yield* ProcessRunner;
   const projects = yield* ProjectStoreV2;
+  const projection = yield* ProjectionStoreV2;
   const resolver = yield* ProjectRuntimeResolver;
   const settingsService = yield* ServerSettingsService;
   const startApprovals = yield* RuntimeStartApprovals;
@@ -329,6 +338,7 @@ const make = Effect.gen(function* () {
   const serverEnvironment = yield* ServerEnvironment;
   const serverConfig = yield* ServerConfig.ServerConfig;
   const path = yield* Path.Path;
+  const fs = yield* FileSystem.FileSystem;
   const home = yield* HostProcess.HomeDirectory;
   const hostEnvironment = yield* HostProcess.Environment;
   const platform = yield* HostProcess.Platform;
@@ -1473,6 +1483,133 @@ const make = Effect.gen(function* () {
     yield* forwardToRelay(target, port);
   });
 
+  const resolveDropPaths: RuntimeService["Service"]["resolveDropPaths"] = Effect.fn(
+    "RuntimeService.resolveDropPaths",
+  )(function* (input) {
+    const unchanged = () =>
+      input.paths.map((hostPath) => ({ _tag: "Mapped" as const, hostPath, path: hostPath }));
+    const shell = yield* projection
+      .getThreadShell(input.threadId)
+      .pipe(Effect.orElseSucceed(() => null));
+    if (shell?.runIn === RUN_IN_HOST) return unchanged();
+    const projectId = shell?.projectId ?? input.projectId;
+    const resolved = yield* resolveProject(projectId);
+    if (
+      resolved === undefined ||
+      resolved.resolution.kind !== "runtime" ||
+      !projectRuntimeRoutes(resolved.resolution.runtime).agents
+    ) {
+      return unchanged();
+    }
+    const target = toTarget(resolved.row, projectId, resolved.resolution);
+    const { pathMap } = target.runtime;
+    const sharedRoots = [
+      target.projectRoot,
+      ...(yield* pathsToCheck(target, [])).map((entry) => entry.hostPath),
+    ];
+    const threadDir = droppedCopiesThreadDir({
+      attachmentsDir: serverConfig.attachmentsDir,
+      threadId: input.threadId,
+    });
+
+    const checked = yield* Effect.forEach(input.paths, (hostPath) =>
+      Effect.gen(function* () {
+        const normalized = path.resolve(hostPath);
+        const runtimePath = toRuntimePath(pathMap, normalized);
+        if (sharedRoots.some((root) => isWithinRoot(path, normalized, root))) {
+          return { _tag: "Mapped" as const, hostPath, path: runtimePath };
+        }
+        const name = path.basename(normalized);
+        const stat = yield* fs.realPath(normalized).pipe(
+          Effect.flatMap((realPath) =>
+            fs.stat(realPath).pipe(Effect.map((info) => ({ realPath, info }))),
+          ),
+          Effect.result,
+        );
+        if (stat._tag === "Failure") {
+          return {
+            _tag: "Failed" as const,
+            hostPath,
+            message: truncate(
+              `"${name}" doesn't exist on the ${hostLabel}, or T3 Code can't read it.`,
+            ),
+          };
+        }
+        const { realPath, info } = stat.success;
+        if (info.type !== "File" && info.type !== "Directory") {
+          return {
+            _tag: "Failed" as const,
+            hostPath,
+            message: truncate(
+              `"${name}" isn't a file or folder, so T3 Code can't copy it into the runtime.`,
+            ),
+          };
+        }
+        return {
+          _tag: "Pending" as const,
+          hostPath,
+          runtimePath,
+          name,
+          realPath,
+          type: info.type,
+          size: Number(info.size),
+        };
+      }),
+    );
+    const pending = checked.filter((entry) => entry._tag === "Pending");
+
+    const running = runState(target.runtimeId, target.projectRoot).pipe(
+      Effect.map((state) => state === "running"),
+    );
+    // A refused or failed start leaves the runtime down, so every pending item is copied.
+    const probeable =
+      pending.length > 0 &&
+      ((yield* running) ||
+        (yield* ensureReady({ projectId }).pipe(Effect.ignore, Effect.andThen(running))));
+    const visible = probeable
+      ? yield* probeRuntimePaths({
+          runtime: target.runtime,
+          projectRoot: target.projectRoot,
+          entries: pending.map((entry) => ({
+            runtimePath: entry.runtimePath,
+            // The same path can mount a different file, so a file must match in size.
+            expect: entry.type === "Directory" ? "directory" : entry.size,
+          })),
+        }).pipe(Effect.provideContext(context))
+      : undefined;
+    const visibleEntries = new Set(pending.filter((_, position) => visible?.[position] === true));
+    const results = yield* Effect.forEach(checked, (entry) =>
+      Effect.gen(function* () {
+        if (entry._tag !== "Pending") return entry;
+        const { hostPath } = entry;
+        if (visibleEntries.has(entry)) {
+          return { _tag: "Mapped" as const, hostPath, path: entry.runtimePath };
+        }
+        if (threadDir === null) {
+          return { ...dropCopyFailed(entry.name, "the thread has no staging folder."), hostPath };
+        }
+        const staged = yield* stageDroppedCopy({
+          realPath: entry.realPath,
+          name: entry.name,
+          type: entry.type,
+          size: entry.size,
+          threadDir,
+        }).pipe(Effect.provideContext(context));
+        return staged._tag === "Copied"
+          ? { _tag: "Copied" as const, hostPath, path: toRuntimePath(pathMap, staged.hostPath) }
+          : { ...staged, hostPath };
+      }),
+    );
+    // Forked after staging so the sweep can't remove a thread folder a copy is landing in.
+    if (threadDir !== null && pending.some((entry) => !visibleEntries.has(entry))) {
+      yield* sweepStaleDroppedCopies(fs, {
+        attachmentsDir: serverConfig.attachmentsDir,
+        nowMs: yield* Clock.currentTimeMillis,
+      }).pipe(Effect.forkIn(scope));
+    }
+    return results;
+  });
+
   return RuntimeService.of({
     ensureReady,
     start,
@@ -1492,6 +1629,7 @@ const make = Effect.gen(function* () {
     knownTargets: knownTargets(),
     publishedPorts: publishedPorts(),
     forwardedPorts: forwardedPorts(),
+    resolveDropPaths,
     streamStates,
   });
 });

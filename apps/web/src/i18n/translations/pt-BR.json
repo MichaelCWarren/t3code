@@ -23880,5 +23880,30 @@
     "Dê a ele ",
     { "i": 5, "v": "v" },
     "."
-  ]
+  ],
+  "df354f8a0a7085d1": "Não foi possível verificar se o runtime consegue ver este item.",
+  "9b69e4096864e449": [
+    "\"",
+    ["name"],
+    "\" é grande demais para ser copiado para o runtime. Monte-o no runtime."
+  ],
+  "b43c73f16956fa5c": "O agente trabalha em uma cópia",
+  "98e70604beeffebb": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [
+          "\"",
+          ["name"],
+          "\" não é compartilhado com o runtime, então foi copiado para lá. As alterações não chegarão ao original."
+        ],
+        "other": [
+          ["count"],
+          " itens não são compartilhados com o runtime, então foram copiados para lá. As alterações não chegarão aos originais."
+        ]
+      }
+    ]
+  ],
+  "18d36a5595006d2d": "Preparando os itens soltos…"
 }

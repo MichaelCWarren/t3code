@@ -216,10 +216,12 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))("ServerEnvironmen
         projectRuntimeSettings: capabilities.projectRuntimeSettings,
         runtimeStates: capabilities.runtimeStates,
         runtimePanels: capabilities.runtimePanels,
+        runtimeDropPaths: capabilities.runtimeDropPaths,
       }).toEqual({
         projectRuntimeSettings: expected,
         runtimeStates: expected,
         runtimePanels: expected,
+        runtimeDropPaths: expected,
       });
     }),
   );

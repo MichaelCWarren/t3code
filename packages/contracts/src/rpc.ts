@@ -528,6 +528,7 @@ import {
   RUNTIME_WS_METHODS,
   WsRuntimesCancelStartRpc,
   WsRuntimesCheckRpc,
+  WsRuntimesResolveDropPathsRpc,
   WsRuntimesStartRpc,
   WsRuntimesStopRpc,
 } from "./projectRuntimeState.ts";
@@ -3005,6 +3006,7 @@ export const WsRpcGroup = RpcGroup.make(
   WsRuntimesStopRpc,
   WsRuntimesCancelStartRpc,
   WsRuntimesCheckRpc,
+  WsRuntimesResolveDropPathsRpc,
   WsSubscribeRuntimePanelRpc,
   WsSubscribeRuntimePanelCountsRpc,
   WsRuntimePanelRunActionRpc,

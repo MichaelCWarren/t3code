@@ -449,6 +449,35 @@ it.effect(
     }).pipe(Effect.scoped),
 );
 
+it.effect("resolves drop paths only for a session that may operate and read host files", () =>
+  Effect.gen(function* () {
+    const tag = WS_METHODS.runtimesResolveDropPaths;
+    const group = WsRpcGroup.omit(
+      ...[...WsRpcGroup.requests.keys()].filter(
+        (key): key is Exclude<keyof typeof RPC_REQUIRED_SCOPES, typeof tag> => key !== tag,
+      ),
+    );
+    const handlers = group.toLayer({ [tag]: () => Effect.succeed([]) });
+    const clientWith = (scopes: Parameters<typeof RpcAuthorization.layer>[0]) =>
+      RpcTest.makeClient(group).pipe(
+        Effect.provide(Layer.merge(handlers, RpcAuthorization.layer(scopes))),
+      );
+    const drop = {
+      projectId: ProjectId.make("project-a"),
+      threadId: ThreadId.make("thread-a"),
+      paths: ["/Users/me/a.txt"],
+    };
+
+    const operateOnly = yield* clientWith([AuthOrchestrationOperateScope]);
+    expect(yield* operateOnly[tag](drop).pipe(Effect.flip)).toMatchObject({
+      requiredPermission: AuthFilesystemReadScope,
+    });
+
+    const both = yield* clientWith([AuthOrchestrationOperateScope, AuthFilesystemReadScope]);
+    expect(yield* both[tag](drop)).toEqual([]);
+  }).pipe(Effect.scoped),
+);
+
 describe("settings mutation authorization", () => {
   const group = WsRpcGroup.omit(
     ...[...WsRpcGroup.requests.keys()].filter(

@@ -290,6 +290,11 @@ import { observeResize } from "~/lib/observeResize";
 
 const isEnvironmentRequestInvalidError = Schema.is(EnvironmentRequestInvalidError);
 import { toastManager } from "../ui/toast";
+import {
+  type DropPathOutcome,
+  showRuntimeCopiesToast,
+  useRuntimeDropPaths,
+} from "./useRuntimeDropPaths";
 import { m as resolveMessage } from "../../i18n/messages";
 import { ArrowRightIcon, BuildingIcon, PlayIcon, ReplyIcon } from "lucide-react";
 import { useNavigate } from "@tanstack/react-router";
@@ -3463,6 +3468,11 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
           ) === true,
     });
 
+  const runtimeDropPathsResolver = useRuntimeDropPaths({
+    environmentId,
+    projectId: activeProjectId,
+    threadRef: routeThreadRef,
+  });
   const resolveBackendPath = async (
     path: string,
     target: FolderDropTarget,
@@ -3472,6 +3482,21 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
       ?.toLocalBackendPath(target.wslBackendId, path)
       .catch(() => null);
     return typeof converted === "string" && converted.length > 0 ? converted : null;
+  };
+  const resolveAgentPaths = async (
+    paths: ReadonlyArray<string | null>,
+    target: FolderDropTarget,
+    resolveRuntimePaths = runtimeDropPathsResolver(),
+  ) => {
+    const converted = await Promise.all(
+      paths.map((path) => (path === null ? null : resolveBackendPath(path, target))),
+    );
+    const unique = [...new Set(converted.filter((path) => path !== null))];
+    const resolved = resolveRuntimePaths
+      ? await resolveRuntimePaths(unique)
+      : unique.map((path): DropPathOutcome => ({ path }));
+    const byPath = new Map(unique.map((path, index) => [path, resolved[index]!]));
+    return converted.map((path) => (path === null ? null : byPath.get(path)!));
   };
 
   const canUseLocalFileFallback = (target: FolderDropTarget = resolveFolderTarget()) =>
@@ -3558,7 +3583,8 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
     }
     const promptBeforeConvert = promptRef.current;
     const initialSelection = options.selection ?? readLiveComposerSelection();
-    if (typeof target === "string") {
+    const resolveRuntimePaths = runtimeDropPathsResolver();
+    if (typeof target === "string" && resolveRuntimePaths === null) {
       const inserted = commitLocalFileFallbackPaths(
         entries.map((entry) => entry.path),
         {
@@ -3574,16 +3600,31 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
     }
     cancelHeldComposerSend(options.originTargetKey);
     pendingDraftWork.begin(options.originTargetKey);
-    return Promise.all(entries.map((entry) => resolveBackendPath(entry.path, target)))
-      .then((converted) => {
+    return resolveAgentPaths(
+      entries.map((entry) => entry.path),
+      target,
+      resolveRuntimePaths,
+    )
+      .then((outcomes) => {
         if (
           !composerMountedRef.current ||
           attachmentTargetKeyRef.current !== options.originTargetKey
         ) {
           return draftLeft;
         }
-        const paths = converted.filter((path): path is string => path !== null);
-        const failedEntries = entries.filter((_, index) => converted[index] === null);
+        const paths: string[] = [];
+        const copiedFrom: string[] = [];
+        const failedEntries: LocalFilePathFallbackEntry[] = [];
+        for (const [index, entry] of entries.entries()) {
+          const outcome = outcomes[index];
+          if (!outcome) failedEntries.push(entry);
+          else if ("error" in outcome)
+            failedEntries.push({ ...entry, fallbackError: outcome.error });
+          else {
+            paths.push(outcome.path);
+            if (outcome.copiedFrom !== undefined) copiedFrom.push(outcome.copiedFrom);
+          }
+        }
         if (paths.length === 0) return { insertedCount: 0, failedEntries };
         const selection = promptRef.current === promptBeforeConvert ? initialSelection : undefined;
         const inserted = commitLocalFileFallbackPathsStable(paths, {
@@ -3591,9 +3632,9 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
           ...(selection === undefined ? {} : { selection }),
           ...(options.focus === undefined ? {} : { focus: options.focus }),
         });
-        return inserted
-          ? { insertedCount: paths.length, failedEntries }
-          : { insertedCount: 0, failedEntries: entries };
+        if (!inserted) return { insertedCount: 0, failedEntries: entries };
+        showRuntimeCopiesToast(copiedFrom);
+        return { insertedCount: paths.length, failedEntries };
       })
       .finally(() => {
         pendingDraftWork.end(options.originTargetKey);
@@ -3663,12 +3704,17 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
     target: FolderDropTarget,
     draftKey: string,
   ) => {
+    const outcomes = await resolveAgentPaths(
+      folders.map((folder) => folder.path),
+      target,
+    );
+    // ChatView is reused across threads, so a slow conversion must not land in the next draft.
+    if (!composerMountedRef.current || attachmentTargetKeyRef.current !== draftKey) return;
     let insertedAny = false;
-    for (const folder of folders) {
-      const path = folder.path === null ? null : await resolveBackendPath(folder.path, target);
-      // ChatView is reused across threads, so a slow conversion must not land in the next draft.
-      if (!composerMountedRef.current || attachmentTargetKeyRef.current !== draftKey) return;
-      if (path === null) {
+    const copiedFrom: string[] = [];
+    for (const [index, folder] of folders.entries()) {
+      const outcome = outcomes[index];
+      if (!outcome) {
         toastManager.add({
           type: "error",
           title: gt`Couldn't get the path of "${{ name: folder.name }}"`,
@@ -3676,9 +3722,20 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
         });
         continue;
       }
-      const inserted = insertComposerTextAtEndStable(`${serializeComposerFileLink(path)} `, {
-        ensureLeadingBoundary: true,
-      });
+      if ("error" in outcome) {
+        toastManager.add({
+          type: "error",
+          title: gt`Unable to add folder`,
+          description: outcome.error,
+        });
+        continue;
+      }
+      const inserted = insertComposerTextAtEndStable(
+        `${serializeComposerFileLink(outcome.path)} `,
+        {
+          ensureLeadingBoundary: true,
+        },
+      );
       if (!inserted) {
         toastManager.add({
           type: "error",
@@ -3688,7 +3745,9 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
         break;
       }
       insertedAny = true;
+      if (outcome.copiedFrom !== undefined) copiedFrom.push(outcome.copiedFrom);
     }
+    showRuntimeCopiesToast(copiedFrom);
     // An insert focuses the editor next frame; focusing now would write the old prompt back.
     if (!insertedAny) focusComposer();
   };

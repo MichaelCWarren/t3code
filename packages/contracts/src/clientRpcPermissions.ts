@@ -3,6 +3,7 @@ import { GitPreparePullRequestThreadInput, GitRunStackedActionInput } from "./gi
 import {
   AuthAccessWriteScope,
   AuthEnvironmentMaintainScope,
+  AuthFilesystemReadScope,
   AuthOrchestrationOperateScope,
   AuthOrchestrationReadScope,
   AuthPreviewOperateScope,
@@ -119,6 +120,8 @@ export const CLIENT_GUARDED_RPC_SCOPES = {
   [WS_METHODS.runtimesStop]: AuthOrchestrationOperateScope,
   [WS_METHODS.runtimesCancelStart]: AuthOrchestrationOperateScope,
   [WS_METHODS.runtimesCheck]: AuthOrchestrationOperateScope,
+  // Resolving a drop maps paths for a thread, as sending one does.
+  [WS_METHODS.runtimesResolveDropPaths]: AuthOrchestrationOperateScope,
   // Runs a command from the runtime's settings, as Force stop does.
   [WS_METHODS.runtimePanelRunAction]: AuthOrchestrationOperateScope,
 } as const;
@@ -160,6 +163,10 @@ export function clientRpcRequiredScopes(
   // Checking a runtime runs the host commands saved in its settings.
   if (method === WS_METHODS.serverCheckProjectRuntime) {
     return [AuthSettingsWriteScope, AuthProvidersManageScope];
+  }
+  // The call reads any host path the caller names and copies it where runtime agents can read it, so it is a host file read.
+  if (method === WS_METHODS.runtimesResolveDropPaths) {
+    return [AuthOrchestrationOperateScope, AuthFilesystemReadScope];
   }
   return Object.hasOwn(CLIENT_GUARDED_RPC_SCOPES, method)
     ? [CLIENT_GUARDED_RPC_SCOPES[method as ClientGuardedRpcTag]]

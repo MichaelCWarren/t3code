@@ -23713,5 +23713,30 @@
     "inloggningen. Ge den ",
     { "i": 5, "v": "v" },
     "."
-  ]
+  ],
+  "df354f8a0a7085d1": "Det gick inte att kontrollera om runtime kan se objektet.",
+  "9b69e4096864e449": [
+    "\"",
+    ["name"],
+    "\" är för stort för att kopieras till runtime. Montera det i runtime i stället."
+  ],
+  "b43c73f16956fa5c": "Agenten arbetar på en kopia",
+  "98e70604beeffebb": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [
+          "\"",
+          ["name"],
+          "\" delas inte med runtime, så det kopierades dit. Ändringar når inte originalet."
+        ],
+        "other": [
+          ["count"],
+          " objekt delas inte med runtime, så de kopierades dit. Ändringar når inte originalen."
+        ]
+      }
+    ]
+  ],
+  "18d36a5595006d2d": "Förbereder de släppta objekten…"
 }

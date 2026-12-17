@@ -251,7 +251,7 @@ export const make = Effect.gen(function* () {
       textGeneratorUpdates: true,
       agentMcpServerUpdates: true,
       secretSourceCheck: true,
-      ...(hostPlatform === "win32" ? {} : { projectRuntimeSettings: true }),
+      ...(hostPlatform === "win32" ? {} : { projectRuntimeSettings: true, runtimeDropPaths: true }),
       projectWorktreeCleanup: true,
       settledWorktreeCleanup: true,
       worktreesDirectory: true,

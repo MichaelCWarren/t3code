@@ -13,6 +13,8 @@ import {
   type ProjectRuntimeId,
 } from "./projectRuntimes.ts";
 import {
+  RUNTIME_DROP_PATHS_MAX,
+  RuntimeDropPathsInput,
   RuntimeMissingError,
   RuntimePathCheckError,
   RuntimeStartNotApprovedError,
@@ -201,5 +203,28 @@ describe("runtime error text", () => {
     });
     expect(message).not.toMatch(webOnlyUi);
     expect(message).toContain("send a message");
+  });
+});
+
+describe("RuntimeDropPathsInput", () => {
+  const decode = Schema.decodeUnknownSync(RuntimeDropPathsInput);
+  const input = (paths: ReadonlyArray<string>) => ({
+    projectId: "project-a",
+    threadId: "thread-a",
+    paths,
+  });
+
+  it("accepts an absolute POSIX path", () => {
+    expect(decode(input(["/Users/me/a b.txt"])).paths).toEqual(["/Users/me/a b.txt"]);
+  });
+
+  it.each([
+    ["relative", ["relative/x"]],
+    ["network", ["//server/share/x"]],
+    ["NUL", ["/a\0b"]],
+    ["empty list", []],
+    ["too many", Array.from({ length: RUNTIME_DROP_PATHS_MAX + 1 }, () => "/a")],
+  ])("rejects %s paths", (_name, paths) => {
+    expect(() => decode(input(paths))).toThrow();
   });
 });

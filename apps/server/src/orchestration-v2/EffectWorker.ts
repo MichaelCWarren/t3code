@@ -81,6 +81,28 @@ const cannotSettleRun = (cause: Cause.Cause<unknown>) =>
     ),
   );
 
+// Runs every cleanup even when one fails, then fails with the first failure.
+const runEveryCleanup = (
+  effect: EffectOutbox.OrchestrationEffectV2,
+  cleanups: ReadonlyArray<
+    Effect.Effect<
+      unknown,
+      ResourceCleanupService.ResourceCleanupError | ProjectionMaintenance.ProjectionMaintenanceError
+    >
+  >,
+) =>
+  Effect.partition(cleanups, (cleanup) => cleanup).pipe(
+    Effect.flatMap(([, [failure]]) => (failure === undefined ? Effect.void : Effect.fail(failure))),
+    Effect.mapError(
+      (cause) =>
+        new OrchestrationEffectExecutionError({
+          effectId: effect.id,
+          effectType: effect.request.type,
+          cause,
+        }),
+    ),
+  );
+
 export interface OrchestrationEffectExecutorV2Shape {
   readonly execute: (
     effect: EffectOutbox.OrchestrationEffectV2,
@@ -656,25 +678,10 @@ export const layerExecutor: Layer.Layer<
           // Archive and delete queue this one per-thread teardown, so it also releases the
           // thread's device claims; the devices stay booted for other threads.
           case "terminal.cleanup":
-            return Effect.partition(
-              [
-                resourceCleanup.cleanupTerminals(effect.threadId),
-                resourceCleanup.cleanupDevices(effect.threadId),
-              ],
-              (cleanup) => cleanup,
-            ).pipe(
-              Effect.flatMap(([, [failure]]) =>
-                failure === undefined ? Effect.void : Effect.fail(failure),
-              ),
-              Effect.mapError(
-                (cause) =>
-                  new OrchestrationEffectExecutionError({
-                    effectId: effect.id,
-                    effectType: effect.request.type,
-                    cause,
-                  }),
-              ),
-            );
+            return runEveryCleanup(effect, [
+              resourceCleanup.cleanupTerminals(effect.threadId),
+              resourceCleanup.cleanupDevices(effect.threadId),
+            ]);
           case "preview.cleanup":
             return resourceCleanup.cleanupPreviews(effect.threadId).pipe(
               Effect.mapError(
@@ -712,17 +719,18 @@ export const layerExecutor: Layer.Layer<
             );
           }
           case "thread-content.purge":
-            return projectionMaintenance.purgeDeletedThread(effect.threadId).pipe(
-              Effect.asVoid,
-              Effect.mapError(
-                (cause) =>
-                  new OrchestrationEffectExecutionError({
-                    effectId: effect.id,
-                    effectType: effect.request.type,
+            return runEveryCleanup(effect, [
+              projectionMaintenance.purgeDeletedThread(effect.threadId),
+              // A copy that can't be removed must not retry the purge; the 7-day sweep retries it.
+              resourceCleanup.cleanupDroppedCopies(effect.threadId).pipe(
+                Effect.catch((cause) =>
+                  Effect.logWarning("Could not remove the deleted thread's dropped copies", {
+                    threadId: effect.threadId,
                     cause,
                   }),
+                ),
               ),
-            );
+            ]);
           case "thread-title.generate":
             return threadTitleRegeneration
               .execute({
