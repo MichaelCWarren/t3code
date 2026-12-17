@@ -11,10 +11,9 @@ import {
   type ScopedThreadRef,
 } from "@t3tools/contracts";
 import { fileDisplayName } from "@t3tools/shared/path";
-import { msg, part, plural } from "gt-react";
+import { getMessages, msg, part, plural, useMessages } from "gt-react";
 
 import { useComposerDraftStore } from "../../composerDraftStore";
-import { m } from "../../i18n/messages";
 import { appAtomRegistry } from "../../rpc/atomRegistry";
 import { runtimePanelEnvironment } from "../../state/runtimePanels";
 import { serverEnvironment } from "../../state/server";
@@ -36,6 +35,7 @@ export function useRuntimeDropPaths(input: {
   readonly threadRef: ScopedThreadRef;
 }) {
   const { environmentId, projectId, threadRef } = input;
+  const m = useMessages();
   // A config still loading counts as supported; only a server that says no keeps raw paths.
   const supported = useAtomValue(
     serverEnvironment.configValueAtom(environmentId),
@@ -105,9 +105,10 @@ export function useRuntimeDropPaths(input: {
 }
 
 /** Call once the copied paths are in the composer. */
-export function showRuntimeCopiesToast(hostPaths: ReadonlyArray<string>) {
+export async function showRuntimeCopiesToast(hostPaths: ReadonlyArray<string>) {
   const copied = [...new Set(hostPaths)];
   if (copied.length === 0) return;
+  const m = await getMessages();
   toastManager.add({
     type: "info",
     title: m(msg("The agent works on a copy")),

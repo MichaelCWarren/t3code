@@ -3711,7 +3711,7 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
       ...(options.focus === undefined ? {} : { focus: options.focus }),
     });
     if (!inserted) return { insertedCount: 0, failedEntries: entries };
-    showRuntimeCopiesToast(copiedFrom);
+    void showRuntimeCopiesToast(copiedFrom);
     return { insertedCount: paths.length, failedEntries };
   };
   const insertLocalFileFallbackPathsStable = useStableCallback(insertLocalFileFallbackPaths);
@@ -3826,7 +3826,7 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
       insertedCount += 1;
       if (outcome.copiedFrom !== undefined) copiedFrom.push(outcome.copiedFrom);
     }
-    showRuntimeCopiesToast(copiedFrom);
+    void showRuntimeCopiesToast(copiedFrom);
     // An insert focuses the editor next frame; focusing now would write the old prompt back.
     if (insertedCount === 0) focusComposer();
     return insertedCount === folders.length;
