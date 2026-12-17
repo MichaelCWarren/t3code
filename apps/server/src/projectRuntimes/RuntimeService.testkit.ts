@@ -48,6 +48,8 @@ export const layerTestWith = (overrides: Partial<RuntimeService["Service"]> = {}
       knownTargets: Effect.succeed([]),
       publishedPorts: Effect.succeed([]),
       forwardedPorts: Effect.succeed([]),
+      resolveDropPaths: ({ paths }) =>
+        Effect.succeed(paths.map((hostPath) => ({ _tag: "Mapped", hostPath, path: hostPath }))),
       streamStates: Stream.make([]),
       ...overrides,
     }),

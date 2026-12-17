@@ -6,6 +6,7 @@ import {
 } from "@t3tools/client-runtime/environment";
 import {
   ORCHESTRATION_V2_WS_METHODS,
+  RUN_IN_HOST,
   ThreadId,
   WS_METHODS,
   type OrchestrationV2ThreadLaunchInput,
@@ -38,6 +39,7 @@ import {
   rejectPendingCommand,
   threadWithHistory,
   type FakeDriver,
+  type FakeThread,
 } from "../../test/fakeEnvironment";
 import { act, render, stubGlobal } from "../../test/render";
 
@@ -902,8 +904,16 @@ it("shows and accepts a suggested prompt on touch-only iPad and collapsed phone 
 });
 
 it("pastes oversized local files as path chips in full access and keeps the limit error otherwise", async () => {
-  const thread = threadWithHistory("oversized-local-paste", 1);
-  using _environment = installFakeEnvironment([thread], { acceptCommands: true });
+  const thread: FakeThread = {
+    ...threadWithHistory("oversized-local-paste", 1),
+    runIn: RUN_IN_HOST,
+  };
+  using _environment = installFakeEnvironment([thread], {
+    acceptCommands: true,
+    capabilities: { runtimeDropPaths: true },
+  });
+  const resolveDropPaths = vi.fn(() => Effect.succeed([]));
+  using _resolve = answerRpc(WS_METHODS.runtimesResolveDropPaths, resolveDropPaths);
   __setClientSettingsForTests({
     ...DEFAULT_CLIENT_SETTINGS,
     onboardingCompletedAt: "2026-01-01T00:00:00.000Z",
@@ -1046,6 +1056,164 @@ it("pastes oversized local files as path chips in full access and keeps the limi
   await expect
     .element(page.getByRole("button", { name: "Preview /tmp/Fight Night Round 3 (USA).7z" }))
     .not.toBeInTheDocument();
+  expect(resolveDropPaths).not.toHaveBeenCalled();
+});
+
+const desktopBridgeStub = () =>
+  stubGlobal("desktopBridge", {
+    getLocalEnvironmentEnabled: () => true,
+    getLocalEnvironmentBootstraps: () => [],
+    getPathForFile: (file: File) => `/tmp/${file.name}`,
+    getWindowZoomFactor: () => 1,
+  });
+
+async function openRuntimeComposer(threadSlug: string, capabilities: Record<string, unknown>) {
+  const thread = threadWithHistory(threadSlug, 1);
+  const environment = installFakeEnvironment([thread], { acceptCommands: true, capabilities });
+  __setClientSettingsForTests({
+    ...DEFAULT_CLIENT_SETTINGS,
+    onboardingCompletedAt: "2026-01-01T00:00:00.000Z",
+  });
+  const router = getRouter(
+    createMemoryHistory({ initialEntries: [`/${ENVIRONMENT_ID}/${thread.id}`] }),
+  );
+  await router.load();
+  const app = await render(<AppRoot router={router} />, {
+    // AppRoot brings its own router.
+    router: false,
+  });
+  await expect.element(page.getByText(`Answer 0 for ${thread.id}.`)).toBeVisible();
+  const editor = page.getByRole("textbox", { name: `Message ${thread.title}`, exact: true });
+  await userEvent.click(editor);
+  const paste = (items: ReadonlyArray<{ file: File; isDirectory: boolean }>) => {
+    const event = new ClipboardEvent("paste", { bubbles: true, cancelable: true });
+    Object.defineProperty(event, "clipboardData", {
+      value: {
+        types: ["Files", "text/plain"],
+        files: items.map((item) => item.file),
+        items: items.map((item) => ({
+          kind: "file",
+          type: item.file.type,
+          getAsFile: () => item.file,
+          webkitGetAsEntry: () => ({ isDirectory: item.isDirectory }),
+        })),
+        getData: (format: string) =>
+          format === "text/plain" ? items.map((item) => item.file.name).join("\n") : "",
+      },
+    });
+    editor.element().dispatchEvent(event);
+  };
+  return {
+    thread,
+    paste,
+    threadRef: scopeThreadRef(ENVIRONMENT_ID, thread.id),
+    [Symbol.asyncDispose]: async () => {
+      await app[Symbol.asyncDispose]();
+      environment[Symbol.dispose]();
+    },
+  };
+}
+
+const archiveOver50Mb = () => {
+  const archive = new File(["x"], "Fight Night Round 3 (USA).7z", {
+    type: "application/x-7z-compressed",
+  });
+  Object.defineProperty(archive, "size", { value: 51 * 1024 * 1024 });
+  return archive;
+};
+
+it("folders pasted in a runtime thread insert the runtime paths and say the agent works on a copy", async () => {
+  const calls: Array<{ readonly paths: ReadonlyArray<string> }> = [];
+  using _resolve = answerRpc(
+    WS_METHODS.runtimesResolveDropPaths,
+    (input: { readonly paths: ReadonlyArray<string> }) => {
+      calls.push(input);
+      return Effect.succeed(
+        input.paths.map((hostPath) => ({
+          _tag: "Copied",
+          hostPath,
+          path: hostPath.replace("/Users/me/Downloads", "/workspace/.t3/attachments/dropped/x"),
+        })),
+      );
+    },
+  );
+  await using composer = await openRuntimeComposer("runtime-folder-paste", {
+    runtimeDropPaths: true,
+  });
+
+  {
+    using _bridge = stubGlobal("desktopBridge", {
+      getLocalEnvironmentEnabled: () => true,
+      getLocalEnvironmentBootstraps: () => [],
+      getPathForFile: (file: File) => `/Users/me/Downloads/${file.name}`,
+      getWindowZoomFactor: () => 1,
+    });
+    await act(() => {
+      composer.paste([
+        { file: new File([], "assets"), isDirectory: true },
+        { file: new File([], "logos"), isDirectory: true },
+      ]);
+    });
+  }
+
+  await expect
+    .element(page.getByText("2 items aren't shared with the runtime", { exact: false }))
+    .toBeVisible();
+  await expect.element(page.getByText("Preparing the dropped items…")).not.toBeInTheDocument();
+  expect(calls).toEqual([
+    {
+      projectId: PROJECT_ID,
+      threadId: composer.thread.id,
+      paths: ["/Users/me/Downloads/assets", "/Users/me/Downloads/logos"],
+    },
+  ]);
+  const prompt = readComposerDraftPrompt(composer.threadRef);
+  expect(prompt).toContain("/workspace/.t3/attachments/dropped/x/assets");
+  expect(prompt).toContain("/workspace/.t3/attachments/dropped/x/logos");
+  expect(prompt).not.toContain("/Users/me/Downloads");
+});
+
+it("a large file in a runtime thread commits the resolved path and never the raw one", async () => {
+  let answer: unknown = { _tag: "Mapped", hostPath: "/tmp/x", path: "/workspace/x.7z" };
+  using _resolve = answerRpc(WS_METHODS.runtimesResolveDropPaths, () => Effect.succeed([answer]));
+  await using composer = await openRuntimeComposer("runtime-large-file", {
+    runtimeDropPaths: true,
+  });
+  const archive = archiveOver50Mb();
+  using _bridge = desktopBridgeStub();
+
+  await act(() => {
+    composer.paste([{ file: archive, isDirectory: false }]);
+  });
+  await expect.element(page.getByRole("button", { name: "Preview /workspace/x.7z" })).toBeVisible();
+
+  await act(() => {
+    useComposerDraftStore.getState().clearComposerContent(composer.threadRef);
+  });
+  answer = { _tag: "TooLarge", hostPath: "/tmp/x" };
+  await act(() => {
+    composer.paste([{ file: archive, isDirectory: false }]);
+  });
+  await expect.element(page.getByText(/too big to copy into the runtime/)).toBeVisible();
+  await expect
+    .element(page.getByRole("button", { name: /^Preview \/tmp\// }))
+    .not.toBeInTheDocument();
+});
+
+it("an older server keeps the raw path in a runtime thread", async () => {
+  const resolve = vi.fn(() => Effect.succeed([]));
+  using _resolve = answerRpc(WS_METHODS.runtimesResolveDropPaths, resolve);
+  await using composer = await openRuntimeComposer("runtime-old-server", {});
+  using _bridge = desktopBridgeStub();
+
+  await act(() => {
+    composer.paste([{ file: archiveOver50Mb(), isDirectory: false }]);
+  });
+
+  await expect
+    .element(page.getByRole("button", { name: "Preview /tmp/Fight Night Round 3 (USA).7z" }))
+    .toBeVisible();
+  expect(resolve).not.toHaveBeenCalled();
 });
 
 it("opening the right panel keeps the chat on screen", async () => {

@@ -24174,5 +24174,30 @@
     "Accordez-lui ",
     { "i": 5, "v": "v" },
     "."
-  ]
+  ],
+  "df354f8a0a7085d1": "Impossible de vérifier si le runtime peut voir cet élément.",
+  "9b69e4096864e449": [
+    "« ",
+    ["name"],
+    " » est trop volumineux pour être copié dans le runtime. Montez-le plutôt dans le runtime."
+  ],
+  "b43c73f16956fa5c": "L'agent travaille sur une copie",
+  "98e70604beeffebb": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [
+          "« ",
+          ["name"],
+          " » n'est pas partagé avec le runtime ; il y a donc été copié. Les modifications n'atteindront pas l'original."
+        ],
+        "other": [
+          ["count"],
+          " éléments ne sont pas partagés avec le runtime ; ils y ont donc été copiés. Les modifications n'atteindront pas les originaux."
+        ]
+      }
+    ]
+  ],
+  "18d36a5595006d2d": "Préparation des éléments déposés…"
 }

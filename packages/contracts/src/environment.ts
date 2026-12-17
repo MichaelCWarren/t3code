@@ -130,6 +130,8 @@ export const ExecutionEnvironmentCapabilities = Schema.Struct({
   secretSourceCheck: Schema.optionalKey(Schema.Boolean),
   /** Serves `runtimes` and `runIn` settings, `server.checkProjectRuntime` and `server.detectProjectRuntime`. */
   projectRuntimeSettings: Schema.optionalKey(Schema.Boolean),
+  /** Serves `runtimes.resolveDropPaths`. */
+  runtimeDropPaths: Schema.optionalKey(Schema.Boolean),
   /** Older servers keep the `sourceControlAccounts` key but ignore it, so clients hide the picker where this is absent. */
   projectSourceControlAccounts: Schema.optionalKey(Schema.Boolean),
   /** Serves project `sourceControlHosts` overrides and `projectId` on source control discovery. */

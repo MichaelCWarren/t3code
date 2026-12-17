@@ -24132,5 +24132,30 @@
     "Login. Gib ihm ",
     { "i": 5, "v": "v" },
     "."
-  ]
+  ],
+  "df354f8a0a7085d1": "Es konnte nicht geprüft werden, ob die Runtime dieses Element sehen kann.",
+  "9b69e4096864e449": [
+    "„",
+    ["name"],
+    "“ ist zu groß, um in die Runtime kopiert zu werden. Binde es stattdessen in der Runtime ein."
+  ],
+  "b43c73f16956fa5c": "Der Agent arbeitet an einer Kopie",
+  "98e70604beeffebb": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [
+          "„",
+          ["name"],
+          "“ wird nicht mit der Runtime geteilt und wurde deshalb dorthin kopiert. Änderungen erreichen das Original nicht."
+        ],
+        "other": [
+          ["count"],
+          " Elemente werden nicht mit der Runtime geteilt und wurden deshalb dorthin kopiert. Änderungen erreichen das Original nicht."
+        ]
+      }
+    ]
+  ],
+  "18d36a5595006d2d": "Die abgelegten Elemente werden vorbereitet…"
 }

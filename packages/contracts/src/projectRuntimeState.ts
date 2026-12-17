@@ -1,7 +1,7 @@
 import * as Schema from "effect/Schema";
 import * as Rpc from "effect/rpc/Rpc";
 import { EnvironmentAuthorizationError } from "./auth.ts";
-import { IsoDateTime, ProjectId, TrimmedNonEmptyString } from "./baseSchemas.ts";
+import { IsoDateTime, ProjectId, ThreadId, TrimmedNonEmptyString } from "./baseSchemas.ts";
 import {
   PROJECT_RUNTIME_EXEC_FAILED_CODE,
   PROJECT_RUNTIME_MISSING_CODE,
@@ -237,6 +237,7 @@ export const RUNTIME_WS_METHODS = {
   runtimesStop: "runtimes.stop",
   runtimesCancelStart: "runtimes.cancelStart",
   runtimesCheck: "runtimes.check",
+  runtimesResolveDropPaths: "runtimes.resolveDropPaths",
 } as const;
 
 const RuntimeActionRpcError = Schema.Union([RuntimeError, EnvironmentAuthorizationError]);
@@ -264,5 +265,37 @@ export const WsRuntimesCancelStartRpc = Rpc.make(RUNTIME_WS_METHODS.runtimesCanc
 export const WsRuntimesCheckRpc = Rpc.make(RUNTIME_WS_METHODS.runtimesCheck, {
   payload: RuntimeActionPayload,
   success: RuntimeProjectState,
+  error: RuntimeActionRpcError,
+});
+
+export const RUNTIME_DROP_PATHS_MAX = 100;
+export const RUNTIME_DROP_COPY_MAX_BYTES = 1024 ** 3;
+
+const RuntimeDropPath = Schema.String.check(
+  Schema.isMaxLength(4_096),
+  Schema.isPattern(/^\/(?!\/)[^\0]*$/),
+);
+
+export const RuntimeDropPathsInput = Schema.Struct({
+  projectId: ProjectId,
+  threadId: ThreadId,
+  paths: Schema.Array(RuntimeDropPath).check(
+    Schema.isMinLength(1),
+    Schema.isMaxLength(RUNTIME_DROP_PATHS_MAX),
+  ),
+});
+export type RuntimeDropPathsInput = typeof RuntimeDropPathsInput.Type;
+
+export const RuntimeDropPathResult = Schema.Union([
+  Schema.TaggedStruct("Mapped", { hostPath: Schema.String, path: Schema.String }),
+  Schema.TaggedStruct("Copied", { hostPath: Schema.String, path: Schema.String }),
+  Schema.TaggedStruct("TooLarge", { hostPath: Schema.String }),
+  Schema.TaggedStruct("Failed", { hostPath: Schema.String, message: BoundedText }),
+]);
+export type RuntimeDropPathResult = typeof RuntimeDropPathResult.Type;
+
+export const WsRuntimesResolveDropPathsRpc = Rpc.make(RUNTIME_WS_METHODS.runtimesResolveDropPaths, {
+  payload: RuntimeDropPathsInput,
+  success: Schema.Array(RuntimeDropPathResult),
   error: RuntimeActionRpcError,
 });

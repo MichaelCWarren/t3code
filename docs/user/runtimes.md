@@ -29,6 +29,8 @@ After you stop a runtime or cancel its start, nothing starts it again, not even 
 
 The project folder, its worktrees folder, and T3 Code's attachments folder must exist at the same paths inside the runtime. If a folder is missing there, add a bind mount at the same path and rebuild the runtime. If the paths cannot match, add a path map entry under **Settings → Runtimes** instead. The path map also covers file paths an agent in the runtime writes in chat, such as screenshots and file links, so they open in T3 Code. A path outside the map still opens from the host.
 
+A file or folder you drag, paste or pick from outside the shared folders goes in as its runtime path when the runtime can see it. Otherwise T3 Code copies it into its attachments folder, and edits don't reach the original. Items over 1 GB are refused; mount them instead. Copies are deleted with the thread, or after 7 days.
+
 Claude and Codex keep their history in `~/.claude` and `~/.codex`. Mount these in the runtime user's home so that sessions there can resume earlier conversations. If one isn't shared, the thread shows a warning, and that provider still runs with its own history inside the runtime.
 
 **Settings → Tools** lists, under **Found in your agents**, the MCP servers agents load from their config files inside a running runtime.

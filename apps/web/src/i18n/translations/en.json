@@ -23754,5 +23754,30 @@
     "login. Give it ",
     { "i": 5, "v": "v" },
     "."
-  ]
+  ],
+  "df354f8a0a7085d1": "Couldn't check whether the runtime can see this item.",
+  "9b69e4096864e449": [
+    "\"",
+    ["name"],
+    "\" is too big to copy into the runtime. Mount it in the runtime instead."
+  ],
+  "b43c73f16956fa5c": "The agent works on a copy",
+  "98e70604beeffebb": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [
+          "\"",
+          ["name"],
+          "\" isn't shared with the runtime, so it was copied there. Changes won't reach the original."
+        ],
+        "other": [
+          ["count"],
+          " items aren't shared with the runtime, so they were copied there. Changes won't reach the original."
+        ]
+      }
+    ]
+  ],
+  "18d36a5595006d2d": "Preparing the dropped items…"
 }

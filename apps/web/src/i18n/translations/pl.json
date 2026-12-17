@@ -25767,5 +25767,30 @@
     "Nadaj mu ",
     { "i": 5, "v": "v" },
     "."
-  ]
+  ],
+  "df354f8a0a7085d1": "Nie udało się sprawdzić, czy środowisko uruchomieniowe widzi ten element.",
+  "9b69e4096864e449": [
+    "„",
+    ["name"],
+    "” jest za duży, aby skopiować go do środowiska. Zamontuj go w środowisku."
+  ],
+  "b43c73f16956fa5c": "Agent pracuje na kopii",
+  "98e70604beeffebb": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [
+          "„",
+          ["name"],
+          "” nie jest udostępniony środowisku, więc został tam skopiowany. Zmiany nie trafią do oryginału."
+        ],
+        "other": [
+          ["count"],
+          " elementów nie jest udostępnionych środowisku, więc zostały tam skopiowane. Zmiany nie trafią do oryginałów."
+        ]
+      }
+    ]
+  ],
+  "18d36a5595006d2d": "Przygotowywanie upuszczonych elementów…"
 }

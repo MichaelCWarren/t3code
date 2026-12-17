@@ -24,11 +24,13 @@ import { isAgentMcpServerOff } from "@t3tools/shared/agentTools";
 import * as FeatureFlags from "@t3tools/shared/FeatureFlags";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import * as Cause from "effect/Cause";
+import * as Clock from "effect/Clock";
 import * as Duration from "effect/Duration";
 import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
 import * as Equal from "effect/Equal";
 import * as Exit from "effect/Exit";
+import * as FileSystem from "effect/FileSystem";
 import * as Option from "effect/Option";
 import * as Ref from "effect/Ref";
 import * as Layer from "effect/Layer";
@@ -39,6 +41,7 @@ import * as HttpApiBuilder from "effect/http-api/HttpApiBuilder";
 import * as BackgroundPolicy from "./background/BackgroundPolicy.ts";
 import * as HostPowerMonitor from "./background/HostPowerMonitor.ts";
 import * as KeepAwake from "./background/KeepAwake.ts";
+import { sweepStaleDroppedCopies } from "./attachmentStore.ts";
 import * as ServerConfig from "./config.ts";
 import packageJson from "../package.json" with { type: "json" };
 import { withRootRequestSpans, withUntracedRequests } from "./http.ts";
@@ -831,6 +834,7 @@ const layerRuntimes = RuntimeSessions.layer.pipe(
               Layer.provide(layerProjectRuntimeResolver),
               Layer.provide(ProcessRunner.layer),
               Layer.provide(ProjectStore.layer),
+              Layer.provide(ProjectionStoreV2.layer),
               Layer.provide(RuntimeStartApprovals.layer),
               Layer.provide(layerServerSettings),
               Layer.provide(
@@ -899,6 +903,18 @@ const layerRuntimeCoreDependenciesBase = Layer.mergeAll(
   ProviderInstallation.layer,
   ReplayMarkers.layer,
   Layer.effectDiscard(ProjectSettingsOverrideSweep.sweep),
+  Layer.effectDiscard(
+    Effect.gen(function* () {
+      const { attachmentsDir } = yield* ServerConfig.ServerConfig;
+      const fileSystem = yield* FileSystem.FileSystem;
+      yield* ServerActivation.forkParked(
+        sweepStaleDroppedCopies(fileSystem, {
+          attachmentsDir,
+          nowMs: yield* Clock.currentTimeMillis,
+        }),
+      );
+    }),
+  ),
   RuntimePortsLayer.layer,
   Layer.effectDiscard(
     Effect.gen(function* () {
