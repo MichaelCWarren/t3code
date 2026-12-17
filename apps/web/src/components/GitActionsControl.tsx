@@ -2212,11 +2212,7 @@ export default function ThreadGitActionsControl({
   const activeServerThread =
     activeServerThreadShell ?? activeServerThreadProjection?.projection.thread ?? null;
   const isLocalDraftThread = activeDraftThread !== null && activeServerThread === null;
-<<<<<<< HEAD
   const vcsThread = activeServerThread ?? activeDraftThread;
-  const setDraftThreadContext = useComposerDraftStore((store) => store.setDraftThreadContext);
-=======
->>>>>>> refs/upstream-tags/v0.1.17-nightly.20261217.6373^{commit}
   const changesBaseRef = useDiffPanelStore((state) =>
     selectThreadBranchBaseRef(state, activeThreadRef),
   );

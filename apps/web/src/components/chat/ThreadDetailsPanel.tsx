@@ -122,15 +122,10 @@ export function ThreadDetailsPanel(props: ThreadDetailsPanelProps) {
     props.activeProjectScripts && visible.scripts ? props.gitCwd : null,
   );
   const activeThreadRef = { environmentId: props.environmentId, threadId: props.threadId };
-<<<<<<< HEAD
   const projectRef = scopeProjectRef(props.environmentId, props.projectId);
   const project = useProject(projectRef);
   const runtime = useProjectRuntime(projectRef);
-  const serverConfig = useServerConfigs().get(props.environmentId);
-=======
-  const project = useProject(scopeProjectRef(props.environmentId, props.projectId));
   const scratchWorkspaceRoot = useAtomValue(scratchWorkspaceRootAtomFamily(props.environmentId));
->>>>>>> refs/upstream-tags/v0.1.17-nightly.20261217.6373^{commit}
   const tracksFolders = (project?.trackedFolders?.length ?? 0) > 0;
   // A worktree thread reaches tracked repositories only through its own task folder.
   const taskFolderQuery = useEnvironmentQuery(

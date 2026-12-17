@@ -95,11 +95,7 @@ export function useThreadActionMenu(input: {
   const m = useMessages();
   const { threadRef, projectCwd, onStartRename, onFind, canShareWithGuest, shortcutLabel } = input;
   const router = useRouter();
-<<<<<<< HEAD
   const forkThread = useForkThread();
-  const projects = useProjects();
-=======
->>>>>>> refs/upstream-tags/v0.1.17-nightly.20261217.6373^{commit}
   const primaryEnvironmentId = usePrimaryEnvironmentId();
   const projectGroupingSettings = useClientSettings(selectProjectGroupingSettings);
   const {

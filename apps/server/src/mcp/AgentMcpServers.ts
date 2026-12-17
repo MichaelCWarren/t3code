@@ -260,7 +260,7 @@ const AGENT_CONFIG_FILES = [
   {
     agent: "Grok Build",
     driver: ProviderDriverKind.make("cursor"),
-    dirVariable: "CURSOR_CONFIG_DIR",
+    // CURSOR_CONFIG_DIR moves only Cursor's cli-config.json; it loads MCP servers from here.
     dir: ".cursor",
     file: "mcp.json",
     parse: parseMcpServersJson,
@@ -295,7 +295,6 @@ const configFiles = Effect.gen(function* () {
   const path = yield* Path.Path;
   const home = yield* HostProcess.HomeDirectory;
   const env = yield* HostProcess.Environment;
-<<<<<<< HEAD
   return AGENT_CONFIG_FILES.map(({ dirVariable, dir, file, ...config }): ConfigFile => {
     const set = dirVariable === undefined ? undefined : env[dirVariable]?.trim();
     const hostDir = set === undefined || set.length === 0 ? path.join(home, dir) : set;
@@ -306,51 +305,6 @@ const configFiles = Effect.gen(function* () {
       runtimePath: `${dirVariable === undefined ? runtimeDir : `\${${dirVariable}:-${runtimeDir}}`}/${file}`,
     };
   });
-=======
-  const dir = (variable: string, fallback: string) => {
-    const value = env[variable]?.trim();
-    return value === undefined || value.length === 0 ? path.join(home, fallback) : value;
-  };
-  return [
-    {
-      agent: "Claude",
-      driver: ProviderDriverKind.make("claudeAgent"),
-      path: path.join(dir("CLAUDE_CONFIG_DIR", ""), ".claude.json"),
-      parse: parseClaudeJson,
-    },
-    {
-      agent: "Codex",
-      driver: ProviderDriverKind.make("codex"),
-      path: path.join(dir("CODEX_HOME", ".codex"), "config.toml"),
-      parse: parseCodexToml,
-    },
-    {
-      agent: "Grok Build",
-      driver: ProviderDriverKind.make("cursor"),
-      // CURSOR_CONFIG_DIR moves only Cursor's cli-config.json; it loads MCP servers from here.
-      path: path.join(home, ".cursor", "mcp.json"),
-      parse: parseMcpServersJson,
-    },
-    {
-      agent: "Kiro",
-      driver: ProviderDriverKind.make("kiro"),
-      path: path.join(home, ".kiro", "settings", "mcp.json"),
-      parse: parseMcpServersJson,
-    },
-    {
-      agent: "Antigravity",
-      driver: ProviderDriverKind.make("antigravity"),
-      path: path.join(home, ".gemini", "antigravity", "mcp_config.json"),
-      parse: parseMcpServersJson,
-    },
-    {
-      agent: "fx",
-      driver: ProviderDriverKind.make("fx"),
-      path: path.join(dir("FX_HOME", ".fx"), "mcp.json"),
-      parse: parseMcpServersJson,
-    },
-  ] satisfies ReadonlyArray<ConfigFile>;
->>>>>>> refs/upstream-tags/v0.1.17-nightly.20261217.6373^{commit}
 });
 
 /** Two files name the same server when everything T3 would save matches. */

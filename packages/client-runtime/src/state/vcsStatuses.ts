@@ -1,5 +1,6 @@
 import {
   type EnvironmentId,
+  type ThreadId,
   type VcsStatusResult,
   type VcsStatusSubscriptionInput,
   WS_METHODS,
@@ -16,10 +17,13 @@ import type { EnvironmentRegistry } from "../connection/registry.ts";
 import { type EnvironmentRpcStreamFailure, subscribe } from "../rpc/client.ts";
 import { followStreamInEnvironment } from "./runtime.ts";
 import * as SharedSubscriptions from "./sharedSubscriptions.ts";
+import { createVcsPlacementThreads, vcsPlacementKey, type VcsRunIn } from "./vcsPlacement.ts";
 
 export interface VcsCheckout {
   readonly environmentId: EnvironmentId;
   readonly cwd: string;
+  /** Where the checkout's git runs; `null` is the environment's default. */
+  readonly runIn: VcsRunIn;
 }
 
 /**
@@ -29,6 +33,8 @@ export interface VcsCheckout {
 export interface VcsStatusTarget extends VcsCheckout {
   readonly includeRemote?: boolean | undefined;
   readonly omitWorkingTreeFiles?: boolean | undefined;
+  /** The thread the reader belongs to; the server prefers its id when it places the checkout. */
+  readonly threadId?: ThreadId | undefined;
 }
 
 export type VcsStatusError = EnvironmentRpcStreamFailure<typeof WS_METHODS.subscribeVcsStatus>;
@@ -56,14 +62,16 @@ interface CheckoutReaders {
 }
 
 /** The server's status stream for a checkout in one mode. */
-const subscribeVcsStatus = (cwd: string, mode: StatusMode) => {
+const subscribeVcsStatus = (
+  mode: StatusMode,
+  input: Pick<VcsStatusSubscriptionInput, "cwd" | "threadId" | "runIn">,
+) => {
   const { includeRemote, includeFiles } = decodeStatusMode(mode);
-  const input: VcsStatusSubscriptionInput = {
-    cwd,
+  return subscribe(WS_METHODS.subscribeVcsStatus, {
+    ...input,
     ...(includeRemote ? {} : { includeRemote: false }),
     omitWorkingTreeFiles: !includeFiles,
-  };
-  return subscribe(WS_METHODS.subscribeVcsStatus, input);
+  } satisfies VcsStatusSubscriptionInput);
 };
 
 export class VcsStatuses extends Context.Service<
@@ -84,7 +92,9 @@ const IDLE_TIME_TO_LIVE = "10 seconds";
 const make = Effect.gen(function* () {
   const serviceScope = yield* Effect.scope;
   const checkouts = new Map<string, CheckoutReaders>();
-  const checkoutKey = ({ environmentId, cwd }: VcsCheckout) => JSON.stringify([environmentId, cwd]);
+  const placementThreads = createVcsPlacementThreads();
+  const checkoutKey = ({ environmentId, cwd, runIn }: VcsCheckout) =>
+    vcsPlacementKey(environmentId, cwd, runIn);
   const pruneCheckout = (key: string, state: CheckoutReaders) => {
     if (state.readers === 0 && state.activeStreams === 0 && checkouts.get(key) === state) {
       checkouts.delete(key);
@@ -167,7 +177,17 @@ const make = Effect.gen(function* () {
             SubscriptionRef.changes(state.mode).pipe(
               Stream.changes,
               // One live server stream per checkout; a mode change replaces it and keeps the last status.
-              Stream.switchMap((mode) => subscribeVcsStatus(checkout.cwd, mode)),
+              Stream.switchMap((mode) =>
+                subscribeVcsStatus(
+                  mode,
+                  placementThreads.withPlacement(
+                    checkout.environmentId,
+                    checkout.cwd,
+                    checkout.runIn,
+                    { cwd: checkout.cwd },
+                  ),
+                ),
+              ),
             ),
           ).pipe(
             Stream.mapAccum(
@@ -190,9 +210,15 @@ const make = Effect.gen(function* () {
   });
   // A fresh plain object: Effect compares those by value, so a reader's own fields cannot leak in.
   const checkout = (target: VcsCheckout) =>
-    statuses({ environmentId: target.environmentId, cwd: target.cwd });
+    statuses({ environmentId: target.environmentId, cwd: target.cwd, runIn: target.runIn });
   const retain = (target: VcsStatusTarget) => {
     const key = checkoutKey(target);
+    if (target.threadId !== undefined) {
+      placementThreads.remember(target.environmentId, target.cwd, {
+        id: target.threadId,
+        runIn: target.runIn ?? undefined,
+      });
+    }
     const mode = targetMode(target);
     return Effect.acquireRelease(
       Effect.tap(readersFor(key), (state) => adjust(key, state, mode, 1)),

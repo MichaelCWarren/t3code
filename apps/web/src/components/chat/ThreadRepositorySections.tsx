@@ -8,11 +8,7 @@ import {
   type ThreadRepositorySection,
   type ThreadRepositorySections as RepositorySections,
 } from "@t3tools/client-runtime/state/thread-repositories";
-<<<<<<< HEAD
-import { useFormattingLocale } from "~/i18n/I18nProvider";
 import type { VcsThread } from "@t3tools/client-runtime/state/vcs";
-=======
->>>>>>> refs/upstream-tags/v0.1.17-nightly.20261217.6373^{commit}
 import {
   isAtomCommandInterrupted,
   squashAtomCommandFailure,

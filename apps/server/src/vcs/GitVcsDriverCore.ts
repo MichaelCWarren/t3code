@@ -2388,12 +2388,41 @@ export const makeGitVcsDriverCore = Effect.fn("makeGitVcsDriverCore")(function* 
   // background fetches add. A geometric repack merges loose objects and small packs and leaves
   // a large pack alone, unlike that maintenance's full rewrite. It corrupted repositories before
   // Git 2.37 and broke on alternates before 2.41; before 2.53 it fails in a partial clone.
-<<<<<<< HEAD
   const repackFetchedObjects = Effect.fn("GitVcsDriver.repackFetchedObjects")(
     function* (gitCommonDir: string) {
       const cwd =
         path.basename(gitCommonDir) === ".git" ? path.dirname(gitCommonDir) : gitCommonDir;
       if (yield* runtimeGitSkipsBackground(cwd)) return;
+      if (!(yield* gitAtLeast(cwd, 41))) return;
+      if (!(yield* gitAtLeast(cwd, 53))) {
+        // Only `git config` honors GIT_CONFIG. Read the same settings as repack and multi-pack-index.
+        const env: NodeJS.ProcessEnv = { GIT_CONFIG: undefined };
+        if (hostPlatform === "win32") {
+          for (const key of Object.keys(yield* HostProcess.Environment)) {
+            if (key.toUpperCase() === "GIT_CONFIG") env[key] = undefined;
+          }
+        }
+        const { stdout: config } = yield* executeGit(
+          "GitVcsDriver.repackFetchedObjects.config",
+          cwd,
+          [
+            "--git-dir",
+            gitCommonDir,
+            "config",
+            "--type=bool-or-str",
+            "--get-regexp",
+            "^(extensions\\.partialclone|remote\\..+\\.(promisor|partialclonefilter)|core\\.multipackindex)$",
+          ],
+          { allowNonZeroExit: true, env },
+        );
+        if (
+          /^(extensions\.partialclone .|remote\..+\.(promisor true$|partialclonefilter ))/m.test(
+            config,
+          )
+        ) {
+          return yield* indexFetchedPacks(gitCommonDir, cwd, config);
+        }
+      }
       const counts = yield* runGitStdout("GitVcsDriver.repackFetchedObjects.count", cwd, [
         "--git-dir",
         gitCommonDir,
@@ -2403,7 +2432,6 @@ export const makeGitVcsDriverCore = Effect.fn("makeGitVcsDriverCore")(function* 
       const packs = Number(/^packs: (\d+)$/m.exec(counts)?.[1] ?? 0);
       const loose = Number(/^count: (\d+)$/m.exec(counts)?.[1] ?? 0);
       if (packs <= FETCHED_OBJECTS_PACK_LIMIT && loose <= FETCHED_OBJECTS_LOOSE_LIMIT) return;
-      if (!(yield* gitAtLeast(cwd, 41))) return;
       yield* runGit(
         "GitVcsDriver.repackFetchedObjects",
         cwd,
@@ -2413,58 +2441,6 @@ export const makeGitVcsDriverCore = Effect.fn("makeGitVcsDriverCore")(function* 
     },
     Effect.provideService(BackgroundGit, true),
   );
-=======
-  const repackFetchedObjects = Effect.fn("GitVcsDriver.repackFetchedObjects")(function* (
-    gitCommonDir: string,
-  ) {
-    const cwd = path.basename(gitCommonDir) === ".git" ? path.dirname(gitCommonDir) : gitCommonDir;
-    if (!(yield* gitAtLeast(cwd, 41))) return;
-    if (!(yield* gitAtLeast(cwd, 53))) {
-      // Only `git config` honors GIT_CONFIG. Read the same settings as repack and multi-pack-index.
-      const env: NodeJS.ProcessEnv = { GIT_CONFIG: undefined };
-      if (hostPlatform === "win32") {
-        for (const key of Object.keys(yield* HostProcess.Environment)) {
-          if (key.toUpperCase() === "GIT_CONFIG") env[key] = undefined;
-        }
-      }
-      const { stdout: config } = yield* executeGit(
-        "GitVcsDriver.repackFetchedObjects.config",
-        cwd,
-        [
-          "--git-dir",
-          gitCommonDir,
-          "config",
-          "--type=bool-or-str",
-          "--get-regexp",
-          "^(extensions\\.partialclone|remote\\..+\\.(promisor|partialclonefilter)|core\\.multipackindex)$",
-        ],
-        { allowNonZeroExit: true, env },
-      );
-      if (
-        /^(extensions\.partialclone .|remote\..+\.(promisor true$|partialclonefilter ))/m.test(
-          config,
-        )
-      ) {
-        return yield* indexFetchedPacks(gitCommonDir, cwd, config);
-      }
-    }
-    const counts = yield* runGitStdout("GitVcsDriver.repackFetchedObjects.count", cwd, [
-      "--git-dir",
-      gitCommonDir,
-      "count-objects",
-      "-v",
-    ]);
-    const packs = Number(/^packs: (\d+)$/m.exec(counts)?.[1] ?? 0);
-    const loose = Number(/^count: (\d+)$/m.exec(counts)?.[1] ?? 0);
-    if (packs <= FETCHED_OBJECTS_PACK_LIMIT && loose <= FETCHED_OBJECTS_LOOSE_LIMIT) return;
-    yield* runGit(
-      "GitVcsDriver.repackFetchedObjects",
-      cwd,
-      ["--git-dir", gitCommonDir, "repack", "-d", "-l", "-q", "--geometric=2"],
-      { timeoutMs: Duration.toMillis(FETCHED_OBJECTS_REPACK_TIMEOUT), raisesOomScore: true },
-    );
-  });
->>>>>>> refs/upstream-tags/v0.1.17-nightly.20261217.6373^{commit}
 
   // Runs apart from the status that schedules it, which only needs the fetched refs. A repack
   // that fails would fail again on every poll and can leave its unfinished pack behind each
@@ -6982,27 +6958,18 @@ export const makeGitVcsDriverCore = Effect.fn("makeGitVcsDriverCore")(function* 
           { env },
         ).pipe(scratchGit);
       }
-<<<<<<< HEAD
-      yield* executeGit(
-        "GitVcsDriver.readUnifiedWorkingTreeReviewDiff.expandSplitIndex",
-        cwd,
-        [...tempIndexConfig, "update-index", "--no-split-index"],
-        { env },
-      ).pipe(scratchGit);
-=======
       if (!copiedRefreshed) {
         yield* executeGit(
           "GitVcsDriver.readUnifiedWorkingTreeReviewDiff.expandSplitIndex",
           cwd,
           [...tempIndexConfig, "update-index", "--no-split-index"],
           { env },
-        );
+        ).pipe(scratchGit);
       }
       if (!copiedRefreshed && stamp !== null) {
         // Runs beside the rest of this read for the reads after it, and ends with this read.
         refresh = yield* refreshReviewIndexCopy(cwd, indexPath, stamp).pipe(Effect.forkScoped);
       }
->>>>>>> refs/upstream-tags/v0.1.17-nightly.20261217.6373^{commit}
     }
     const addSparse = yield* gitAtLeast(cwd, 34).pipe(scratchGit);
     const added = yield* executeGit(

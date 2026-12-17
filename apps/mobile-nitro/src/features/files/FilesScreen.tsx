@@ -245,7 +245,7 @@ function ThreadFilesBrowser(props: {
       ? null
       : projectEnvironment.listEntries({
           environmentId: props.environmentId,
-          input: { cwd: readable, directoryPath: "" },
+          input: { cwd: readable, ...placement, directoryPath: "" },
         });
   const rootResult = useOptionalAtomValue(rootAtom);
   const rootListing = rootResult?._tag === "Success" ? rootResult : null;
@@ -385,16 +385,6 @@ function ThreadFilesBrowser(props: {
     }
   });
 
-<<<<<<< HEAD
-  const rootAtom =
-    readable === null
-      ? null
-      : projectEnvironment.listEntries({
-          environmentId: props.environmentId,
-          input: { cwd: readable, ...placement, directoryPath: "" },
-        });
-=======
->>>>>>> refs/upstream-tags/v0.1.17-nightly.20261217.6373^{commit}
   const searchAtom =
     readable === null || search === ""
       ? null

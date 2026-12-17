@@ -657,27 +657,6 @@ export function resolveServerUpdateProgressResult<E>(
   return Effect.fail(new ServerUpdateProgressIncompleteError({ targetVersion }));
 }
 
-<<<<<<< HEAD
-const cachedConfigSnapshotEvent = (config: ServerConfig): ServerConfigStreamEvent => ({
-  version: 1,
-  type: "snapshot",
-  config,
-});
-
-export interface ServerConfigSubscriptionOptions {
-  readonly omitKeybindings?: boolean;
-  readonly keybindingsOverridesOnly?: boolean;
-  readonly sparseSettings?: boolean;
-  readonly environmentThemes?: boolean | ((target: ConnectionTarget) => boolean);
-  readonly usageLimitSources?: boolean;
-  readonly hostPressure?: boolean;
-  readonly runtimeStates?: boolean;
-  readonly usageLimitsCommand?: boolean;
-  readonly providerCatalogsOnDemand?: boolean;
-  readonly providerCatalogDigests?: boolean;
-  readonly providerStatusDeltas?: boolean;
-  readonly modelCapabilityProfiles?: boolean;
-=======
 /** What `runServerUpdate` needs from its caller besides the environment registry. */
 export interface ServerUpdateRunOptions {
   readonly target: ServerUpdateTarget;
@@ -687,7 +666,6 @@ export interface ServerUpdateRunOptions {
   readonly setState: (state: ServerUpdateState) => Effect.Effect<void>;
   /** Wraps the request up to the server's acceptance, e.g. to serialize it with config writes. */
   readonly serializeAccept?: <A, E, R>(accept: Effect.Effect<A, E, R>) => Effect.Effect<A, E, R>;
->>>>>>> refs/upstream-tags/v0.1.17-nightly.20261217.6373^{commit}
 }
 
 /**
@@ -704,255 +682,6 @@ const runServerUpdate = Effect.fn("ServerUpdate.run")(function (options: ServerU
   let currentStage: ServerUpdateStage = "downloading";
   let desktopCommitLostTransport = false;
 
-<<<<<<< HEAD
-/** Machine slash commands and skills a cwd snapshot reply carried, with the digest they belong to. */
-export interface FetchedMachineCatalog {
-  readonly instanceId: ProviderInstanceId;
-  readonly digest: string;
-  readonly slashCommands: ServerProviderEntry["slashCommands"];
-  readonly skills: ServerProviderEntry["skills"];
-}
-
-function withFetchedMachineCatalogs(
-  projection: ServerConfigProjection,
-  catalogs: ReadonlyArray<FetchedMachineCatalog>,
-): ServerConfigProjection {
-  let changed = false;
-  const providers = projection.config.providers.map((provider) => {
-    const catalog = catalogs.find((entry) => entry.instanceId === provider.instanceId);
-    // Only the lists of the live catalog apply. A reply for an older one is dropped, and a
-    // reply that lands before the config names its digest applies when the config does.
-    if (
-      catalog === undefined ||
-      catalog.digest !== provider.catalogDigest ||
-      provider.loadedCatalogDigest === catalog.digest
-    ) {
-      return provider;
-    }
-    changed = true;
-    return {
-      ...provider,
-      slashCommands: catalog.slashCommands,
-      skills: catalog.skills,
-      loadedCatalogDigest: catalog.digest,
-    };
-  });
-  return changed ? { ...projection, config: { ...projection.config, providers } } : projection;
-}
-
-// Configs are JSON-shaped. Missing and undefined object fields persist identically.
-// `ignoreCheckStamps` treats `checkedAt` fields as equal.
-function sameCacheValue(previous: unknown, next: unknown, ignoreCheckStamps = false): boolean {
-  if (previous === next) return true;
-  if (
-    previous === null ||
-    next === null ||
-    typeof previous !== "object" ||
-    typeof next !== "object"
-  ) {
-    return false;
-  }
-  if (Array.isArray(previous) || Array.isArray(next)) {
-    if (!Array.isArray(previous) || !Array.isArray(next) || previous.length !== next.length) {
-      return false;
-    }
-    for (let index = 0; index < previous.length; index += 1) {
-      if (!sameCacheValue(previous[index], next[index], ignoreCheckStamps)) return false;
-    }
-    return true;
-  }
-  if (
-    Object.getPrototypeOf(previous) !== Object.prototype ||
-    Object.getPrototypeOf(next) !== Object.prototype
-  ) {
-    return false;
-  }
-  const before = previous as Record<string, unknown>;
-  const after = next as Record<string, unknown>;
-  return (
-    Object.keys(before).every(
-      (key) =>
-        (ignoreCheckStamps && key === "checkedAt") ||
-        sameCacheValue(
-          before[key],
-          Object.hasOwn(after, key) ? after[key] : undefined,
-          ignoreCheckStamps,
-        ),
-    ) && Object.keys(after).every((key) => Object.hasOwn(before, key) || after[key] === undefined)
-  );
-}
-
-const CHECK_STAMP_SAVE_INTERVAL_MS = 5 * 60_000;
-
-export const makeEnvironmentServerConfigState = Effect.fn("EnvironmentServerConfigState.make")(
-  function* (
-    subscription: ServerConfigSubscriptionOptions,
-    // Merged into the state, so the cache keeps the lists for the next launch and for offline.
-    machineCatalogs: Stream.Stream<ReadonlyArray<FetchedMachineCatalog>> = Stream.empty,
-  ) {
-    const supervisor = yield* EnvironmentSupervisor.EnvironmentSupervisor;
-    const cache = yield* Persistence.EnvironmentCacheStore;
-    const environmentId = supervisor.target.environmentId;
-    const cachedConfig = yield* cache.loadServerConfig(environmentId).pipe(
-      Effect.catch((error) =>
-        Effect.logWarning("Could not load cached server configuration.").pipe(
-          Effect.annotateLogs({
-            environmentId,
-            ...safeErrorLogAttributes(error),
-          }),
-          Effect.as(Option.none<ServerConfig>()),
-        ),
-      ),
-    );
-    const state = yield* SubscriptionRef.make<Option.Option<ServerConfigProjection>>(
-      Option.map(cachedConfig, (cached) => ({
-        config: withoutEnvironmentThemes(cached),
-        latestEvent: cachedConfigSnapshotEvent(withoutEnvironmentThemes(cached)),
-        source: "cache" as const,
-      })),
-    );
-    const persistence = yield* Queue.sliding<ServerConfig>(1);
-    const pendingPersistence = yield* Ref.make<Option.Option<ServerConfig>>(Option.none());
-    let lastPersisted = Option.getOrUndefined(cachedConfig);
-    let lastPersistedAt = 0;
-
-    const persist = Effect.fn("EnvironmentServerConfigState.persist")(function* (
-      config: ServerConfig,
-    ) {
-      // A cached stall would read as a fresh freeze on the next launch, and
-      // serverTime changes every connect, which would rewrite the cache each time.
-      // Pressure and runtime states are live-only.
-      const {
-        environmentThemes: _themes,
-        usageLimitSources: _sources,
-        lastEventLoopStall: _stall,
-        hostPressure: _pressure,
-        runtimeStates: _runtimeStates,
-        serverTime: _serverTime,
-        ...cacheable
-      } = config;
-      if (lastPersisted !== undefined && sameCacheValue(lastPersisted, cacheable)) {
-        return true;
-      }
-      // Hosts re-stamp every provider's `checkedAt` each status check, every few seconds across
-      // several hosts, and each save re-encodes the whole config with its model lists.
-      const now = yield* Clock.currentTimeMillis;
-      if (
-        lastPersisted !== undefined &&
-        now - lastPersistedAt < CHECK_STAMP_SAVE_INTERVAL_MS &&
-        sameCacheValue(lastPersisted, cacheable, true)
-      ) {
-        return true;
-      }
-      const saved = yield* cache.saveServerConfig(environmentId, cacheable).pipe(
-        Effect.as(true),
-        Effect.catch((error) =>
-          Effect.logWarning("Could not persist cached server configuration.").pipe(
-            Effect.annotateLogs({
-              environmentId,
-              ...safeErrorLogAttributes(error),
-            }),
-            Effect.as(false),
-          ),
-        ),
-      );
-      if (saved) {
-        lastPersisted = cacheable;
-        lastPersistedAt = now;
-      }
-      return saved;
-    });
-
-    const persistPending = Effect.fn("EnvironmentServerConfigState.persistPending")(function* (
-      config: ServerConfig,
-    ) {
-      if (!(yield* persist(config))) {
-        return;
-      }
-      yield* Ref.update(pendingPersistence, (pending) =>
-        Option.isSome(pending) && pending.value === config ? Option.none() : pending,
-      );
-    });
-
-    yield* Effect.addFinalizer(() =>
-      Ref.get(pendingPersistence).pipe(
-        Effect.flatMap(
-          Option.match({
-            onNone: () => Effect.void,
-            onSome: (config) => persist(config).pipe(Effect.asVoid),
-          }),
-        ),
-      ),
-    );
-
-    yield* runCachePersistence(persistence, persistPending).pipe(Effect.forkScoped);
-
-    type Update = (
-      current: Option.Option<ServerConfigProjection>,
-    ) => Option.Option<ServerConfigProjection>;
-    // Written and read inside the one update loop below.
-    let fetchedCatalogs: ReadonlyArray<FetchedMachineCatalog> = [];
-    const keybindingsOverridesOnly =
-      subscription.omitKeybindings !== true && subscription.keybindingsOverridesOnly === true;
-    const environmentThemes =
-      typeof subscription.environmentThemes === "function"
-        ? subscription.environmentThemes(supervisor.target)
-        : subscription.environmentThemes === true;
-    const configUpdates = subscribe(WS_METHODS.subscribeServerConfig, {
-      ...(subscription.omitKeybindings === true ? { omitKeybindings: true } : {}),
-      ...(keybindingsOverridesOnly
-        ? {
-            keybindingsOverridesOnly: true,
-            keybindingsDefaultsDigest: KEYBINDINGS_DEFAULTS_DIGEST,
-          }
-        : {}),
-      ...(subscription.sparseSettings === true
-        ? {
-            sparseSettings: true,
-            settingsDefaultsDigest: SERVER_SETTINGS_DEFAULTS_DIGEST,
-          }
-        : {}),
-      ...(environmentThemes ? { environmentThemes: true } : {}),
-      ...(subscription.usageLimitSources === true ? { usageLimitSources: true } : {}),
-      ...(subscription.hostPressure === true ? { hostPressure: true } : {}),
-      ...(subscription.runtimeStates === true ? { runtimeStates: true } : {}),
-      ...(subscription.usageLimitsCommand === true ? { usageLimitsCommand: true } : {}),
-      ...(subscription.providerCatalogsOnDemand === true ? { providerCatalogsOnDemand: true } : {}),
-      ...(subscription.providerCatalogDigests === true ? { providerCatalogDigests: true } : {}),
-      ...(subscription.providerStatusDeltas === true ? { providerStatusDeltas: true } : {}),
-      ...(subscription.modelCapabilityProfiles === true ? { modelCapabilityProfiles: true } : {}),
-    }).pipe(
-      Stream.map((event): Update => (current) => {
-        const next = applyServerConfigProjection(current, event);
-        return fetchedCatalogs.length === 0
-          ? next
-          : Option.map(next, (projection) =>
-              withFetchedMachineCatalogs(projection, fetchedCatalogs),
-            );
-      }),
-    );
-    const catalogUpdates = machineCatalogs.pipe(
-      Stream.map((catalogs): Update => (current) => {
-        fetchedCatalogs = catalogs;
-        return Option.map(current, (projection) =>
-          withFetchedMachineCatalogs(projection, catalogs),
-        );
-      }),
-    );
-
-    // One loop for both sources, so a fetched catalog never overwrites a newer config event.
-    yield* Stream.merge(configUpdates, catalogUpdates).pipe(
-      Stream.runForEach((update) =>
-        Effect.gen(function* () {
-          const current = yield* SubscriptionRef.get(state);
-          const next = update(current);
-          if (Option.isNone(next) || next.value === Option.getOrUndefined(current)) {
-            return;
-          }
-          yield* Ref.set(pendingPersistence, Option.some(next.value.config));
-          yield* SubscriptionRef.set(state, next);
-          yield* Queue.offer(persistence, next.value.config);
-=======
   return Effect.gen(function* () {
     yield* setState({
       status: "running",
@@ -972,7 +701,6 @@ export const makeEnvironmentServerConfigState = Effect.fn("EnvironmentServerConf
       Effect.tap((session) =>
         Effect.sync(() => {
           acceptedAt = accepting?.session === session ? accepting.at : undefined;
->>>>>>> refs/upstream-tags/v0.1.17-nightly.20261217.6373^{commit}
         }),
       ),
     );
@@ -1294,21 +1022,6 @@ export function createServerEnvironmentAtoms<R, E>(
     readonly initialConfigValueAtom: (
       environmentId: EnvironmentId,
     ) => Atom.Atom<ServerConfig | null>;
-<<<<<<< HEAD
-    readonly omitKeybindings?: boolean;
-    readonly keybindingsOverridesOnly?: boolean;
-    readonly sparseSettings?: boolean;
-    readonly environmentThemes?: ServerConfigSubscriptionOptions["environmentThemes"];
-    readonly usageLimitSources?: boolean;
-    readonly hostPressure?: boolean;
-    readonly runtimeStates?: boolean;
-    readonly usageLimitsCommand?: boolean;
-    readonly providerCatalogsOnDemand?: boolean;
-    readonly providerCatalogDigests?: boolean;
-    readonly providerStatusDeltas?: boolean;
-    readonly modelCapabilityProfiles?: boolean;
-=======
->>>>>>> refs/upstream-tags/v0.1.17-nightly.20261217.6373^{commit}
     /** Machine refresh replies carry no providers; the config stream already delivers them. */
     readonly omitRefreshedProviders?: boolean;
   },
@@ -1350,38 +1063,6 @@ export function createServerEnvironmentAtoms<R, E>(
     ),
   );
   const configProjectionFamily = Atom.family((environmentId: EnvironmentId) =>
-<<<<<<< HEAD
-    runtime
-      .atom((get) =>
-        serverConfigStateChanges(
-          environmentId,
-          {
-            ...(options.omitKeybindings === true ? { omitKeybindings: true } : {}),
-            ...(requestKeybindingsOverridesOnly ? { keybindingsOverridesOnly: true } : {}),
-            ...(options.sparseSettings === true ? { sparseSettings: true } : {}),
-            ...(options.environmentThemes !== undefined
-              ? { environmentThemes: options.environmentThemes }
-              : {}),
-            ...(options.usageLimitSources === true ? { usageLimitSources: true } : {}),
-            ...(options.hostPressure === true ? { hostPressure: true } : {}),
-            ...(options.runtimeStates === true ? { runtimeStates: true } : {}),
-            ...(options.usageLimitsCommand === true ? { usageLimitsCommand: true } : {}),
-            ...(options.providerCatalogsOnDemand === true
-              ? { providerCatalogsOnDemand: true }
-              : {}),
-            ...(options.providerCatalogDigests === true ? { providerCatalogDigests: true } : {}),
-            ...(options.providerStatusDeltas === true ? { providerStatusDeltas: true } : {}),
-            ...(options.modelCapabilityProfiles === true ? { modelCapabilityProfiles: true } : {}),
-          },
-          // Scoped to the stream, which restarts with every new session.
-          AtomRegistry.toStream(get.registry, fetchedMachineCatalogsAtom(environmentId)),
-        ),
-      )
-      .pipe(
-        Atom.setIdleTTL(5 * 60_000),
-        Atom.withLabel(`environment-data:server:config-projection:${environmentId}`),
-      ),
-=======
     Atom.make((get) => {
       const current = get(configProjectionStreamFamily(environmentId));
       return AsyncResult.flatMap(current, (projection) =>
@@ -1391,7 +1072,6 @@ export function createServerEnvironmentAtoms<R, E>(
         }),
       );
     }).pipe(Atom.withLabel(`environment-data:server:config-projection:${environmentId}`)),
->>>>>>> refs/upstream-tags/v0.1.17-nightly.20261217.6373^{commit}
   );
   const configProjection = (target: {
     readonly environmentId: EnvironmentId;

@@ -365,6 +365,7 @@ describe("CodexAdapter thread runtime params", () => {
       mcpSession,
       runtime: runtimeTarget,
       backgroundCompaction: false,
+      lateBackgroundCompaction: false,
     });
     const url = (key: string) => (config[key] as { url: string }).url;
     assert.equal(url("mcp_servers.t3-code"), `http://${hostAddress}:3773/mcp`);
@@ -378,6 +379,7 @@ describe("CodexAdapter thread runtime params", () => {
       threadId: null,
       mcpSession,
       backgroundCompaction: false,
+      lateBackgroundCompaction: false,
     });
     assert.equal(
       (config["mcp_servers.github"] as { url: string }).url,

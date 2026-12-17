@@ -5212,16 +5212,10 @@ export const makeCodexAdapter = Effect.fn("makeCodexAdapter")(function* (
               fileName: firstChange.path,
               // A lone added or deleted file's contents can themselves look like a patch.
               diffStr:
-<<<<<<< HEAD
                 changes.length > 1 ||
-                (firstChange.kind.type !== "update" && firstChange.diff.length > 0)
-                  ? codexFileChangePatch(changes)
-=======
-                item.changes.length > 1 ||
                 (firstChange.kind.type !== "update" && firstChange.diff.length > 0) ||
                 (firstChange.kind.type === "update" && Boolean(firstChange.kind.move_path))
-                  ? codexFileChangePatch(item.changes)
->>>>>>> refs/upstream-tags/v0.1.17-nightly.20261217.6373^{commit}
+                  ? codexFileChangePatch(changes)
                   : firstChange.diff,
               changes: changes.map((change) => {
                 const movePath = change.kind.type === "update" ? change.kind.move_path : undefined;

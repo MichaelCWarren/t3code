@@ -121,7 +121,6 @@ vi.mock(import("~/state/entities"), async (importOriginal) => {
       )) as never,
   };
 });
-<<<<<<< HEAD
 vi.mock(import("~/components/runtime/useProjectRuntime"), async (importOriginal) => ({
   ...(await importOriginal()),
   useProjectRuntime: (() => ({
@@ -137,7 +136,6 @@ vi.mock(import("~/components/runtime/useProjectRuntime"), async (importOriginal)
     config: { displayName: "Devbox", stop: { command: "stop-devbox" } },
   })) as never,
 }));
-=======
 vi.mock(import("~/state/server"), async (importOriginal) => {
   const actual = await importOriginal();
   return {
@@ -148,7 +146,6 @@ vi.mock(import("~/state/server"), async (importOriginal) => {
     },
   };
 });
->>>>>>> refs/upstream-tags/v0.1.17-nightly.20261217.6373^{commit}
 vi.mock(import("~/state/session"), async (importOriginal) => {
   const actual = await importOriginal();
   const session = Atom.make(
