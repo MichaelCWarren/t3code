@@ -98,13 +98,16 @@ class FakePtyProcess implements PtyAdapter.PtyProcess {
   private readonly exitListeners = new Set<(event: PtyAdapter.PtyExitEvent) => void>();
   killed = false;
   onKill: ((signal?: string) => void) | undefined;
+  private readonly onWrite: ((data: string | Buffer) => void) | undefined;
 
-  constructor(pid: number) {
+  constructor(pid: number, onWrite?: (data: string | Buffer) => void) {
     this.pid = pid;
+    this.onWrite = onWrite;
   }
 
   write(data: string | Buffer): void {
     this.writes.push(data);
+    this.onWrite?.(data);
   }
 
   resize(cols: number, rows: number): void {
@@ -152,6 +155,7 @@ class FakePtyAdapter {
   readonly spawnInputs: PtyAdapter.PtySpawnInput[] = [];
   readonly processes: FakePtyProcess[] = [];
   readonly spawnFailures: Error[] = [];
+  onWrite: ((data: string | Buffer) => void) | undefined;
   private nextPid = 9000;
 
   constructor(initialPid = 9000) {
@@ -172,7 +176,7 @@ class FakePtyAdapter {
         }),
       );
     }
-    const process = new FakePtyProcess(this.nextPid++);
+    const process = new FakePtyProcess(this.nextPid++, (data) => this.onWrite?.(data));
     this.processes.push(process);
     return Effect.succeed(process);
   }
@@ -756,6 +760,30 @@ it.layer(
       assert.equal(third.threadId, "thread-1");
       expect(ptyAdapter.spawnInputs).toHaveLength(1);
     }),
+  );
+
+  it.effect("types initial input once a new shell reads, and at once into a running one", () =>
+    Effect.gen(function* () {
+      const { manager, ptyAdapter } = yield* createManager(5, {
+        shellResolver: () => "/bin/zsh",
+      });
+      const written = yield* Queue.unbounded<{ data: string | Buffer; ready: boolean }>();
+      let ready = false;
+      ptyAdapter.onWrite = (data) => Queue.offerUnsafe(written, { data, ready });
+      yield* manager.open(openInput({ initialInput: " first\r" }));
+      const process = ptyAdapter.processes[0]!;
+      process.onKill = () => process.emitExit({ exitCode: 0, signal: 0 });
+      process.emitData("Loading nvm\n");
+      yield* TestClock.adjust("1 second");
+
+      ready = true;
+      process.emitData("\x1b[?2004h% ");
+      expect(yield* Queue.take(written)).toEqual({ data: " first\r", ready: true });
+
+      yield* manager.open(openInput({ initialInput: " second\r" }));
+      expect(yield* Queue.take(written)).toEqual({ data: " second\r", ready: true });
+      expect(ptyAdapter.spawnInputs).toHaveLength(1);
+    }).pipe(Effect.provide(TestClock.layer())),
   );
 
   it.effect("keeps attach streams live when a terminal id is closed and reopened", () =>

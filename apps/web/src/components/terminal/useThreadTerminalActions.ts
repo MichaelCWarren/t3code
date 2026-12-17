@@ -97,6 +97,7 @@ export function useThreadTerminalActions(threadRef: ScopedThreadRef | null) {
     readonly stopOnSettle?: boolean;
     readonly host?: boolean;
     readonly size?: { readonly cols: number; readonly rows: number };
+    readonly initialInput?: string;
   }) => {
     if (!threadRef || !canWrite() || !project) return null;
     const location = input.location ?? defaultLaunchLocation();
@@ -117,6 +118,7 @@ export function useThreadTerminalActions(threadRef: ScopedThreadRef | null) {
         }),
         ...input.size,
         ...(input.stopOnSettle !== undefined ? { stopOnSettle: input.stopOnSettle } : {}),
+        ...(input.initialInput !== undefined ? { initialInput: input.initialInput } : {}),
       },
     });
     return { terminalId, result };
