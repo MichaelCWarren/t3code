@@ -220,12 +220,31 @@ export function ThreadDetailsPanel(props: ThreadDetailsPanelProps) {
           // Workspace modes follow the composer's rule, not this folder's own status.
           showGitControls: props.offersWorkspaceModes,
         } satisfies ComponentProps<typeof BranchToolbar>;
+        const runtimeControl = (display: "details" | "inline") =>
+          runtime === null ? null : (
+            <RuntimeControl
+              projectRef={projectRef}
+              threadId={props.threadId}
+              runtime={runtime}
+              display={display}
+              {...(!props.isServerThread && !props.envLocked
+                ? { draftTarget: props.composerDraftTarget }
+                : {})}
+            />
+          );
+        const showRuntime = visible.runtime && density !== "essential";
         const blocks: Record<ThreadDetailsBlockId, ReactNode> = {
           environment: show.environment ? (
             <BranchToolbar
               {...runContextProps}
               panelSection="machine"
               badgeWorkspaceMode={!show.workspace}
+              {...(showRuntime
+                ? {
+                    machineTrailing: (besideMachine: boolean) =>
+                      runtimeControl(besideMachine ? "inline" : "details"),
+                  }
+                : {})}
             />
           ) : null,
           workspace: show.workspace ? (
@@ -235,18 +254,8 @@ export function ThreadDetailsPanel(props: ThreadDetailsPanelProps) {
               machineRowHidden={!show.environment}
             />
           ) : null,
-          runtime:
-            visible.runtime && density !== "essential" && runtime !== null ? (
-              <RuntimeControl
-                projectRef={projectRef}
-                threadId={props.threadId}
-                runtime={runtime}
-                display="details"
-                {...(!props.isServerThread && !props.envLocked
-                  ? { draftTarget: props.composerDraftTarget }
-                  : {})}
-              />
-            ) : null,
+          // With the machine row showing, the runtime sits at its end instead.
+          runtime: showRuntime && !show.environment ? runtimeControl("details") : null,
           openIn: show.openIn ? (
             <OpenInPicker
               keybindings={props.keybindings}

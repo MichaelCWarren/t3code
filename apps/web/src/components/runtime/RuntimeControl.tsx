@@ -10,7 +10,7 @@ import {
 } from "@t3tools/contracts";
 import { AsyncResult } from "effect/reactivity";
 import { T, useGT, useMessages, Var } from "gt-react";
-import { LaptopIcon, TriangleAlertIcon } from "lucide-react";
+import { ChevronDownIcon, LaptopIcon, TriangleAlertIcon } from "lucide-react";
 import { useState } from "react";
 
 import { useRelativeTimeState } from "../../hooks/useRelativeTimeState";
@@ -19,7 +19,6 @@ import {
   useComposerDraftStore,
   type ComposerThreadTarget,
 } from "../../composerDraftStore";
-import { useRightPanelStore } from "../../rightPanelStore";
 import { Button } from "../ui/button";
 import { Popover, PopoverPopup, PopoverTrigger } from "../ui/popover";
 import { runtimePanelEnvironment } from "../../state/runtimePanels";
@@ -28,6 +27,7 @@ import { ToggleGroup, ToggleGroupItem } from "../ui/toggle-group";
 import { ComposerControl } from "../chat/ComposerControl";
 import { cancelHeldComposerSend } from "../chat/preparingComposerImages";
 import { ThreadDetailsControl } from "../chat/ThreadDetailsControl";
+import { THREAD_DETAILS_PANEL_CHEVRON_CLASS } from "../chat/threadDetailsPanelStyles";
 import { RuntimeIcon, runtimeStateLabel } from "./RuntimeIcon";
 import { IDLE_COUNTS_ATOM, QueueCounts } from "./RuntimeQueueCounts";
 import {
@@ -126,14 +126,15 @@ export function RuntimeStartProgress(props: {
 
 /**
  * The runtime a project runs in, with Start and Stop. For an unsent draft it also offers running
- * the thread on the host instead. `details` is the thread details row; `composer` is the chip under
- * the composer, where only the icon color shows the state.
+ * the thread on the host instead. `details` is the thread details row. `inline` is the end of the
+ * machine row in thread details: an icon whose color is the state, with the name in its tooltip.
+ * `composer` is the chip under the composer, where only the icon color shows the state.
  */
 export function RuntimeControl(props: {
   readonly projectRef: ScopedProjectRef;
   readonly threadId: ThreadId;
   readonly runtime: ProjectRuntimeView;
-  readonly display: "details" | "composer";
+  readonly display: "details" | "inline" | "composer";
   /** The unsent draft whose Run in this control edits; absent once the thread is locked. */
   readonly draftTarget?: ComposerThreadTarget;
 }) {
@@ -153,12 +154,24 @@ export function RuntimeControl(props: {
     ? gt`Runs on the host`
     : gt`Runtime: ${{ name: props.runtime.displayName }}, ${{ state: stateLabel }}`;
   const name = onHost ? hostLabel : props.runtime.displayName;
-  const icon = (className: string) =>
+  // The wide laptop glyph gets a bigger box to match the square box glyph, as the machine icon does.
+  const icon = (className: string, laptopClassName = className) =>
     onHost ? (
-      <LaptopIcon aria-hidden className={className} />
+      <LaptopIcon aria-hidden className={laptopClassName} />
     ) : (
       <RuntimeIcon state={state} className={className} />
     );
+  const panelIcon = icon("size-4 shrink-0", "-mx-px size-4.5 shrink-0");
+  const chipIcon = icon("size-3.5 shrink-0");
+  const counts =
+    !onHost && countsPanel !== undefined && state === "running" ? (
+      <PanelCounts
+        projectRef={props.projectRef}
+        runtimeId={props.runtime.runtimeId}
+        threadId={props.threadId}
+        panel={countsPanel}
+      />
+    ) : null;
   const { draftTarget } = props;
   return (
     <Popover open={open} onOpenChange={setOpen}>
@@ -167,37 +180,44 @@ export function RuntimeControl(props: {
           render={<ComposerControl size="xs" className="min-w-0" data-composer-context-control />}
           aria-label={ariaLabel}
         >
-          {icon("size-3.5 shrink-0")}
+          {chipIcon}
           <span data-composer-control-label className="min-w-0 truncate">
             {name}
           </span>
         </PopoverTrigger>
+      ) : props.display === "inline" ? (
+        <SharedTooltipTrigger
+          render={
+            <PopoverTrigger
+              render={<ThreadDetailsControl part="trailing" tone="muted" />}
+              aria-label={ariaLabel}
+            />
+          }
+          label={
+            onHost
+              ? hostLabel
+              : gt`${{ name: props.runtime.displayName }} · ${{ state: stateLabel }}`
+          }
+        >
+          {chipIcon}
+          {counts}
+          <ChevronDownIcon aria-hidden className={THREAD_DETAILS_PANEL_CHEVRON_CLASS} />
+        </SharedTooltipTrigger>
       ) : (
         <PopoverTrigger render={<ThreadDetailsControl part="select" />} aria-label={ariaLabel}>
-          {icon("size-4 shrink-0")}
+          {panelIcon}
           <span className="flex min-w-0 flex-1 items-baseline gap-1.5">
             <span className="min-w-0 truncate">{name}</span>
             <span className="ml-auto flex shrink-0 items-baseline gap-2 ps-2">
-              {onHost ? null : (
-                <>
-                  {countsPanel !== undefined && state === "running" ? (
-                    <PanelCounts
-                      projectRef={props.projectRef}
-                      runtimeId={props.runtime.runtimeId}
-                      threadId={props.threadId}
-                      panel={countsPanel}
-                    />
-                  ) : null}
-                  {state === "running" ? null : (
-                    <span className="font-normal text-muted-foreground">{stateLabel}</span>
-                  )}
-                </>
+              {counts}
+              {onHost || state === "running" ? null : (
+                <span className="font-normal text-muted-foreground">{stateLabel}</span>
               )}
             </span>
           </span>
         </PopoverTrigger>
       )}
-      <PopoverPopup align="start" padding="compact">
+      <PopoverPopup align={props.display === "inline" ? "end" : "start"} padding="compact">
         <div className="flex max-w-80 min-w-52 flex-col gap-2 px-1">
           {draftTarget === undefined ? null : (
             <ToggleGroup
@@ -277,20 +297,6 @@ export function RuntimeControl(props: {
               ) : null}
             </>
           )}
-          <div>
-            <Button
-              variant="link"
-              size="xs"
-              onClick={() => {
-                setOpen(false);
-                useRightPanelStore
-                  .getState()
-                  .open(scopeThreadRef(props.projectRef.environmentId, props.threadId), "runtime");
-              }}
-            >
-              <T>Open Runtime tab</T>
-            </Button>
-          </div>
         </div>
       </PopoverPopup>
     </Popover>
