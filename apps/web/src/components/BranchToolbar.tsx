@@ -143,6 +143,8 @@ interface BranchToolbarProps {
   badgeWorkspaceMode?: boolean;
   /** The machine row is hidden, so the workspace row shows even for a folder with no worktrees. */
   machineRowHidden?: boolean;
+  /** Sits at the end of the panel's machine row, such as the project's runtime; alone when no machine row shows. */
+  machineTrailing?: (besideMachine: boolean) => ReactNode;
   forceNewWorktree?: boolean;
   ref?: Ref<BranchToolbarHandle>;
   environmentId: EnvironmentId;
@@ -735,6 +737,7 @@ export const BranchToolbar = memo(function BranchToolbar({
   panelSection = "all",
   badgeWorkspaceMode = false,
   machineRowHidden = false,
+  machineTrailing,
   forceNewWorktree = false,
   ref,
   environmentId,
@@ -874,17 +877,28 @@ export const BranchToolbar = memo(function BranchToolbar({
       (showGitControls || !showMachine || machineRowHidden) &&
       (panelSection === "all" || panelSection === "workspace");
     const showBranchRow = panelSection === "all" || panelSection === "branch";
+    const trailing =
+      panelSection === "all" || panelSection === "machine"
+        ? (machineTrailing?.(showMachineRow) ?? null)
+        : null;
     // Thread details hides a block only when it is `:empty`, so skip the wrapper too.
-    if (!showMachineRow && !showWorkspaceRow && !showBranchRow) return null;
+    if (!showMachineRow && trailing === null && !showWorkspaceRow && !showBranchRow) return null;
     return (
       <div className="flex w-full flex-col" data-thread-panel-run-context>
         {showMachineRow ? (
-          <RunContextSelector
-            {...runContextProps}
-            mode="machine"
-            badgeWorkspaceMode={badgeWorkspaceMode && showGitControls}
-          />
-        ) : null}
+          <div className="flex w-full min-w-0 items-center">
+            <div className="flex min-w-0 flex-1">
+              <RunContextSelector
+                {...runContextProps}
+                mode="machine"
+                badgeWorkspaceMode={badgeWorkspaceMode && showGitControls}
+              />
+            </div>
+            {trailing}
+          </div>
+        ) : (
+          trailing
+        )}
         {showWorkspaceRow ? <RunContextSelector {...runContextProps} mode="workspace" /> : null}
         {showBranchRow ? (
           <BranchToolbarBranchSelector

@@ -23846,7 +23846,6 @@
     "."
   ],
   "d8f870dc7abb9d6f": "Démarrer le runtime",
-  "57ebf73ab6c55a26": "Ouvrir l’onglet Runtime",
   "ffd760f65a190496": [["name"], " · ", ["state"]],
   "2c9f06d7e19509dc": ["Aucun runtime nommé ", ["id"], " n’est configuré"],
   "7c0c276477c02489": "Dossier des worktrees",

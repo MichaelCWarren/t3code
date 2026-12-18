@@ -506,7 +506,9 @@ it("shows a host server thread as Host with no choice and no runtime actions", a
   const row = page.getByRole("button", { name: "Runs on the host" });
   await expect.element(row).toHaveTextContent("Host");
   await row.click();
-  await expect.element(page.getByText("Open Runtime tab")).toBeInTheDocument();
+  await expect
+    .element(page.getByText(/^Everything in this thread runs on the host/))
+    .toBeInTheDocument();
   await expect
     .element(page.getByRole("group", { name: "Where this thread runs" }))
     .not.toBeInTheDocument();
