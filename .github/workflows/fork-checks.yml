@@ -80,7 +80,7 @@ jobs:
       - name: Check
         run: vp run check
 
-  # Without this, a sync that breaks the desktop build lands on main and fails only in fork-release.
+  # Without this, a sync that breaks the desktop build lands on main and fails only in fork-publish.
   build:
     name: Desktop build
     needs: markers

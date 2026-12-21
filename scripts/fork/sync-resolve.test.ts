@@ -336,7 +336,7 @@ describe("cancelInheritedRuns", () => {
     const f = fake({
       allRuns: [
         { id: 1, path: ".github/workflows/ci.yml", status: "queued" },
-        { id: 2, path: ".github/workflows/fork-release.yml", status: "queued" },
+        { id: 2, path: ".github/workflows/fork-publish.yml", status: "queued" },
         { id: 3, path: ".github/workflows/release.yml", status: "in_progress" },
         { id: 4, path: ".github/workflows/ci.yml", status: "completed" },
       ],
