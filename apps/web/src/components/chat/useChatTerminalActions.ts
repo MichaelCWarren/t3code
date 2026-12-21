@@ -291,30 +291,28 @@ export function useChatTerminalActions(input: ChatTerminalActionsInput) {
     if (!launched) return;
     const targetTerminalId = launched.terminalId;
     focusTerminal(activeThreadRef, targetTerminalId);
+    const reportFailure = (error?: unknown) =>
+      setThreadError(
+        activeThreadId,
+        thrownErrorMessage(error, m) ?? m(msg`Failed to run script "${{ name: script.name }}".`),
+      );
     const openResult = await launched.result;
     if (openResult._tag === "Failure") {
-      if (!isAtomCommandInterrupted(openResult)) {
-        const error = squashAtomCommandFailure(openResult);
-        setThreadError(
-          activeThreadId,
-          thrownErrorMessage(error, m) ?? m(msg`Failed to run script "${{ name: script.name }}".`),
-        );
-      }
+      if (!isAtomCommandInterrupted(openResult))
+        reportFailure(squashAtomCommandFailure(openResult));
       return;
     }
 
     if (!serverTypesCommand) {
-      const writeResult = await terminalActions.writeToTerminal(targetTerminalId, commandInput);
+      const writeResult = await terminalActions.writeToTerminal(
+        targetTerminalId,
+        commandInput,
+        reportFailure,
+      );
       if (!writeResult) return;
       if (writeResult._tag === "Failure") {
-        if (!isAtomCommandInterrupted(writeResult)) {
-          const error = squashAtomCommandFailure(writeResult);
-          setThreadError(
-            activeThreadId,
-            thrownErrorMessage(error, m) ??
-              m(msg`Failed to run script "${{ name: script.name }}".`),
-          );
-        }
+        if (!isAtomCommandInterrupted(writeResult))
+          reportFailure(squashAtomCommandFailure(writeResult));
         return;
       }
     }

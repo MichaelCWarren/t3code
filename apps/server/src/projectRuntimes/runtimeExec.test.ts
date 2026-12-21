@@ -854,6 +854,15 @@ const groupAndSession = (pid: number) => {
   return { state: fields[0], pgid: Number(fields[2]), sid: Number(fields[3]) };
 };
 
+// A killed process can be reaped between an exists check and the read, so one read answers both.
+const stateIfPresent = (pid: number) => {
+  try {
+    return groupAndSession(pid).state;
+  } catch {
+    return undefined;
+  }
+};
+
 it.live("stops the exec's whole session, KILLing members in other groups that ignore TERM", () =>
   Effect.gen(function* () {
     const memberScript = `process.on("SIGTERM", () => process.stdout.write("term\\n")); setInterval(() => {}, 1000); process.stdout.write("member=" + process.pid + "\\n");`;
@@ -917,7 +926,7 @@ it.live("KILLs a detached grandchild that left the session but kept the exec id"
       graceSeconds: 0.2,
     });
     yield* closed;
-    assert.isFalse(NodeFS.existsSync(`/proc/${pid}`) && groupAndSession(pid).state !== "Z");
+    assert.include([undefined, "Z"], stateIfPresent(pid));
   }).pipe(Effect.scoped, Effect.provide(layer)),
 );
 
