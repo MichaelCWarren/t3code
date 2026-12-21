@@ -171,7 +171,7 @@ it("fetches upstream tags only into refs/upstream-tags", () => {
   for (const path of [
     ".github/workflows/fork-daily-release.yml",
     ".github/workflows/fork-sync-resolve.yml",
-    ".github/workflows/fork-release.yml",
+    ".github/workflows/fork-publish.yml",
   ]) {
     const fetches = linesMatching(read(path), /git fetch[^\n]*refs\/tags\//);
     expect(fetches, path).toHaveLength(1);

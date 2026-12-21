@@ -1,4 +1,4 @@
-name: Fork release
+name: Fork publish
 
 on:
   # Fork daily release dispatches this once a day with the commit its checks passed.

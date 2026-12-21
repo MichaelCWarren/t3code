@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Builds and publishes a fork release by hand: the self-signed macOS arm64 DMG and the linux-arm64
-# CLI archive, the same assets .github/workflows/fork-release.yml shipped.
+# CLI archive, the same assets .github/workflows/fork-publish.yml shipped.
 #
 #   scripts/fork/release.sh [ref]        On the Mac. Runs every step below, the Linux ones through `dev exec`.
 #   scripts/fork/release.sh linux [ref]  In the dev container. Picks the version, writes the notes, builds the JS
