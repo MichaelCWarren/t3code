@@ -2,7 +2,9 @@ import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { assert, it } from "@effect/vitest";
 import {
+  ProjectId,
   ProviderDriverKind,
+  ProviderInstanceId,
   type ProjectRuntimeConfig,
   type ProjectRuntimeId,
   type RuntimeRunState,
@@ -15,6 +17,7 @@ import * as Path from "effect/Path";
 
 import { layer as processRunnerLayer } from "../processRunner.ts";
 import * as RuntimeServiceTestkit from "../projectRuntimes/RuntimeService.testkit.ts";
+import * as ServerSettings from "../serverSettings.ts";
 import * as AgentMcpServers from "./AgentMcpServers.ts";
 import {
   mergeAgentMcpServers,
@@ -63,16 +66,22 @@ const target = (
   state,
 });
 
+type TestSettings = Parameters<typeof ServerSettings.ServerSettingsService.layerTest>[0];
+
 const layerWith = (
   targets: ReadonlyArray<ReturnType<typeof target>>,
-  icons?: Layer.Layer<McpServerIcons.McpServerIcons>,
+  options: {
+    readonly icons?: Layer.Layer<McpServerIcons.McpServerIcons>;
+    readonly settings?: TestSettings;
+  } = {},
 ) =>
   AgentMcpServers.layer.pipe(
-    Layer.provideMerge(icons ?? Layer.empty),
+    Layer.provideMerge(options.icons ?? Layer.empty),
     Layer.provideMerge(
       RuntimeServiceTestkit.layerTestWith({ knownTargets: Effect.succeed(targets) }),
     ),
     Layer.provideMerge(processRunnerLayer),
+    Layer.provideMerge(ServerSettings.ServerSettingsService.layerTest(options.settings)),
     Layer.provideMerge(NodeServices.layer),
     Layer.provideMerge(NodeCrypto.layer),
   );
@@ -82,7 +91,6 @@ const usher = { mcpServers: { usher: { command: "/mnt/usher/bin/usher", args: ["
 const claudeFile = (path: string, file: unknown) => ({
   ...claude,
   path,
-  runtimePath: path,
   parse: parseClaudeJson,
   text: JSON.stringify(file),
 });
@@ -466,7 +474,7 @@ it.live("no icon lookup for a runtime-only loopback URL", () =>
     );
     const runtime = runtimeConfig({ args: execInHome(runtimeHome) });
     const { servers } = yield* listWith(dir).pipe(
-      Effect.provide(layerWith([target(runtime, "running")], icons)),
+      Effect.provide(layerWith([target(runtime, "running")], { icons })),
     );
     assert.deepStrictEqual(
       servers.map(({ name }) => name),
@@ -474,4 +482,245 @@ it.live("no icon lookup for a runtime-only loopback URL", () =>
     );
     assert.deepStrictEqual(requested, []);
   }).pipe(Effect.scoped),
+);
+
+it.effect("reads each enabled provider instance's own home, not the default one", () =>
+  Effect.gen(function* () {
+    const fs = yield* FileSystem.FileSystem;
+    const path = yield* Path.Path;
+    const home = yield* fs.makeTempDirectoryScoped();
+    const server = (arg: string) => ({ command: "echo", args: [arg] });
+    yield* fs.writeFileString(
+      path.join(home, ".claude.json"),
+      JSON.stringify({ mcpServers: { "server-a": server("a") } }),
+    );
+    yield* fs.makeDirectory(path.join(home, ".claude_personal"));
+    yield* fs.writeFileString(
+      path.join(home, ".claude_personal", ".claude.json"),
+      JSON.stringify({ mcpServers: { "server-b": server("b") } }),
+    );
+    yield* fs.makeDirectory(path.join(home, ".codex"));
+    yield* fs.writeFileString(
+      path.join(home, ".codex", "config.toml"),
+      '[mcp_servers.codex-default]\ncommand = "echo"\n',
+    );
+    yield* fs.makeDirectory(path.join(home, ".codex-t3-native"));
+    yield* fs.writeFileString(
+      path.join(home, ".codex-t3-native", "config.toml"),
+      '[mcp_servers.codex-native]\ncommand = "echo"\n',
+    );
+    const agentServers = yield* AgentMcpServers.AgentMcpServers;
+    const { servers } = yield* agentServers.list.pipe(
+      Effect.provideService(HostProcess.HomeDirectory, home),
+      Effect.provideService(HostProcess.Environment, {}),
+    );
+    assert.deepStrictEqual(servers.map(({ name }) => name).toSorted(), [
+      "codex-native",
+      "server-b",
+    ]);
+  }).pipe(
+    Effect.scoped,
+    Effect.provide(
+      layerWith([], {
+        settings: {
+          providerInstances: {
+            [ProviderInstanceId.make("claudeAgent")]: {
+              driver: ProviderDriverKind.make("claudeAgent"),
+              enabled: false,
+            },
+            [ProviderInstanceId.make("claude_personal")]: {
+              driver: ProviderDriverKind.make("claudeAgent"),
+              config: { homePath: "~/.claude_personal" },
+            },
+            [ProviderInstanceId.make("codex")]: {
+              driver: ProviderDriverKind.make("codex"),
+              config: { homePath: "~/.codex-t3-native" },
+            },
+          },
+        },
+      }),
+    ),
+  ),
+);
+
+it.effect("reads CODEX_HOME's config for a shadow home with no home path, as Codex does", () =>
+  Effect.gen(function* () {
+    const fs = yield* FileSystem.FileSystem;
+    const path = yield* Path.Path;
+    const home = yield* fs.makeTempDirectoryScoped();
+    const codexHome = path.join(home, "data-codex");
+    yield* fs.makeDirectory(codexHome);
+    yield* fs.writeFileString(
+      path.join(codexHome, "config.toml"),
+      '[mcp_servers.from-codex-home]\ncommand = "echo"\n',
+    );
+    yield* fs.makeDirectory(path.join(home, ".codex"));
+    yield* fs.writeFileString(
+      path.join(home, ".codex", "config.toml"),
+      '[mcp_servers.from-default-home]\ncommand = "echo"\n',
+    );
+    const agentServers = yield* AgentMcpServers.AgentMcpServers;
+    const { servers } = yield* agentServers.list.pipe(
+      Effect.provideService(HostProcess.HomeDirectory, home),
+      Effect.provideService(HostProcess.Environment, { CODEX_HOME: codexHome }),
+    );
+    assert.deepStrictEqual(
+      servers.map(({ name }) => name),
+      ["from-codex-home"],
+    );
+  }).pipe(
+    Effect.scoped,
+    Effect.provide(
+      layerWith([], {
+        settings: {
+          providerInstances: {
+            [ProviderInstanceId.make("claudeAgent")]: {
+              driver: ProviderDriverKind.make("claudeAgent"),
+              enabled: false,
+            },
+            [ProviderInstanceId.make("codex")]: {
+              driver: ProviderDriverKind.make("codex"),
+              config: { setupMode: "existing", shadowHomePath: "~/.codex-work" },
+            },
+          },
+        },
+      }),
+    ),
+  ),
+);
+
+const serverNamesWith = (settings: (home: string) => TestSettings, files: Record<string, string>) =>
+  Effect.gen(function* () {
+    const fs = yield* FileSystem.FileSystem;
+    const path = yield* Path.Path;
+    const home = yield* fs.makeTempDirectoryScoped();
+    for (const [file, text] of Object.entries(files)) {
+      yield* fs.makeDirectory(path.dirname(path.join(home, file)), { recursive: true });
+      yield* fs.writeFileString(path.join(home, file), text);
+    }
+    const { servers } = yield* listWith(home).pipe(
+      Effect.provide(layerWith([], { settings: settings(home) })),
+    );
+    return servers.map(({ name }) => name);
+  }).pipe(Effect.scoped, Effect.provide(NodeServices.layer));
+
+it.effect("reads an instance turned off machine-wide but enabled for a project", () =>
+  Effect.gen(function* () {
+    const names = yield* serverNamesWith(
+      () => ({
+        providerInstances: {
+          [ProviderInstanceId.make("claudeAgent")]: {
+            driver: ProviderDriverKind.make("claudeAgent"),
+            enabled: false,
+          },
+          [ProviderInstanceId.make("codex")]: {
+            driver: ProviderDriverKind.make("codex"),
+            enabled: false,
+          },
+        },
+        projectSettingsOverrides: {
+          [ProjectId.make("project-1")]: {
+            providerInstances: { [ProviderInstanceId.make("claudeAgent")]: { enabled: true } },
+          },
+        },
+      }),
+      { ".claude.json": JSON.stringify({ mcpServers: { "project-only": { command: "echo" } } }) },
+    );
+    assert.deepStrictEqual(names, ["project-only"]);
+  }),
+);
+
+it.effect("reads managed Codex's own home, not an instance CODEX_HOME it overrides", () =>
+  Effect.gen(function* () {
+    const names = yield* serverNamesWith(
+      (home) => ({
+        providerInstances: {
+          [ProviderInstanceId.make("claudeAgent")]: {
+            driver: ProviderDriverKind.make("claudeAgent"),
+            enabled: false,
+          },
+          [ProviderInstanceId.make("codex")]: {
+            driver: ProviderDriverKind.make("codex"),
+            config: { setupMode: "managed" },
+            environment: [{ name: "CODEX_HOME", value: `${home}/other`, sensitive: false }],
+          },
+        },
+      }),
+      {
+        ".codex/config.toml": '[mcp_servers.managed-home]\ncommand = "echo"\n',
+        "other/config.toml": '[mcp_servers.other-home]\ncommand = "echo"\n',
+      },
+    );
+    assert.deepStrictEqual(names, ["managed-home"]);
+  }),
+);
+
+it("keeps a Codex server with blank names, asking only for the header it keeps", () => {
+  const servers = parseCodexToml(`
+[mcp_servers.notes]
+command = "notes-mcp"
+env_vars = ["   ", " NOTES_HOME "]
+
+[mcp_servers.api]
+url = "https://api.example/mcp"
+
+[mcp_servers.api.http_headers]
+"   " = "sk-blank"
+" X-Api-Key " = "sk-one"
+"x-api-key" = "sk-two"
+
+[mcp_servers.api.env_http_headers]
+"" = "TENANT_ID"
+`);
+  assert.deepStrictEqual(
+    servers.map(({ name, transport, valuesToEnter }) => ({ name, transport, valuesToEnter })),
+    [
+      {
+        name: "notes",
+        transport: {
+          type: "stdio",
+          command: "notes-mcp",
+          args: [],
+          env: [{ name: "NOTES_HOME", value: "${NOTES_HOME:-}", sensitive: false }],
+        },
+        valuesToEnter: [],
+      },
+      {
+        name: "api",
+        transport: {
+          type: "http",
+          url: "https://api.example/mcp",
+          headers: [{ name: "X-Api-Key", value: "", sensitive: true }],
+        },
+        valuesToEnter: ["X-Api-Key header"],
+      },
+    ],
+  );
+});
+
+it.effect("expands ~/ in an instance CLAUDE_CONFIG_DIR as Claude's launch does", () =>
+  Effect.gen(function* () {
+    const names = yield* serverNamesWith(
+      () => ({
+        providerInstances: {
+          [ProviderInstanceId.make("claudeAgent")]: {
+            driver: ProviderDriverKind.make("claudeAgent"),
+            environment: [
+              { name: "CLAUDE_CONFIG_DIR", value: "~/custom-claude", sensitive: false },
+            ],
+          },
+          [ProviderInstanceId.make("codex")]: {
+            driver: ProviderDriverKind.make("codex"),
+            enabled: false,
+          },
+        },
+      }),
+      {
+        "custom-claude/.claude.json": JSON.stringify({
+          mcpServers: { "custom-home": { command: "echo" } },
+        }),
+      },
+    );
+    assert.deepStrictEqual(names, ["custom-home"]);
+  }),
 );

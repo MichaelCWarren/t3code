@@ -39,11 +39,11 @@ const handlers = {
         .pipe(Effect.mapError(unavailable));
     }),
   ),
-  t3_worktree_handoff: McpToolAccess.actsAsCaller((input) =>
+  t3_worktree_handoff: McpToolAccess.actsAsCaller((input, activeRunId) =>
     Effect.gen(function* () {
       const scope = yield* McpInvocationContext.McpInvocationContext;
       const service = yield* WorktreeMcpService.WorktreeMcpService;
-      const result = yield* service.handoff(scope, input);
+      const result = yield* service.handoff(scope, input, activeRunId);
       return {
         ...result,
         worktreePath: McpInvocationContext.callerPathFromHost(scope, result.worktreePath),

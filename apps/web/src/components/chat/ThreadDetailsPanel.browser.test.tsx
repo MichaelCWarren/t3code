@@ -119,6 +119,8 @@ vi.mock(import("~/state/entities"), async (importOriginal) => {
             ]
           : [],
       )) as never,
+    useServerConfigEnvironmentIds: () =>
+      new Set(state.configLoaded ? [EnvironmentId.make("environment")] : []),
   };
 });
 vi.mock(import("~/components/runtime/useProjectRuntime"), async (importOriginal) => ({

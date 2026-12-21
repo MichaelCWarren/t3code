@@ -231,10 +231,10 @@ export const make = Effect.gen(function* () {
   )(function* (host, repository) {
     const reach = yield* coverageFor(host, repository);
     // Pinned work cannot be handed on, so the app takes over only before the work starts.
-    if (reach === "covered") return yield* api.credential(host);
+    if (reach === "covered") return yield* api.credential(host, { repository });
     const held = yield* api
-      .credential(host, { personal: true })
-      .pipe(Effect.catch(() => api.credential(host)));
+      .credential(host, { personal: true, repository })
+      .pipe(Effect.catch(() => api.credential(host, { repository })));
     const ownerRepo = ownerAndName(repository);
     const personalLogin = held.source === "gh" || held.source === "env";
     if (reach === "signed-out" || !personalLogin || ownerRepo.split("/").length !== 2) return held;
