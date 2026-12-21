@@ -459,6 +459,8 @@ jobs:
           VERDICT: ${{ steps.verdict.outputs.verdict }}
           RERUN: ${{ steps.rerun.outputs.rerun }}
         with:
+          # This comment is the only notice of a needs-review hand-over, so a GitHub 500 must not drop it.
+          retries: 3
           script: |
             const fs = require('fs');
             const { owner, repo } = context.repo;

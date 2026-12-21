@@ -280,11 +280,19 @@ jobs:
     timeout-minutes: 5
     environment: fork-release
     steps:
+      # Fork release has been found disabled with nothing on our side turning it off. That is not
+      # a failed sync, so the run stays green and the commit ships from scripts/fork/release.sh.
       - name: Dispatch Fork release
         env:
           GH_TOKEN: ${{ secrets.FORK_SYNC_TOKEN }}
           SHA: ${{ needs.sync.outputs.release_sha }}
-        run: gh workflow run fork-release.yml --repo "$GITHUB_REPOSITORY" --ref main -f ref="$SHA"
+        run: |
+          state="$(gh api "repos/$GITHUB_REPOSITORY/actions/workflows/fork-release.yml" --jq .state)"
+          if [ "$state" != "active" ]; then
+            echo "::warning::Fork release is $state, so $SHA was not released. Enable the workflow, or run scripts/fork/release.sh on the Mac."
+            exit 0
+          fi
+          gh workflow run fork-release.yml --repo "$GITHUB_REPOSITORY" --ref main -f ref="$SHA"
 
   cleanup:
     name: Clean up
