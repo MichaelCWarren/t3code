@@ -24249,6 +24249,7 @@
     " para configurar runtimes."
   ],
   "df4d086944ae485b": "Conecta un entorno para configurar los runtimes en los que se ejecutan sus proyectos.",
+  "88466f5a03be2419": "Ajuste de todo el entorno. Selecciona un entorno para cambiarlo.",
   "046425c591d08015": "No hay runtimes configurados. Añade uno a partir de un preajuste.",
   "d409f55f179916cf": "Dónde se ejecutan los agentes, terminales, scripts y git de este proyecto.",
   "a7b5526677a20ae6": "Ejecutar en",

@@ -24077,6 +24077,7 @@
     " för att konfigurera runtimes."
   ],
   "df4d086944ae485b": "Anslut en miljö för att konfigurera de runtimes som dess projekt körs i.",
+  "88466f5a03be2419": "Inställning för hela miljön. Välj en miljö för att ändra den.",
   "046425c591d08015": "Inga runtimes konfigurerade. Lägg till en från en förinställning.",
   "d409f55f179916cf": "Var det här projektets agenter, terminaler, skript och git körs.",
   "a7b5526677a20ae6": "Kör i",

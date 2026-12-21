@@ -24319,6 +24319,7 @@
     ", um Runtimes einzurichten."
   ],
   "df4d086944ae485b": "Verbinde eine Umgebung, um die Runtimes einzurichten, in denen ihre Projekte laufen.",
+  "88466f5a03be2419": "Umgebungsweite Einstellung. Wähle eine Umgebung, um sie zu ändern.",
   "046425c591d08015": "Keine Runtimes konfiguriert. Füge eine aus einer Vorlage hinzu.",
   "d409f55f179916cf": "Wo die Agents, Terminals, Skripte und Git dieses Projekts laufen.",
   "a7b5526677a20ae6": "Ausführen in",

@@ -24361,6 +24361,7 @@
     " pour configurer des runtimes."
   ],
   "df4d086944ae485b": "Connectez un environnement pour configurer les runtimes dans lesquels s’exécutent ses projets.",
+  "88466f5a03be2419": "Paramètre propre à l’environnement. Sélectionnez un environnement pour le modifier.",
   "046425c591d08015": "Aucun runtime configuré. Ajoutez-en un à partir d’un préréglage.",
   "d409f55f179916cf": "Où s’exécutent les agents, terminaux, scripts et git de ce projet.",
   "a7b5526677a20ae6": "Exécuter dans",

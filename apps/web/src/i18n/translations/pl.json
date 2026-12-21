@@ -25966,6 +25966,7 @@
     ", aby skonfigurować runtime."
   ],
   "df4d086944ae485b": "Połącz środowisko, aby skonfigurować runtime, w których działają jego projekty.",
+  "88466f5a03be2419": "Ustawienie dla całego środowiska. Wybierz środowisko, aby je zmienić.",
   "046425c591d08015": "Nie skonfigurowano żadnego runtime. Dodaj go z szablonu.",
   "d409f55f179916cf": "Gdzie działają agenci, terminale, skrypty i git tego projektu.",
   "a7b5526677a20ae6": "Uruchom w",
