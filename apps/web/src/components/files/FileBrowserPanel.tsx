@@ -1,4 +1,5 @@
 import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
+import { projectEntryPath, projectPanelPath } from "@t3tools/client-runtime/project-entry-path";
 import { contextMenuSourceOf } from "../../contextMenuSource";
 
 import { RefreshIcon } from "~/components/ui/refresh-icon";
@@ -11,6 +12,7 @@ import { FileTree, useFileTree, useFileTreeSearch, useFileTreeSelector } from "@
 import { settlePromise } from "@t3tools/client-runtime/state/runtime";
 import type { VcsThread } from "@t3tools/client-runtime/state/vcs";
 import { serializeComposerFileLink } from "@t3tools/shared/composerTrigger";
+import { resolveEventKeys } from "@t3tools/shared/keybindingMatching";
 import * as AsyncResult from "effect/reactivity/AsyncResult";
 import * as Cause from "effect/Cause";
 import { T, useGT, useMessages } from "gt-react";
@@ -179,7 +181,7 @@ export default function FileBrowserPanel({
   cwd,
   thread,
   projectName,
-  selectedPath,
+  selectedPath: requestedPath,
   selectedPathRevealId,
   onOpenFile,
   onOpenFilePreview,
@@ -188,8 +190,10 @@ export default function FileBrowserPanel({
   hostFolder = false,
   answersPanelFind = false,
 }: FileBrowserPanelProps) {
-  const panelPath = (relativePath: string) =>
-    hostFolder ? joinHostPath(cwd, relativePath) : relativePath;
+  const selectedPath =
+    requestedPath && !hostFolder ? projectEntryPath(requestedPath) : requestedPath;
+  const hostEntryPath = (path: string) => joinHostPath(cwd, path);
+  const panelPath = hostFolder ? hostEntryPath : projectPanelPath;
   const gt = useGT();
   const messages = useMessages();
   const { resolvedTheme } = useTheme();
@@ -242,7 +246,9 @@ export default function FileBrowserPanel({
         return;
       }
       const relativePath = item.path.replace(/\/$/, "");
-      const mention = serializeComposerFileLink(panelPath(relativePath));
+      const mention = serializeComposerFileLink(
+        hostFolder ? hostEntryPath(relativePath) : relativePath,
+      );
       const pointer = contextMenuPointerRef.current;
       const pointerIsFresh = pointer !== null && performance.now() - pointer.at < 1000;
       const anchorRect = context.anchorElement.getBoundingClientRect();
@@ -256,15 +262,15 @@ export default function FileBrowserPanel({
         isDirectory: item.kind === "directory",
       };
       const fileMenuItems = fileContextMenu.buildItems(fileTarget);
+      const isFile = entryKindsRef.current.get(relativePath) === "file";
       const canOpenPreview =
-        onOpenFilePreview !== undefined &&
-        entryKindsRef.current.get(relativePath) === "file" &&
-        isMarkdownPreviewFile(relativePath);
+        onOpenFilePreview !== undefined && isFile && isMarkdownPreviewFile(relativePath);
       // The app menu owns focus; the tree's outside-click handler would dismiss it before click.
       context.close({ restoreFocus: !pointerIsFresh });
       void settlePromise(async () => {
         const clicked = await api.contextMenu.show(
           [
+            ...(isFile ? [{ id: "open-in-new-tab", label: gt`Open in new tab` }] : []),
             ...(canOpenPreview ? [{ id: "open-preview", label: gt`Open preview` }] : []),
             ...fileMenuItems,
             ...(downloadFile && item.kind !== "directory"
@@ -283,6 +289,10 @@ export default function FileBrowserPanel({
           fileMenuItems.some((entry) => entry.id === clicked) || clicked.startsWith("editor:");
         if (isFileMenuAction) {
           await fileContextMenu.activate(clicked as FileContextMenuAction, fileTarget);
+          return;
+        }
+        if (clicked === "open-in-new-tab") {
+          onOpenFile(panelPath(relativePath), "kept");
           return;
         }
         if (clicked === "open-preview") {
@@ -334,7 +344,7 @@ export default function FileBrowserPanel({
   const loadingDirectoriesRef = useRef(loadingDirectories);
   const revalidateDirectory = useStableCallback(revalidate);
   const dragMention = createFileTreeDragMentionController(
-    hostFolder ? { mentionPath: (path: string) => joinHostPath(cwd, path) } : {},
+    hostFolder ? { mentionPath: hostEntryPath } : {},
   );
   const { model } = useFileTree({
     composition: {
@@ -668,7 +678,7 @@ export default function FileBrowserPanel({
       onKeyDown={(event) => {
         stopFollowingReveal();
         const isModPressed = isMacPlatform(navigator.platform) ? event.metaKey : event.ctrlKey;
-        if (!isModPressed || event.altKey || event.shiftKey || event.key.toLowerCase() !== "f")
+        if (!isModPressed || event.altKey || event.shiftKey || !resolveEventKeys(event).has("f"))
           return;
         event.preventDefault();
         focusSearch();

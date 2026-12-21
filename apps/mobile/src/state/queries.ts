@@ -10,7 +10,7 @@ import {
 import { foldPullRequestCompletionSearch } from "@t3tools/shared/pullRequestComposerTrigger";
 import { resolveFilesystemReadAccess } from "@t3tools/client-runtime/state/filesystem";
 import { environmentSession } from "./session";
-import { useEnvironmentPresentation } from "./presentation";
+import { useEnvironmentConnection } from "./presentation";
 import {
   mergeBranchRefPages,
   type VcsRefTarget,
@@ -502,11 +502,11 @@ export function useComposerPathSearch(
       ? null
       : environmentSession.sessionStateAtom(debouncedTarget.environmentId),
   );
-  const fileEnvironment = useEnvironmentPresentation(debouncedTarget.environmentId);
+  const fileEnvironment = useEnvironmentConnection(debouncedTarget.environmentId);
   const fileAccess = resolveFilesystemReadAccess(
     {
       isCatalogReady: fileEnvironment.isReady,
-      connection: fileEnvironment.presentation?.connection ?? null,
+      connection: fileEnvironment.connection,
       session: fileAccessSession.data,
       sessionError: fileAccessSession.error,
     },
