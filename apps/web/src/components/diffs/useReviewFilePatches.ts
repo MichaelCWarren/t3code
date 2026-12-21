@@ -62,6 +62,7 @@ export function useReviewFilePatches({
   }
   const queries = enabled
     ? reviewFileQueries({
+        files,
         environmentId,
         cwd,
         source,
@@ -94,7 +95,6 @@ export function useReviewFilePatches({
       ? retainedPatches.patches
       : livePatches;
   const retry = useStableCallback((path: string) => {
-    const files = sortedReviewFiles(source);
     const query = queries.find(({ index }) => files[index]?.path === path)?.query;
     if (query) registry.refresh(query);
   });
@@ -188,6 +188,7 @@ export function useReviewFilePatches({
 }
 
 function reviewFileQueries({
+  files,
   environmentId,
   cwd,
   source,
@@ -197,6 +198,7 @@ function reviewFileQueries({
   scope,
   requested,
 }: {
+  files: ReturnType<typeof sortedReviewFiles>;
   environmentId: EnvironmentId | undefined;
   cwd: string | undefined;
   source: ReviewDiffPreviewSource | null;
@@ -206,7 +208,6 @@ function reviewFileQueries({
   scope: string;
   requested: { scope: string; paths: string[] };
 }) {
-  const files = sortedReviewFiles(source);
   const paths = new Set([
     ...files.slice(0, INITIAL_FILE_COUNT).map((file) => file.path),
     ...(requested.scope === scope ? requested.paths : []),
