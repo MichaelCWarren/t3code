@@ -25,7 +25,7 @@ const PROJECT_RUNTIME_PLACEHOLDERS = [
 ] as const;
 export type ProjectRuntimePlaceholder = (typeof PROJECT_RUNTIME_PLACEHOLDERS)[number];
 
-const RUNTIME_DRIVERS: ReadonlySet<string> = new Set(["claudeAgent", "codex"]);
+const RUNTIME_DRIVERS: ReadonlySet<string> = new Set(["claudeAgent", "codex", "pi"]);
 
 export function projectRuntimeSupportsDriver(driver: string | undefined): boolean {
   return driver !== undefined && RUNTIME_DRIVERS.has(driver);

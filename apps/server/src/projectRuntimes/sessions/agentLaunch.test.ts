@@ -9,15 +9,23 @@ import {
   type ProjectRuntimeTarget,
 } from "@t3tools/contracts";
 import { runtimeFailureIn } from "@t3tools/provider-core/server/failure";
+import { RuntimeAgentLaunch } from "@t3tools/provider-core/server/RuntimeAgentLaunch";
+import * as HostProcess from "@t3tools/shared/HostProcess";
 import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
+import * as FileSystem from "effect/FileSystem";
+import * as Layer from "effect/Layer";
 import * as Redacted from "effect/Redacted";
 import * as Sink from "effect/Sink";
 import * as Stream from "effect/Stream";
 import * as CodexErrors from "effect-codex-app-server/errors";
 import { spawnClaudeProcessGroup } from "../../orchestration-v2/Adapters/ClaudeAdapter.ts";
 import type { RuntimeProcessMarker } from "../runtimeExec.ts";
-import { claudeRuntimeSpawn, codexRuntimeAppServer } from "./agentLaunch.ts";
+import {
+  claudeRuntimeSpawn,
+  codexRuntimeAppServer,
+  runtimeAgentLaunchLayer,
+} from "./agentLaunch.ts";
 import { RuntimeExecFailedError } from "./errors.ts";
 import { RuntimeSessions, type RuntimeSessionsShape } from "./RuntimeSessions.ts";
 
@@ -484,4 +492,69 @@ describe("codexRuntimeAppServer", () => {
       }),
     );
   });
+});
+
+describe("runtimeAgentLaunchLayer", () => {
+  const start = (runtime: ProjectRuntimeConfig) => {
+    const recorded = recordingSessions();
+    const launched = Effect.gen(function* () {
+      const launch = yield* RuntimeAgentLaunch;
+      return yield* launch.start({
+        target: targetFor(runtime),
+        driver: "pi",
+        binary: "pi",
+        args: ["--mode", "rpc", "--extension", "/Users/me/w/ext.ts"],
+        cwd: "/Users/me/w/app/sub",
+        env: { T3_PI_MCP_EXTENSION_PATH: "/Users/me/w/ext.ts", HOME: "/other-home" },
+      });
+    }).pipe(
+      Effect.provide(
+        runtimeAgentLaunchLayer.pipe(
+          Layer.provide(Layer.succeed(RuntimeSessions, recorded.sessions)),
+          Layer.provide(Layer.succeed(HostProcess.Environment, { HOME: "/home" })),
+          Layer.provide(FileSystem.layerNoop({ exists: () => Effect.succeed(true) })),
+        ),
+      ),
+    );
+    return { ...recorded, launched };
+  };
+
+  it.effect("starts the runtime's own binary with argv and env in runtime paths", () =>
+    Effect.gen(function* () {
+      const { launched, stopped } = start(
+        runtimeWith({ pathMap, providerBinaries: { pi: "/opt/pi" } }),
+      );
+      const agent = yield* launched;
+      assert.equal(agent.command, "fake-exec");
+      assert.deepEqual(agent.args.slice(-5), [
+        "/opt/pi",
+        "--mode",
+        "rpc",
+        "--extension",
+        "/workspaces/w/ext.ts",
+      ]);
+      assert.include(agent.args.join("\n"), "cd -- '/workspaces/w/app/sub'");
+      const lines = (agent.stdinPreamble ?? "").split("\n");
+      assert.include(lines, "T3_PI_MCP_EXTENSION_PATH=/workspaces/w/ext.ts");
+      assert.isFalse(lines.some((line) => line.startsWith("HOME=")));
+
+      const execId = execIdIn(agent.args);
+      assert.equal(agent.readStderr(MARKER_LINE.replace(EXEC_ID, execId) + "ready\n"), "ready\n");
+      yield* agent.stop;
+      assert.deepEqual(stopped, [{ pid: 10, pgid: 10, execId }]);
+    }),
+  );
+
+  it.effect("names the runtime's failure only for its failure code before the marker", () =>
+    Effect.gen(function* () {
+      const { launched, reports } = start(runtimeWith({}, 125));
+      const agent = yield* launched;
+      agent.readStderr("warming up\nruntime is unreachable\n");
+      assert.isUndefined(yield* agent.exitFailure(1));
+      const failure = yield* agent.exitFailure(125);
+      assert.equal(runtimeFailureIn(failure)?.code, "t3_runtime_exec_failed");
+      assert.include(failure?.message ?? "", "runtime is unreachable");
+      assert.equal(yield* Deferred.await(reports), 125);
+    }),
+  );
 });

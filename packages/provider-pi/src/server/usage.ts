@@ -134,23 +134,29 @@ export const piUsageReader: ProviderUsageReader<PiSettings, PiUsageReaderEnv> = 
   format: piUsageFormat,
   // Pi model IDs are `<provider>/<rate model>`.
   rateModel: (model) => model.slice(model.indexOf("/") + 1),
-  directories: Effect.fn("piUsageReader.directories")(function* ({ config, environment }) {
-    const path = yield* Path.Path;
-    const home = yield* HostProcess.HomeDirectory;
-    const platform = yield* HostProcess.Platform;
-    const launchHome = piHome(environment, home, platform);
-    const sessionDirArg = config === undefined ? undefined : piLaunchSessionDir(config.launchArgs);
-    const launchDir =
-      sessionDirArg === undefined ? undefined : expandHomePath(sessionDirArg, launchHome);
-    // --session-dir moves only T3-launched sessions; terminal sessions stay in Pi's own directory.
-    return [
-      ...(launchDir !== undefined && path.isAbsolute(launchDir)
-        ? [{ dir: path.resolve(launchDir) }]
-        : []),
-      { dir: yield* resolvePiSessionsDir(environment, launchHome) },
-    ];
-  }),
+  directories: ({ config, environment }) => piSessionDirectories(config?.launchArgs, environment),
 };
+
+/** Where an instance's sessions can be: first where T3's launches write them, then Pi's own folder. */
+export const piSessionDirectories = Effect.fn("piSessionDirectories")(function* (
+  launchArgs: string | undefined,
+  environment: NodeJS.ProcessEnv,
+) {
+  const path = yield* Path.Path;
+  const home = yield* HostProcess.HomeDirectory;
+  const platform = yield* HostProcess.Platform;
+  const launchHome = piHome(environment, home, platform);
+  const sessionDirArg = launchArgs === undefined ? undefined : piLaunchSessionDir(launchArgs);
+  const launchDir =
+    sessionDirArg === undefined ? undefined : expandHomePath(sessionDirArg, launchHome);
+  // --session-dir moves only T3-launched sessions; terminal sessions stay in Pi's own directory.
+  return [
+    ...(launchDir !== undefined && path.isAbsolute(launchDir)
+      ? [{ dir: path.resolve(launchDir) }]
+      : []),
+    { dir: yield* resolvePiSessionsDir(environment, launchHome) },
+  ];
+});
 
 export function piLaunchSessionDir(launchArgs: string): string | undefined {
   const resolved = resolvePiLaunchArgs(launchArgs);

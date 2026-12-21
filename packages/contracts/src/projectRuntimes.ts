@@ -232,10 +232,10 @@ export const ProjectRuntimeTarget = Schema.Struct({
   /** The project's `workspaceRoot`, never a worktree. */
   projectRoot: Schema.String,
   runtime: ProjectRuntimeConfig,
-  /** Set only when T3 points the provider at its own home, which must be shared too. */
+  /** Set only when T3 points the provider at its own home or sessions folder, which must be shared too. */
   instanceHome: Schema.optional(
     Schema.Struct({
-      label: Schema.Literals(["claudeHome", "codexHome"]),
+      label: Schema.Literals(["claudeHome", "codexHome", "piSessions"]),
       hostPath: Schema.String,
     }),
   ),

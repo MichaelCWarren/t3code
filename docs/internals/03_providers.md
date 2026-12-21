@@ -74,9 +74,13 @@ and permission claims match what the protocol can enforce.
   bypass a provider's sandbox or approval rules.
 - **T3 MCP tools.** Inject the thread's authenticated MCP server so agents can reach T3 tools, and
   keep turns working if that server is unreachable.
-- **Runtime sessions.** Only Claude and Codex run in a runtime, through its exec launcher. Killing
+- **Runtime sessions.** Only Claude, Codex and Pi run in a runtime, through its exec launcher. Killing
   the host process does not stop them, so stop them inside. Argv, env, and protocol cwds use
-  runtime paths; T3's host reads keep host paths.
+  runtime paths; T3's host reads keep host paths. A provider package cannot import the server, so
+  it starts its agent through
+  [`RuntimeAgentLaunch`](../../packages/provider-core/src/server/RuntimeAgentLaunch.ts). Pi names
+  a session by its file, so in a runtime its sessions and T3's extension files live in one folder
+  that the path check requires the runtime to share.
 
 ## Model manifest
 

@@ -194,7 +194,8 @@ export const runRuntimePathCheck = Effect.fn("runtimePathCheck.run")(function* (
       return undefined;
     });
     for (const { label, hostPath } of candidates) {
-      if (label === "worktrees") {
+      // T3 fills these itself, so one that isn't there yet is not a missing share.
+      if (label === "worktrees" || label === "piSessions") {
         yield* fs.makeDirectory(hostPath, { recursive: true }).pipe(Effect.ignore);
       }
       if (!(yield* hostHas(hostPath))) {

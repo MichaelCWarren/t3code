@@ -19,6 +19,14 @@ Run your existing [Pi](https://pi.dev) (**0.84.3+**, Node.js **22.19+**) install
 - **Skills & extensions**: Pi user and trusted project skills appear in `$`. Extension `select`, `confirm`, `input`, and `editor` dialogs render in the composer, notifications appear in the activity log, and status text appears near the composer.
 - **Subagents**: T3 Code's `delegate_task` creates full child threads; Pi's example `subagent` extension also displays task progress/results (read-only).
 
+## Pi in a runtime
+
+In a project that runs in a [runtime](./runtimes.md), Pi runs inside it. T3 Code starts the runtime's own `pi` (or the command you set for `pi` under **Provider binaries**), so Pi must be installed there too.
+
+- **Share the sessions folder.** Mount `~/.pi/agent/sessions` from the machine T3 Code runs on at the same path inside the runtime, or add a path map entry for it. T3 Code tells Pi to keep the thread's sessions there, and puts its own extension files in a `.t3` folder inside it. Without the share, Pi turns fail and name the folder.
+- **Models and login come from the runtime.** Pi in the runtime reads its own `~/.pi/agent` (or `PI_CODING_AGENT_DIR`), so set up its models, API keys and extensions there. The model list in T3 Code still comes from Pi on the machine T3 Code runs on. If a model exists only in the runtime, add it as a custom model.
+- **Slash commands and skills** listed in the composer also come from the machine T3 Code runs on.
+
 ## Permission modes
 
 - **Supervised**: Asks before commands, file edits, and extension tools (reads proceed).

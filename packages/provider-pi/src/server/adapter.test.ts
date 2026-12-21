@@ -6,6 +6,7 @@ import {
   EnvironmentId,
   MessageId,
   NodeId,
+  ProjectId,
   ProviderInstanceId,
   ProviderSessionId,
   ProviderThreadId,
@@ -18,11 +19,18 @@ import {
   type OrchestrationV2Subagent,
   type OrchestrationV2TurnItem,
   OrchestrationV2UserInputQuestion,
+  type ProjectRuntimeId,
+  type ProjectRuntimeTarget,
 } from "@t3tools/contracts";
 import * as McpProviderSessions from "@t3tools/provider-core/server/McpProviderSessions";
 import * as ProviderAdapter from "@t3tools/provider-core/server/ProviderAdapter";
 import type * as ProviderContinuationRequests from "@t3tools/provider-core/server/ProviderContinuationRequests";
 import * as ProviderHost from "@t3tools/provider-core/server/ProviderHost";
+import {
+  RuntimeAgentLaunch,
+  type RuntimeAgentFailure,
+  type RuntimeAgentLaunchShape,
+} from "@t3tools/provider-core/server/RuntimeAgentLaunch";
 import { PROMPT_SUGGESTION_INSTRUCTION } from "@t3tools/provider-core/server/promptSuggestion";
 import { handoffBudget } from "@t3tools/provider-core/server/handoffBudget";
 import * as AdapterHarness from "@t3tools/provider-testing/adapterHarness";
@@ -765,6 +773,76 @@ describe("PiAdapter", () => {
         T3_PI_RUNTIME_MODE: "full-access",
         T3CODE_THREAD_ID: THREAD_ID,
       });
+    }),
+  );
+
+  piTest(
+    "runs Pi through a project runtime, keeping its files where both sides read them",
+    Effect.gen(function* () {
+      const fileSystem = yield* FileSystem.FileSystem;
+      const sessionsDir = yield* fileSystem.makeTempDirectoryScoped({ prefix: "pi-runtime-" });
+      yield* (yield* McpProviderSessions.McpProviderSessions).set({
+        environmentId: EnvironmentId.make("environment-pi-runtime"),
+        threadId: THREAD_ID,
+        providerSessionId: "mcp-session-pi-runtime",
+        providerInstanceId: PI_INSTANCE_ID,
+        endpoint: "http://127.0.0.1:43123/mcp",
+        authorizationHeader: "Bearer secret-pi-token",
+        browserToolsAvailable: false,
+      });
+      const runtime: ProjectRuntimeTarget = {
+        projectId: ProjectId.make("project-pi-runtime"),
+        runtimeId: "dev" as ProjectRuntimeId,
+        projectRoot: "/Users/me/app",
+        runtime: {
+          displayName: "Test runtime",
+          status: { args: ["true"], runningPattern: "running" },
+          start: { args: ["true"] },
+          exec: { args: ["fake-exec"] },
+          // The fake Pi reports its session under /fake/.pi/agent/sessions.
+          pathMap: [{ hostPath: sessionsDir, runtimePath: "/fake/.pi/agent/sessions" }],
+        },
+        instanceHome: { label: "piSessions", hostPath: sessionsDir },
+      };
+      const started: Array<Parameters<RuntimeAgentLaunchShape["start"]>[0]> = [];
+      const launch: RuntimeAgentLaunchShape = {
+        mcpSession: (session) =>
+          session === undefined
+            ? undefined
+            : { ...session, endpoint: "http://host.docker.internal:43123/mcp" },
+        start: (input) =>
+          Effect.sync(() => {
+            started.push(input);
+            return {
+              command: "fake-exec",
+              args: ["pi", ...input.args],
+              env: {},
+              stdinPreamble: undefined,
+              stop: Effect.void,
+              readStderr: (chunk) => chunk,
+              exitFailure: () => Effect.undefined,
+            };
+          }),
+      };
+
+      const { fake, thread } = yield* openPi({
+        runtimePolicy: { cwd: "/Users/me/app", runtime },
+      }).pipe(Effect.provideService(RuntimeAgentLaunch, launch));
+
+      const [launched] = started;
+      assert.deepInclude(launched, { driver: "pi", binary: "pi", cwd: "/Users/me/app" });
+      const args = launched?.args ?? [];
+      const valueOf = (flag: string) => args[args.indexOf(flag) + 1];
+      // Host paths: the launcher maps argv into the runtime.
+      assert.equal(valueOf("--session-dir"), `${sessionsDir}/--Users-me-app--`);
+      assert.equal(valueOf("--extension"), `${sessionsDir}/.t3/pi-t3-mcp-extension.ts`);
+      assert.isTrue(yield* fileSystem.exists(`${sessionsDir}/.t3/pi-t3-mcp-extension.ts`));
+      assert.equal(launched?.env.T3_MCP_URL, "http://host.docker.internal:43123/mcp");
+      assert.deepEqual(fake.lastSpawn().args.slice(0, 3), ["pi", "--mode", "rpc"]);
+      assert.equal(
+        thread.currentProviderThread().nativeThreadRef?.nativeId,
+        FAKE_SESSION_FILE.replace("/fake/.pi/agent/sessions", sessionsDir),
+      );
     }),
   );
 
@@ -3915,6 +3993,64 @@ describe("PiRpc early process exit", () => {
         assert.notInclude(error.message, secret);
       }
     }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+  );
+});
+
+describe("PiRpc in a project runtime", () => {
+  it.effect("sends the preamble first, names the runtime's failure, and stops Pi inside", () =>
+    Effect.gen(function* () {
+      const written: Array<string> = [];
+      const preambleRead = yield* Deferred.make<void>();
+      const exitCode = Effect.succeed(ChildProcessSpawner.ExitCode(125));
+      const spawner = ChildProcessSpawner.make(() =>
+        Effect.succeed(
+          makeFakeChildHandle({
+            exitCode,
+            exitStatus: Effect.map(exitCode, (code) => ({ _tag: "Exited" as const, code })),
+            stdin: Sink.forEach((chunk: Uint8Array) =>
+              Effect.sync(() => void written.push(new TextDecoder().decode(chunk))).pipe(
+                Effect.andThen(Deferred.succeed(preambleRead, undefined)),
+              ),
+            ),
+            stdout: Stream.fromEffect(Deferred.await(preambleRead)).pipe(Stream.drain),
+            stderr: Stream.fromIterable([new TextEncoder().encode("marker\ndaemon is down\n")]),
+          }),
+        ),
+      );
+      const failure = Object.assign(new Error("Test runtime couldn't run the agent."), {
+        _tag: "RuntimeExecFailedError",
+        code: "t3_runtime_exec_failed",
+      }) satisfies RuntimeAgentFailure;
+      const seenStderr: Array<string> = [];
+      let stops = 0;
+      const scope = yield* Scope.make();
+      const connection = yield* makePiRpcConnection({
+        command: "fake-exec",
+        args: ["pi", "--mode", "rpc"],
+        cwd: undefined,
+        env: {},
+        runtime: {
+          stdinPreamble: "T3CODE_THREAD_ID=thread\n\n",
+          stop: Effect.sync(() => void stops++),
+          readStderr: (chunk) => {
+            seenStderr.push(chunk);
+            return "";
+          },
+          exitFailure: (code) => Effect.succeed(code === 125 ? failure : undefined),
+        },
+      }).pipe(
+        Scope.provide(scope),
+        Effect.provideService(ChildProcessSpawner.ChildProcessSpawner, spawner),
+      );
+
+      const error = yield* Queue.take(connection.events).pipe(Effect.flip);
+      assert.equal(written[0], "T3CODE_THREAD_ID=thread\n\n");
+      assert.deepEqual(seenStderr, ["marker\ndaemon is down\n"]);
+      assert.strictEqual(error.cause, failure);
+      assert.equal(error.detail, failure.message);
+      yield* Scope.close(scope, Exit.void);
+      assert.equal(stops, 1);
+    }).pipe(Effect.provide(NodeServices.layer)),
   );
 });
 

@@ -1,6 +1,6 @@
 # Runtimes
 
-A runtime is a container or dev environment that a project runs inside. When a project's **Run in** setting names a runtime, Claude and Codex sessions, terminals, project scripts, and git run inside it instead of on your machine. Other providers show "not supported in a runtime", but a [host thread](#host-threads) runs any provider on your machine. From a thread in a runtime you can still open a terminal on your machine with **New host terminal** in the terminal drawer, and it is marked Host.
+A runtime is a container or dev environment that a project runs inside. When a project's **Run in** setting names a runtime, Claude, Codex and Pi sessions, terminals, project scripts, and git run inside it instead of on your machine. Other providers show "not supported in a runtime", but a [host thread](#host-threads) runs any provider on your machine. From a thread in a runtime you can still open a terminal on your machine with **New host terminal** in the terminal drawer, and it is marked Host.
 
 ## Get started
 
@@ -33,6 +33,8 @@ A file or folder you drag, paste or pick from outside the shared folders goes in
 
 Claude and Codex keep their history in `~/.claude` and `~/.codex`. Mount these in the runtime user's home so that sessions there can resume earlier conversations. If one isn't shared, the thread shows a warning, and that provider still runs with its own history inside the runtime.
 
+Pi is stricter: its sessions folder, `~/.pi/agent/sessions` on the machine T3 Code runs on, must be shared at the same path, or through a path map entry. A Pi turn fails with the missing folder's name until it is. See [Pi in a runtime](./providers-pi.md#pi-in-a-runtime).
+
 **Settings → Tools** lists, under **Found in your agents**, the MCP servers agents load from their config files inside a running runtime.
 
 Agents in a runtime reach T3 Code's tools through the runtime's host address. If the runtime can't reach it, the thread and the path check show a warning, and agents run without those tools.
@@ -51,7 +53,7 @@ Open the **Runtime** tab in the right panel to see the runtime's state, start, s
 
 ## Host threads
 
-In a project that runs in a runtime, a host thread runs on your machine instead. Any provider works in it, not only Claude and Codex.
+In a project that runs in a runtime, a host thread runs on your machine instead. Any provider works in it, not only Claude, Codex and Pi.
 
 On web or desktop, pick **Host** from the runtime control under the composer before you send the first message. It works with the project folder or with **New worktree**. After the first message, the composer and thread details show **Host**. The mobile app can't start a host thread, but it can use one started elsewhere.
 

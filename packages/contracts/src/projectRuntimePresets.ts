@@ -35,7 +35,7 @@ export const PROJECT_RUNTIME_PRESETS: ReadonlyArray<ProjectRuntimePreset> = [
         { hostPath: "/Users/mwarren/.dev/tmp/claude-1000", runtimePath: "/tmp/claude-1000" },
       ],
       routes: { agents: true, terminal: true, git: "all", gitWhenStopped: "host" },
-      providerBinaries: { claudeAgent: "claude", codex: "codex" },
+      providerBinaries: { claudeAgent: "claude", codex: "codex", pi: "pi" },
       env: {},
       envPassthrough: [],
       panels: [

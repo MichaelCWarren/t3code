@@ -279,6 +279,7 @@ import * as RuntimePortRelay from "./projectRuntimes/RuntimePortRelay.ts";
 import * as RuntimeService from "./projectRuntimes/RuntimeService.ts";
 import * as RuntimeStartApprovals from "./projectRuntimes/RuntimeStartApprovals.ts";
 import * as RuntimeStartApprovalWrites from "./projectRuntimes/RuntimeStartApprovalWrites.ts";
+import { runtimeAgentLaunchLayer } from "./projectRuntimes/sessions/agentLaunch.ts";
 import * as RuntimeSessions from "./projectRuntimes/sessions/RuntimeSessions.ts";
 import * as RuntimeTerminal from "./projectRuntimes/terminal/RuntimeTerminal.ts";
 import * as ThreadSearch from "./orchestration-v2/ThreadSearch.ts";
@@ -825,7 +826,7 @@ const layerProjectRuntimeResolver = ProjectRuntimeResolver.layer.pipe(
   Layer.provide(T3ProjectFileLoader.layer),
 );
 
-// Read at build time by the policy and the Claude and Codex adapters, so it sits below hydration.
+// Read at build time by the policy and the adapters that run in a runtime, so it sits below hydration.
 const layerRuntimes = RuntimeSessions.layer.pipe(
   Layer.provide(ProjectStore.layer),
   Layer.provideMerge(
@@ -1003,7 +1004,7 @@ const layerRuntimeCoreDependenciesBase = Layer.mergeAll(
       ),
       CodexInstallation.CodexInstallation.layer,
       VendorCliInstallation.layer,
-      layerRuntimes,
+      runtimeAgentLaunchLayer.pipe(Layer.provideMerge(layerRuntimes)),
     ),
   ),
 );

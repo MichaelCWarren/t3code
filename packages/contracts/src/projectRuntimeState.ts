@@ -17,7 +17,14 @@ export const RuntimeRunState = Schema.Literals(["running", "stopped", "starting"
 export type RuntimeRunState = typeof RuntimeRunState.Type;
 
 export const RuntimePathProblem = Schema.Struct({
-  label: Schema.Literals(["project", "worktrees", "attachments", "claudeHome", "codexHome"]),
+  label: Schema.Literals([
+    "project",
+    "worktrees",
+    "attachments",
+    "claudeHome",
+    "codexHome",
+    "piSessions",
+  ]),
   hostPath: Schema.String,
   runtimePath: Schema.String,
   problem: Schema.Literals(["host-missing", "missing", "not-shared"]),
@@ -185,6 +192,7 @@ const PATH_LABEL_TEXT = {
   attachments: "attachments folder",
   claudeHome: "Claude home",
   codexHome: "Codex home",
+  piSessions: "Pi sessions folder",
 } as const;
 
 const describePathProblem = (

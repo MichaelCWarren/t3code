@@ -12,6 +12,7 @@ import {
   type ProjectRuntimeConfig,
   type ProjectRuntimeDetectResult,
   type ProjectRuntimeId,
+  type ProjectRuntimeTarget,
   type RuntimeDropPathResult,
   type RuntimeDropPathsInput,
   type RuntimeError,
@@ -103,6 +104,7 @@ const START_CANCELLED_MESSAGE = "The start was cancelled before it finished.";
 const START_PROGRESS_INTERVAL = "1 second";
 
 type ProviderHomeLabel = "claudeHome" | "codexHome";
+type InstanceHomeLabel = NonNullable<ProjectRuntimeTarget["instanceHome"]>["label"];
 
 export type RuntimeProgressEvent =
   | { readonly _tag: "starting" }
@@ -124,7 +126,7 @@ export class RuntimeService extends Context.Service<
     readonly ensureReady: (input: {
       readonly projectId: ProjectId;
       readonly extraPaths?: ReadonlyArray<{
-        readonly label: ProviderHomeLabel;
+        readonly label: InstanceHomeLabel;
         readonly hostPath: string;
       }>;
       /** A provider home left at its default: checked too, but only ever reported. */
