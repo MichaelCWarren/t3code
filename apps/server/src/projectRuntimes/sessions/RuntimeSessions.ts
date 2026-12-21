@@ -176,7 +176,7 @@ export const make = Effect.gen(function* () {
         runtime,
       };
       if (input.customHomePath === undefined) return projectTarget;
-      const label = input.driver === "codex" ? "codexHome" : "claudeHome";
+      const label = INSTANCE_HOME_LABELS[input.driver ?? ""] ?? "claudeHome";
       return { ...projectTarget, instanceHome: { label, hostPath: input.customHomePath } };
     },
   );
@@ -218,6 +218,10 @@ export const make = Effect.gen(function* () {
 });
 
 export const layer = Layer.effect(RuntimeSessions, make);
+
+const INSTANCE_HOME_LABELS: Readonly<
+  Record<string, NonNullable<ProjectRuntimeTarget["instanceHome"]>["label"]>
+> = { codex: "codexHome", pi: "piSessions" };
 
 const sessionKeyOf = (runtime: ProjectRuntimeTarget | undefined) =>
   runtime === undefined ? HOST_RUNTIME_KEY : runtimeKey(runtime.runtimeId, runtime.projectRoot);

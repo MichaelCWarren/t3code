@@ -48,7 +48,10 @@ export interface ProviderInstance {
   readonly displayName: string | undefined;
   readonly accentColor?: string | undefined;
   readonly enabled: boolean;
-  /** The provider's config home, only when T3 points it somewhere other than the default. */
+  /**
+   * A folder T3 points the provider at, which a project runtime must share: a config home other
+   * than the default, or the sessions folder of a provider that names sessions by file.
+   */
   readonly customHomePath?: string | undefined;
   readonly snapshot: ManagedServerProvider;
   readonly snapshotForCwd?: (

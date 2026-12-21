@@ -29,6 +29,7 @@ const PATH_LABELS = {
   attachments: msg("Attachments folder"),
   claudeHome: msg("Claude home"),
   codexHome: msg("Codex home"),
+  piSessions: msg("Pi sessions folder"),
 } as const;
 
 const pathLabel = (label: RuntimePathProblem["label"], resolve: MessageResolver) =>

@@ -14,7 +14,7 @@ export class RuntimeProviderUnsupportedError extends Schema.TaggedError<RuntimeP
   }
 
   override get message(): string {
-    return `${this.providerLabel} can't run in ${this.runtimeDisplayName}. Only Claude and Codex run in a runtime. Pick Claude or Codex for this thread, or set the project's Run in to Host.`;
+    return `${this.providerLabel} can't run in ${this.runtimeDisplayName}. Only Claude, Codex and Pi run in a runtime. Pick one of them for this thread, or set the project's Run in to Host.`;
   }
 }
 

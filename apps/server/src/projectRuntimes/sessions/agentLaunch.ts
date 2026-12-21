@@ -1,7 +1,10 @@
 import type { SpawnOptions as ClaudeSpawnOptions } from "@anthropic-ai/claude-agent-sdk";
 import type { ProjectRuntimeConfig, ProjectRuntimeTarget } from "@t3tools/contracts";
+import { RuntimeAgentLaunch } from "@t3tools/provider-core/server/RuntimeAgentLaunch";
+import * as HostProcess from "@t3tools/shared/HostProcess";
 import * as Effect from "effect/Effect";
-import type * as FileSystem from "effect/FileSystem";
+import * as FileSystem from "effect/FileSystem";
+import * as Layer from "effect/Layer";
 import * as Sink from "effect/Sink";
 import * as Stream from "effect/Stream";
 import { ChildProcess, type ChildProcessSpawner } from "effect/process";
@@ -18,7 +21,11 @@ import {
   type RuntimeProcessMarker,
 } from "../runtimeExec.ts";
 import { RuntimeExecFailedError } from "./errors.ts";
-import type { RuntimeSessionsShape } from "./RuntimeSessions.ts";
+import {
+  RuntimeSessions,
+  withRuntimeMcpEndpoint,
+  type RuntimeSessionsShape,
+} from "./RuntimeSessions.ts";
 
 const STDERR_TAIL_CHARS = 4_096;
 const STDERR_DRAIN_TIMEOUT = "1 second";
@@ -231,6 +238,59 @@ export function claudeRuntimeSpawn(input: {
   return { child, classifyExit };
 }
 
+/** One agent launch through the runtime's exec client, and what stops it inside the runtime. */
+const runtimeAgentExec = Effect.fn("agentLaunch.runtimeAgentExec")(function* (input: {
+  readonly target: ProjectRuntimeTarget;
+  readonly command: string;
+  readonly args: ReadonlyArray<string>;
+  readonly cwd: string;
+  readonly environment: Readonly<Record<string, string | undefined>>;
+  readonly hostEnvironment: NodeJS.ProcessEnv;
+  readonly runtimeSessions: RuntimeSessionsShape;
+}) {
+  const { runtime, runtimeId, projectRoot, projectId } = input.target;
+  const exec = yield* Effect.try({
+    try: () =>
+      buildRuntimeExec({
+        runtime,
+        projectRoot,
+        cwd: input.cwd,
+        command: input.command,
+        args: input.args.map((arg) => mapRuntimeArg(runtime, arg)),
+        env: runtimeAgentEnvironment({
+          runtime,
+          env: input.environment,
+          hostEnvironment: input.hostEnvironment,
+        }),
+        tty: false,
+      }),
+    catch: (cause) => execFailure(runtime, cause),
+  });
+
+  let marker: RuntimeProcessMarker | undefined;
+  const markerTap = makeMarkerTap(exec.execId, (found) => (marker = found));
+  const forgetExec = input.runtimeSessions.rememberExec({
+    projectId,
+    runtimeId,
+    projectRoot,
+    execId: exec.execId,
+    mode: "session",
+  });
+  const stop = Effect.suspend(() => {
+    if (marker === undefined) {
+      forgetExec();
+      return Effect.void;
+    }
+    return input.runtimeSessions.stopInside({
+      runtime,
+      projectRoot,
+      marker,
+      forget: forgetExec,
+    });
+  });
+  return { exec, markerTap, markerSeen: () => marker !== undefined, stop };
+});
+
 export interface CodexRuntimeAppServer {
   readonly command: ReturnType<typeof ChildProcess.make>;
   /** Stops the app-server inside the runtime; add it to the scope before spawning. */
@@ -251,52 +311,22 @@ export const codexRuntimeAppServer = Effect.fn("agentLaunch.codexRuntimeAppServe
     readonly hostEnvironment: NodeJS.ProcessEnv;
     readonly runtimeSessions: RuntimeSessionsShape;
   }) {
-    const { runtime, runtimeId, projectRoot, projectId } = input.target;
-    const exec = yield* Effect.try({
-      try: () =>
-        buildRuntimeExec({
-          runtime,
-          projectRoot,
-          // The app-server serves every thread of the project, so it starts at the project root.
-          cwd: projectRoot,
-          command: runtime.providerBinaries?.codex ?? "codex",
-          args: input.args.map((arg) => mapRuntimeArg(runtime, arg)),
-          env: runtimeAgentEnvironment({
-            runtime,
-            env: input.environment,
-            hostEnvironment: input.hostEnvironment,
-          }),
-          tty: false,
-        }),
-      catch: (cause) => execFailure(runtime, cause),
+    const { runtime, projectRoot, projectId } = input.target;
+    const { exec, markerTap, markerSeen, stop } = yield* runtimeAgentExec({
+      target: input.target,
+      command: runtime.providerBinaries?.codex ?? "codex",
+      args: input.args,
+      // The app-server serves every thread of the project, so it starts at the project root.
+      cwd: projectRoot,
+      environment: input.environment,
+      hostEnvironment: input.hostEnvironment,
+      runtimeSessions: input.runtimeSessions,
     });
-
-    let marker: RuntimeProcessMarker | undefined;
-    const markerTap = makeMarkerTap(exec.execId, (found) => (marker = found));
     const decoder = new TextDecoder();
-    const forgetExec = input.runtimeSessions.rememberExec({
-      projectId,
-      runtimeId,
-      projectRoot,
-      execId: exec.execId,
-      mode: "session",
-    });
-    const stop = Effect.suspend(() => {
-      if (marker === undefined) {
-        forgetExec();
-        return Effect.void;
-      }
-      return input.runtimeSessions.stopInside({
-        runtime,
-        projectRoot,
-        marker,
-        forget: forgetExec,
-      });
-    });
 
     const runtimeExit = (error: CodexErrors.CodexAppServerError) =>
       error._tag === "CodexAppServerProcessExitedError" &&
-      isRuntimeFailureExit(runtime, error.code ?? null, marker !== undefined)
+      isRuntimeFailureExit(runtime, error.code ?? null, markerSeen())
         ? error
         : undefined;
     // Wrapped, not replaced, so the result is still a `CodexAppServerError` for the client's types.
@@ -365,4 +395,65 @@ export const codexRuntimeAppServer = Effect.fn("agentLaunch.codexRuntimeAppServe
       }),
     } satisfies CodexRuntimeAppServer;
   },
+);
+
+/** Lets provider packages, which cannot import the server, start their agent in a runtime. */
+export const runtimeAgentLaunchLayer = Layer.effect(
+  RuntimeAgentLaunch,
+  Effect.gen(function* () {
+    const runtimeSessions = yield* RuntimeSessions;
+    const hostEnvironment = yield* HostProcess.Environment;
+    const fileSystem = yield* FileSystem.FileSystem;
+    return RuntimeAgentLaunch.of({
+      mcpSession: (mcpSession, target) => withRuntimeMcpEndpoint(mcpSession, { runtime: target }),
+      start: Effect.fn("agentLaunch.startRuntimeAgent")(function* (input) {
+        const { runtime, projectId } = input.target;
+        const { exec, markerTap, markerSeen, stop } = yield* runtimeAgentExec({
+          target: input.target,
+          command: runtime.providerBinaries?.[input.driver] ?? input.binary,
+          args: input.args,
+          cwd: input.cwd,
+          environment: input.env,
+          hostEnvironment,
+          runtimeSessions,
+        });
+        let stderrTail = "";
+        return {
+          command: exec.command,
+          args: exec.args,
+          env: { ...hostEnvironment, ...exec.clientEnv },
+          stdinPreamble: exec.stdinPreamble,
+          stop,
+          readStderr: (chunk) => {
+            const output = markerTap.strip(chunk);
+            stderrTail = (stderrTail + output).slice(-STDERR_TAIL_CHARS);
+            return output;
+          },
+          exitFailure: Effect.fn("agentLaunch.runtimeAgentExitFailure")(function* (exitCode) {
+            const failure = yield* classifyRuntimeExit({
+              runtime,
+              exitCode,
+              stderr: stderrTail,
+              markerSeen: markerSeen(),
+              cwdMissing: markerTap.cwdMissing(),
+              runtimeCwd: exec.runtimeCwd,
+              hostCwd: input.cwd,
+              fileSystem,
+            });
+            if (failure !== undefined && !markerTap.cwdMissing()) {
+              yield* runtimeSessions
+                .reportExecExit({
+                  projectId,
+                  code: exitCode,
+                  stderr: stderrTail,
+                  markerSeen: false,
+                })
+                .pipe(Effect.forkDetach);
+            }
+            return failure;
+          }),
+        };
+      }),
+    });
+  }),
 );

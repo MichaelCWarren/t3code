@@ -20,6 +20,7 @@ import {
 } from "@t3tools/shared/toolOutput";
 
 import { signalProcessGroup } from "@t3tools/provider-core/server/processGroup";
+import type { RuntimeAgentProcess } from "@t3tools/provider-core/server/RuntimeAgentLaunch";
 
 export class PiRpcError extends Schema.TaggedError<PiRpcError>()("PiRpcError", {
   operation: Schema.String,
@@ -93,6 +94,10 @@ export interface PiRpcSpawnOptions {
   readonly env: NodeJS.ProcessEnv;
   /** Puts the running Pi in its agent scope, where the platform can only do that after spawn. */
   readonly hold?: ((pid: number) => Effect.Effect<void>) | undefined;
+  /** Set when `command` is a runtime's exec client and Pi itself runs inside the runtime. */
+  readonly runtime?:
+    | Pick<RuntimeAgentProcess, "stdinPreamble" | "stop" | "readStderr" | "exitFailure">
+    | undefined;
 }
 
 export interface PiRpcConnection {
@@ -109,6 +114,8 @@ export interface PiRpcConnection {
 const DEFAULT_REQUEST_TIMEOUT_MS = 30_000;
 const TERMINATION_GRACE = Duration.seconds(1);
 const TERMINATION_POLL_INTERVAL = Duration.millis(20);
+// The exit can be seen before the exec client's last stderr, which says whether the runtime failed.
+const RUNTIME_STDERR_DRAIN = Duration.seconds(1);
 
 interface PendingPiRequest {
   readonly deferred: Deferred.Deferred<unknown, PiRpcError>;
@@ -285,10 +292,13 @@ export const makePiRpcConnection = Effect.fnUntraced(function* (options: PiRpcSp
     yield* taskkill.exitCode;
   }).pipe(Effect.scoped, Effect.ignore);
 
-  const terminateProcess =
+  const terminateClient =
     platform === "win32"
       ? terminateWindowsTree
       : terminatePiProcess(killProcessGroup, hasExited, processGroupGone);
+  const { runtime } = options;
+  const terminateProcess =
+    runtime === undefined ? terminateClient : runtime.stop.pipe(Effect.andThen(terminateClient));
 
   // Register teardown immediately after spawn so interrupted setup cannot leak a detached process.
   yield* Scope.addFinalizer(scope, terminateProcess.pipe(Effect.ignore, Effect.uninterruptible));
@@ -298,6 +308,10 @@ export const makePiRpcConnection = Effect.fnUntraced(function* (options: PiRpcSp
   const events = yield* Queue.unbounded<PiRpcRecord, PiRpcError>();
   const outgoing = yield* Queue.unbounded<Uint8Array, PiRpcError>();
   const transportDown = yield* Deferred.make<never, PiRpcError>();
+  const stderrDone = yield* Deferred.make<void>();
+  if (runtime?.stdinPreamble !== undefined) {
+    yield* Queue.offer(outgoing, new TextEncoder().encode(runtime.stdinPreamble));
+  }
   const exitDeferred = yield* Deferred.make<number, PiRpcError>();
   let nextRequestId = 0;
 
@@ -397,12 +411,20 @@ export const makePiRpcConnection = Effect.fnUntraced(function* (options: PiRpcSp
               Effect.provideService(Clock.Clock, Clock.Clock.defaultValue()),
               Effect.orElseSucceed(() => Option.none<number>()),
             );
+        const exitCode = Option.getOrUndefined(maybeExitCode);
+        const runtimeFailure =
+          runtime === undefined
+            ? undefined
+            : yield* Deferred.await(stderrDone).pipe(
+                Effect.timeoutOption(RUNTIME_STDERR_DRAIN),
+                Effect.provideService(Clock.Clock, Clock.Clock.defaultValue()),
+                Effect.andThen(runtime.exitFailure(exitCode ?? null)),
+              );
         return yield* failTransport(
           new PiRpcError({
             operation: "read",
-            detail: describePiStdoutClosure(
-              Option.isSome(maybeExitCode) ? maybeExitCode.value : undefined,
-            ),
+            detail: runtimeFailure?.message ?? describePiStdoutClosure(exitCode),
+            ...(runtimeFailure === undefined ? {} : { cause: runtimeFailure }),
           }),
         );
       }),
@@ -412,6 +434,7 @@ export const makePiRpcConnection = Effect.fnUntraced(function* (options: PiRpcSp
 
   yield* child.stderr.pipe(
     Stream.decodeText(),
+    Stream.map((chunk) => (runtime === undefined ? chunk : runtime.readStderr(chunk))),
     Stream.runForEach((chunk) =>
       chunk.trim().length === 0
         ? Effect.void
@@ -419,6 +442,7 @@ export const makePiRpcConnection = Effect.fnUntraced(function* (options: PiRpcSp
           Effect.logDebug("pi stderr", { stderrLength: chunk.length }),
     ),
     Effect.ignore,
+    Effect.ensuring(Deferred.succeed(stderrDone, undefined)),
     Effect.forkIn(scope),
   );
 

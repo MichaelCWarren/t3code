@@ -3,6 +3,7 @@ import * as HostProcess from "@t3tools/shared/HostProcess";
 import * as NodeUtil from "node:util";
 import { trackAgentProcess, AgentScope } from "@t3tools/shared/AgentScope";
 import { getModelSelectionStringOptionValue } from "@t3tools/shared/model";
+import { toHostPath, toRuntimePath } from "@t3tools/shared/projectRuntimes";
 import { commandDescription } from "@t3tools/shared/toolActivity";
 import { readToolOutputImage } from "@t3tools/shared/toolOutput";
 import { viewedImagePreviewPath } from "@t3tools/shared/mediaPreview";
@@ -61,6 +62,7 @@ import { parsePiCompactCommand, type PiCompactCommand } from "./commands.ts";
 import { mergeProviderInstanceEnvironment } from "@t3tools/provider-core/server/instanceEnvironment";
 import * as IdAllocator from "@t3tools/provider-core/server/IdAllocator";
 import * as ProviderAdapter from "@t3tools/provider-core/server/ProviderAdapter";
+import { RuntimeAgentLaunch } from "@t3tools/provider-core/server/RuntimeAgentLaunch";
 import * as ProviderContinuationRequests from "@t3tools/provider-core/server/ProviderContinuationRequests";
 import {
   ProviderAdapterDriverCreateError,
@@ -79,9 +81,10 @@ import {
   piRecordField as recordField,
   piRecordNumber as recordNumber,
   piRecordString as recordString,
+  PiRpcError,
   type PiRpcConnection,
-  type PiRpcError,
   type PiRpcRecord,
+  type PiRpcSpawnOptions,
 } from "./rpc.ts";
 import {
   buildPiRpcLaunch,
@@ -424,6 +427,7 @@ export const makePiAdapter = Effect.fn("makePiAdapter")(function* (options: PiAd
   const idAllocator = yield* IdAllocator.IdAllocatorV2;
   const host = yield* ProviderHost.ProviderHost;
   const mcpSessions = yield* McpProviderSessions.McpProviderSessions;
+  const runtimeAgentLaunch = yield* RuntimeAgentLaunch;
   const { continuationRequests } = options;
 
   const protocolError = (detail: string, payload?: unknown) =>
@@ -449,7 +453,26 @@ export const makePiAdapter = Effect.fn("makePiAdapter")(function* (options: PiAd
         return yield* protocolError("Pi does not support dedicated Plan mode");
       const scope = yield* Effect.scope;
       const cwd = input.runtimePolicy.cwd ?? host.paths.cwd;
-      const mcpSession = yield* mcpSessions.read(input.threadId);
+      const projectRuntime = input.runtimePolicy.runtime;
+      const pathMap = projectRuntime?.runtime.pathMap;
+      // Pi in a runtime names paths as the runtime sees them; T3's own file reads keep host paths.
+      const piPath = (hostPath: string) =>
+        projectRuntime === undefined ? hostPath : toRuntimePath(pathMap, hostPath);
+      const hostPathOf = (piReported: string) =>
+        projectRuntime === undefined ? piReported : toHostPath(pathMap, piReported);
+      const piCwd = piPath(cwd);
+      // The one folder the runtime shares for Pi: its sessions and T3's extension files go under it.
+      const runtimeSessionsDir = projectRuntime?.instanceHome?.hostPath;
+      if (projectRuntime !== undefined && runtimeSessionsDir === undefined) {
+        return yield* protocolError("Pi has no sessions folder to share with the runtime");
+      }
+      const runtimeFilesDir =
+        runtimeSessionsDir === undefined ? undefined : path.join(runtimeSessionsDir, ".t3");
+      const hostMcpSession = yield* mcpSessions.read(input.threadId);
+      const mcpSession =
+        projectRuntime === undefined
+          ? hostMcpSession
+          : runtimeAgentLaunch.mcpSession(hostMcpSession, projectRuntime);
       const backgroundCompactionEnabled = input.backgroundCompaction ?? Effect.succeed(false);
       const promptSuggestionsEnabled = input.promptSuggestions ?? Effect.succeed(false);
       const provideCacheFs = <A, E>(effect: Effect.Effect<A, E, FileSystem.FileSystem>) =>
@@ -466,16 +489,67 @@ export const makePiAdapter = Effect.fn("makePiAdapter")(function* (options: PiAd
         );
       // Always inject the permission hook even without MCP credentials; otherwise Supervised becomes unrestricted.
       const extensionPath = yield* provideCacheFs(
-        materializePiT3McpExtension(host.paths.providerStatusCacheDir),
+        materializePiT3McpExtension(runtimeFilesDir ?? host.paths.providerStatusCacheDir),
       );
       const resolvedLaunchArgs = resolvePiLaunchArgs(options.settings.launchArgs);
       if (!resolvedLaunchArgs.ok) {
         return yield* protocolError(resolvedLaunchArgs.message);
       }
+      // Pi's own default is under the runtime user's home, which the host cannot read.
+      const sessionLaunchArgs =
+        runtimeSessionsDir === undefined || resolvedLaunchArgs.args.includes("--session-dir")
+          ? resolvedLaunchArgs.args
+          : [
+              ...resolvedLaunchArgs.args,
+              "--session-dir",
+              path.join(runtimeSessionsDir, piSessionFolderName(piCwd)),
+            ];
+      const makeScratchDirectory = (prefix: string) =>
+        fileSystem.makeTempDirectoryScoped(
+          runtimeFilesDir === undefined ? { prefix } : { directory: runtimeFilesDir, prefix },
+        );
+      const connectPi = Effect.fnUntraced(function* (spawn: {
+        readonly command?: string;
+        readonly args: ReadonlyArray<string>;
+        readonly env: NodeJS.ProcessEnv;
+        readonly hold?: PiRpcSpawnOptions["hold"];
+      }) {
+        if (projectRuntime === undefined) {
+          return yield* makePiRpcConnection({
+            command: spawn.command ?? (options.settings.binaryPath || "pi"),
+            args: spawn.args,
+            cwd,
+            env: spawn.env,
+            hold: spawn.hold,
+          });
+        }
+        const launched = yield* runtimeAgentLaunch
+          .start({
+            target: projectRuntime,
+            driver: PI_PROVIDER,
+            binary: "pi",
+            args: spawn.args,
+            cwd,
+            env: spawn.env,
+          })
+          .pipe(
+            Effect.mapError(
+              (cause) => new PiRpcError({ operation: "spawn", detail: cause.message, cause }),
+            ),
+          );
+        return yield* makePiRpcConnection({
+          command: launched.command,
+          args: launched.args,
+          cwd,
+          env: launched.env,
+          hold: spawn.hold,
+          runtime: launched,
+        });
+      });
       // A relative --session-dir yields a cwd-relative sessionFile; a moved thread must still find it.
       const stateSessionFile = (stateData: unknown) => {
         const file = recordString(stateData, "sessionFile");
-        return file === undefined ? undefined : path.resolve(cwd, file);
+        return file === undefined ? undefined : hostPathOf(path.resolve(piCwd, file));
       };
       // A workspace handoff restarts Pi in a new cwd, but the session header still names the old one.
       const sessionHeaderNamesCwd = Effect.fnUntraced(function* (sessionFile: string) {
@@ -488,9 +562,9 @@ export const makePiAdapter = Effect.fn("makePiAdapter")(function* (options: PiAd
         );
         if (header === undefined) return true;
         const sessionCwd = recordString(Option.getOrUndefined(decodeSessionLine(header)), "cwd");
-        if (sessionCwd === undefined || sessionCwd === cwd) return true;
+        if (sessionCwd === undefined || sessionCwd === piCwd) return true;
         const realCwd = yield* fileSystem.realPath(cwd).pipe(Effect.orElseSucceed(() => cwd));
-        return sessionCwd === realCwd;
+        return sessionCwd === piPath(realCwd);
       });
       // Spawning on a session from another cwd would skip the handoff fork in registerThread.
       const initialSessionPath =
@@ -502,7 +576,7 @@ export const makePiAdapter = Effect.fn("makePiAdapter")(function* (options: PiAd
         const connectionScope = yield* Scope.fork(scope, "sequential");
         return yield* Effect.gen(function* () {
           const launch = buildPiRpcLaunch({
-            launchArgs: resolvedLaunchArgs.args,
+            launchArgs: sessionLaunchArgs,
             // PortScanner.AGENT_THREAD_ENV, as a literal because this package cannot reach apps/server.
             environment: {
               ...options.environment,
@@ -514,24 +588,28 @@ export const makePiAdapter = Effect.fn("makePiAdapter")(function* (options: PiAd
             sessionPath,
             runtimeMode: input.runtimePolicy.runtimeMode,
           });
-          const scopedLaunch = yield* agentScope.wrap({
-            command: options.settings.binaryPath || "pi",
-            args: launch.args,
-            name: "pi",
-            threadId: input.threadId,
-            env: launch.env,
-          });
+          // An agent scope holds host processes; in a runtime only the exec client runs here.
+          const scopedLaunch =
+            projectRuntime !== undefined
+              ? undefined
+              : yield* agentScope.wrap({
+                  command: options.settings.binaryPath || "pi",
+                  args: launch.args,
+                  name: "pi",
+                  threadId: input.threadId,
+                  env: launch.env,
+                });
           // Finalizers run in reverse order: reap detached work after terminating Pi.
-          const scopeUnit = scopedLaunch.unit;
+          const scopeUnit = scopedLaunch?.unit;
           const stopScope =
             scopeUnit === undefined
               ? Effect.void
               : yield* Effect.cached(agentScope.stop(scopeUnit));
           yield* Effect.addFinalizer(() => stopScope);
-          const connection = yield* makePiRpcConnection({
-            command: scopedLaunch.command,
-            args: scopedLaunch.args,
-            cwd,
+          const connection = yield* connectPi({
+            ...(scopedLaunch === undefined
+              ? { args: launch.args }
+              : { command: scopedLaunch.command, args: scopedLaunch.args }),
             env: launch.env,
             hold: (pid) =>
               scopeUnit === undefined
@@ -3198,7 +3276,7 @@ export const makePiAdapter = Effect.fn("makePiAdapter")(function* (options: PiAd
         providerThreadCreatedAt: DateTime.Utc,
       ) {
         const forkLaunch = buildPiRpcLaunch({
-          launchArgs: resolvedLaunchArgs.args,
+          launchArgs: sessionLaunchArgs,
           environment: options.environment,
           mcpSession: undefined,
           extensionPath: undefined,
@@ -3208,10 +3286,8 @@ export const makePiAdapter = Effect.fn("makePiAdapter")(function* (options: PiAd
         });
         return yield* Effect.scoped(
           Effect.gen(function* () {
-            const forkConnection = yield* makePiRpcConnection({
-              command: options.settings.binaryPath || "pi",
+            const forkConnection = yield* connectPi({
               args: [...forkLaunch.args, "--fork", sourceFile],
-              cwd,
               env: forkLaunch.env,
             });
             yield* Stream.fromQueue(forkConnection.events).pipe(
@@ -3343,8 +3419,7 @@ export const makePiAdapter = Effect.fn("makePiAdapter")(function* (options: PiAd
                 disableTools: true,
               }),
         });
-        const copy = yield* makePiRpcConnection({
-          command: options.settings.binaryPath || "pi",
+        const copy = yield* connectPi({
           args: [
             ...launch.args,
             ...copyInput.extensionArgs,
@@ -3353,7 +3428,6 @@ export const makePiAdapter = Effect.fn("makePiAdapter")(function* (options: PiAd
             "--fork",
             copyInput.snapshot,
           ],
-          cwd,
           env: launch.env,
         });
         // Read from spawn on: extension hooks can open a dialog before any request returns.
@@ -3453,7 +3527,7 @@ export const makePiAdapter = Effect.fn("makePiAdapter")(function* (options: PiAd
           const model = liveModelOf(live);
           if (stateSessionFile(live) !== sessionFile || model === undefined) return;
           const liveSessionId = recordString(live, "sessionId");
-          const dir = yield* fileSystem.makeTempDirectoryScoped({ prefix: "t3-pi-suggestion-" });
+          const dir = yield* makeScratchDirectory("t3-pi-suggestion-");
           const copied = yield* snapshotSessionFile(sessionFile, dir);
           if (copied === null) return;
           const guard = path.join(dir, "suggestion-guard.ts");
@@ -3528,7 +3602,7 @@ export const makePiAdapter = Effect.fn("makePiAdapter")(function* (options: PiAd
           let handed = false;
           const compactionsAtCopy = nativeCompactions;
           const helper = Effect.gen(function* () {
-            const dir = yield* fileSystem.makeTempDirectoryScoped({ prefix: "t3-pi-compaction-" });
+            const dir = yield* makeScratchDirectory("t3-pi-compaction-");
             const copied = yield* snapshotSessionFile(sessionFile, dir);
             if (copied === null) return null;
             const { bytes, end } = copied;
@@ -3599,7 +3673,7 @@ export const makePiAdapter = Effect.fn("makePiAdapter")(function* (options: PiAd
             yield* handPreparedCompaction(
               {
                 // The extension compares against Pi's own, possibly cwd-relative, session path.
-                sessionFile: recordString(now, "sessionFile") ?? sessionFile,
+                sessionFile: recordString(now, "sessionFile") ?? piPath(sessionFile),
                 model: modelKey,
                 leafId,
                 summary,
@@ -3826,7 +3900,7 @@ export const makePiAdapter = Effect.fn("makePiAdapter")(function* (options: PiAd
                 ? reportingResume(
                     lifecycleRequest({
                       type: "switch_session",
-                      sessionPath: yield* sessionFileInCwd(resumeId, existing.createdAt),
+                      sessionPath: piPath(yield* sessionFileInCwd(resumeId, existing.createdAt)),
                     }),
                   )
                 : lifecycleRequest({ type: "new_session" });
@@ -4086,8 +4160,14 @@ export const makePiAdapter = Effect.fn("makePiAdapter")(function* (options: PiAd
         const message = yield* providerMessageTextWithAttachmentPaths({
           text,
           attachments,
-          resolveAttachmentPath: host.resolveAttachmentPath,
-          resolveExtractedTextPath: host.resolveExtractedTextPath,
+          resolveAttachmentPath: (attachment) => {
+            const attachmentPath = host.resolveAttachmentPath(attachment);
+            return attachmentPath === null ? null : piPath(attachmentPath);
+          },
+          resolveExtractedTextPath: (attachmentPath) =>
+            (host.resolveExtractedTextPath?.(hostPathOf(attachmentPath)) ?? Effect.undefined).pipe(
+              Effect.map((extracted) => (extracted === undefined ? undefined : piPath(extracted))),
+            ),
         });
         for (const attachment of attachments) {
           const path = host.resolveAttachmentPath(attachment);
@@ -4860,7 +4940,7 @@ export const makePiAdapter = Effect.fn("makePiAdapter")(function* (options: PiAd
                     switchedSession = true;
                     const switched = yield* lifecycleRequest({
                       type: "switch_session",
-                      sessionPath: switchedTo,
+                      sessionPath: piPath(switchedTo),
                     });
                     if (recordField(switched, "cancelled") === true) {
                       switchedSession = false;
@@ -5467,6 +5547,11 @@ function piSubagentOutput(result: unknown): string {
     if (text.length > 0) return text;
   }
   return "";
+}
+
+/** The folder Pi itself keeps a cwd's sessions in, so they sit with ones started by hand there. */
+function piSessionFolderName(cwd: string): string {
+  return `--${cwd.replace(/^[/\\]/, "").replace(/[/\\:]/g, "-")}--`;
 }
 
 function piExtensionDisplayName(extensionPath: string | undefined): string {
