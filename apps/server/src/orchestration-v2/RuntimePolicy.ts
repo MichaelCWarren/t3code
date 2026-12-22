@@ -20,6 +20,7 @@ import { RuntimeProviderUnsupportedError } from "../projectRuntimes/sessions/err
 import { RuntimeSessions } from "../projectRuntimes/sessions/RuntimeSessions.ts";
 import * as ProviderInstanceRegistry from "../provider/ProviderInstanceRegistry.ts";
 import * as ProviderAdapter from "@t3tools/provider-core/server/ProviderAdapter";
+import * as SourceControlHost from "@t3tools/source-control-core/server/SourceControlHost";
 import * as ServerSettings from "../serverSettings.ts";
 import * as AgentSourceControlEnvironment from "../sourceControl/AgentSourceControlEnvironment.ts";
 import * as WorkspaceFolders from "../workspace/WorkspaceFolders.ts";
@@ -223,7 +224,11 @@ export const layerFromProjectStore: Layer.Layer<
           ),
           Effect.orElseSucceed(() => false),
         );
-        const environment = instanceSetsToken ? {} : yield* agentEnvironment.forCheckout(cwd);
+        const environment = instanceSetsToken
+          ? {}
+          : yield* agentEnvironment
+              .forCheckout(cwd)
+              .pipe(Effect.provideService(SourceControlHost.Project, input.thread.projectId));
         return ProviderAdapter.ProviderAdapterRuntimePolicy.make({
           ...policy,
           ...(workspace === undefined || workspace.folders.length === 0 ? {} : { workspace }),

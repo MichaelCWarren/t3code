@@ -18,10 +18,10 @@ import {
 const NONE: Readonly<Record<string, Redacted.Redacted<string>>> = {};
 
 /**
- * `GH_TOKEN` for an agent in a checkout whose repository Settings read as a chosen `gh` login,
- * so the agent's own `gh` acts as that account too. Only on github.com and GHE.com: gh sends
- * `GH_TOKEN` to whatever such host a command names, while an Enterprise Server keeps gh's own
- * per-host login. A saved or environment token outranks the choice and is never handed over.
+ * `GH_TOKEN` for the `gh` login the project, else the checkout's repository, picks in Settings.
+ * Only on github.com and GHE.com: gh sends `GH_TOKEN` to whatever such host a command names, while
+ * an Enterprise Server keeps gh's own per-host login. A saved or environment token is never handed
+ * over, though it outranks a repository's pick.
  */
 export const make = Effect.gen(function* () {
   const sourceControlHost = yield* SourceControlHost.SourceControlHost;
@@ -59,6 +59,10 @@ export const make = Effect.gen(function* () {
   return Effect.fn("GitHubAgentEnvironment.forCheckout")(function* (cwd: string) {
     const locator = yield* repositoryOf(cwd);
     if (locator === null || !GitHubCredentials.isGitHubDotCom(locator.host)) return NONE;
+    const project = yield* credentials.project(locator.host).pipe(Effect.option);
+    // The project's login could not be read, and another account must not stand in for it.
+    if (Option.isNone(project)) return NONE;
+    if (Option.isSome(project.value)) return { GH_TOKEN: project.value.value.token };
     const repository = `${locator.owner}/${locator.name}`;
     const settings = yield* sourceControlHost.settings.get.pipe(Effect.option);
     if (Option.isNone(settings)) return NONE;
