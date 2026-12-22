@@ -24,15 +24,10 @@ import {
   threadKey,
 } from "@t3tools/client-runtime/state/entities";
 import type {
-<<<<<<< HEAD
-  ScopedProjectRef,
-  ScopedThreadRef,
-  ServerConfig,
-=======
   ModelSelection,
   ScopedProjectRef,
   ScopedThreadRef,
->>>>>>> refs/upstream-tags/v0.1.18-nightly.20261222.6627^{commit}
+  ServerConfig,
   ThreadIssueLink,
 } from "@t3tools/contracts";
 import type {

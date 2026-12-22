@@ -8,17 +8,15 @@ import * as NodePath from "node:path";
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { assert, describe, it } from "@effect/vitest";
-<<<<<<< HEAD
 import {
+  EnvironmentId,
   ProjectId,
   type ProjectRuntimeId,
   type ProjectRuntimeTarget,
+  ProviderInstanceId,
   ProviderSessionId,
   ThreadId,
 } from "@t3tools/contracts";
-=======
-import { EnvironmentId, ProviderInstanceId, ProviderSessionId, ThreadId } from "@t3tools/contracts";
->>>>>>> refs/upstream-tags/v0.1.18-nightly.20261222.6627^{commit}
 import * as Effect from "effect/Effect";
 import * as Exit from "effect/Exit";
 import * as Deferred from "effect/Deferred";

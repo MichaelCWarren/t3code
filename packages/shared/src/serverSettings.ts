@@ -555,16 +555,12 @@ export function applyServerSettingsPatch(
     };
   }
   const next = deepMerge(current, patchForMerge);
-<<<<<<< HEAD
-  const disabled = next.disabledAgentMcpServers;
   const runtimes =
     runtimesPatch === undefined
       ? undefined
       : mergeSettingsEntries(current.runtimes ?? {}, runtimesPatch);
   // An emptied map returns to the fresh-install shape, where the key is absent.
   if (runtimes !== undefined) Reflect.deleteProperty(next, "runtimes");
-=======
->>>>>>> refs/upstream-tags/v0.1.18-nightly.20261222.6627^{commit}
   const nextWithReplacementsBase = {
     ...next,
     disabledAgentMcpServers: setAgentMcpServerOff

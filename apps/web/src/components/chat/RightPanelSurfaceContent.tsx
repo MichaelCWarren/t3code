@@ -42,17 +42,6 @@ import {
   ThreadPullRequestsPanel,
 } from "./rightPanelSurfacePreload";
 
-<<<<<<< HEAD
-const PreviewPanel = lazy(() =>
-  import("../preview/PreviewPanel").then((module) => ({ default: module.PreviewPanel })),
-);
-const DiffPanel = lazy(() => import("../DiffPanel"));
-const DevicePanel = lazy(() =>
-  import("../device/DevicePanel").then((module) => ({ default: module.DevicePanel })),
-);
-const FilePreviewPanel = lazy(() => import("../files/FilePreviewPanel"));
-const RuntimePanel = lazy(() => import("../runtime/RuntimePanel"));
-=======
 const PreviewPanel = lazyPanel(async () => ({
   default: (await import("../preview/PreviewPanel")).PreviewPanel,
 }));
@@ -61,7 +50,7 @@ const DevicePanel = lazyPanel(async () => ({
   default: (await import("../device/DevicePanel")).DevicePanel,
 }));
 const FilePreviewPanel = lazyPanel(() => import("../files/FilePreviewPanel"));
->>>>>>> refs/upstream-tags/v0.1.18-nightly.20261222.6627^{commit}
+const RuntimePanel = lazyPanel(() => import("../runtime/RuntimePanel"));
 const PullRequestDetailPanel = lazy(() => trackRequiredChunkLoad(loadPullRequestDetailPanel));
 
 type RightPanelTerminalProps = Omit<

@@ -1947,13 +1947,10 @@ export function codexThreadRuntimeParams(input: {
   readonly model?: string;
   readonly config: Readonly<Record<string, Schema.Json>>;
 } {
-<<<<<<< HEAD
+  const { threadId } = input;
   const mcpSession = withRuntimeMcpEndpoint(input.mcpSession, {
     runtime: input.runtimePolicy?.runtime ?? input.runtime,
   });
-=======
-  const { mcpSession, threadId } = input;
->>>>>>> refs/upstream-tags/v0.1.18-nightly.20261222.6627^{commit}
   const t3Server =
     mcpSession === undefined
       ? undefined

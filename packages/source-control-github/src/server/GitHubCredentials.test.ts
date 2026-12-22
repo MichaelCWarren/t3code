@@ -279,6 +279,8 @@ describe("GitHubCredentials", () => {
       ["work"],
       {},
       "work",
+      {},
+      false,
       false,
       "personal",
     );

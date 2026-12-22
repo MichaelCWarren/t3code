@@ -34,12 +34,9 @@ import {
   ProviderTurnAnalytics,
   type ProviderTurnAnalyticsContext,
 } from "../telemetry/ProviderUsageAnalytics.ts";
-<<<<<<< HEAD
 import { withThreadGitPlacement } from "../projectRuntimes/git/RuntimeGitRouter.ts";
-=======
 import { TOOL_COUNT_FIELDS, type ToolCountField } from "../telemetry/eventProjection.ts";
 import { countToolNames, toolNameKey } from "../telemetry/toolNames.ts";
->>>>>>> refs/upstream-tags/v0.1.18-nightly.20261222.6627^{commit}
 import * as GitVcsDriver from "../vcs/GitVcsDriver.ts";
 import * as ProviderInstanceRegistry from "../provider/ProviderInstanceRegistry.ts";
 import { UsageLimitResetFallback } from "../usage/UsageLimitSources.ts";

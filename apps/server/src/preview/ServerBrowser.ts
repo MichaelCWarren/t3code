@@ -2484,11 +2484,7 @@ const make = Effect.gen(function* () {
     timeout: number,
     startedAt = performance.now(),
   ) => {
-<<<<<<< HEAD
-    const startedAt = performance.now();
     if (!(await forwardBeforeNavigating(tab, url))) return assertNavigationSucceeded(tab);
-=======
->>>>>>> refs/upstream-tags/v0.1.18-nightly.20261222.6627^{commit}
     tab.pendingInitialRequestUrl = null;
     const remaining = () => Math.max(1, timeout - (performance.now() - startedAt));
     await leaveBusyPage(tab, tab.cdp, remaining() / 2);

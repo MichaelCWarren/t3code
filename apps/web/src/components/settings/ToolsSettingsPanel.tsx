@@ -1360,7 +1360,6 @@ function AgentMcpServerRows({
                   />
                 </div>
 
-<<<<<<< HEAD
                 <div className="col-start-1 row-start-2 min-w-0 @min-[42rem]/tools-table:col-start-2 @min-[42rem]/tools-table:row-start-1">
                   {summary !== undefined ? (
                     <ServerAddressText summary={summary} />
@@ -1369,26 +1368,15 @@ function AgentMcpServerRows({
                       <T>SSE transport</T>
                     </span>
                   ) : null}
+                  {!added ? (
+                    <ServerStartup
+                      server={server}
+                      environmentId={environmentId}
+                      name={server.name}
+                      disabled={!canSwitch}
+                    />
+                  ) : null}
                 </div>
-=======
-              <div className="col-start-1 row-start-2 min-w-0 @min-[42rem]/tools-table:col-start-2 @min-[42rem]/tools-table:row-start-1">
-                {summary !== undefined ? (
-                  <ServerAddressText summary={summary} />
-                ) : server.unsupported === "sse" ? (
-                  <span className="block truncate text-xs leading-5 text-muted-foreground">
-                    <T>SSE transport</T>
-                  </span>
-                ) : null}
-                {!added ? (
-                  <ServerStartup
-                    server={server}
-                    environmentId={environmentId}
-                    name={server.name}
-                    disabled={!canSwitch}
-                  />
-                ) : null}
-              </div>
->>>>>>> refs/upstream-tags/v0.1.18-nightly.20261222.6627^{commit}
 
                 <div className="col-start-1 row-start-3 min-w-0 @min-[42rem]/tools-table:col-start-3 @min-[42rem]/tools-table:row-start-1">
                   <SharedTooltipTrigger

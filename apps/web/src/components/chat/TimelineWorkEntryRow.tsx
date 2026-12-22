@@ -14,11 +14,8 @@ import {
   type ThreadId,
 } from "@t3tools/contracts";
 import { scopeThreadRef } from "@t3tools/client-runtime/environment";
-<<<<<<< HEAD
 import { isProjectRuntimeRetryableFailure } from "@t3tools/shared/projectRuntimes";
-=======
 import { splitThreadNames } from "@t3tools/client-runtime/thread-origin";
->>>>>>> refs/upstream-tags/v0.1.18-nightly.20261222.6627^{commit}
 import { useSyncLayout } from "@legendapp/list/react";
 import { Link } from "@tanstack/react-router";
 import { notificationChildThreadId } from "@t3tools/client-runtime/state/thread-execution";

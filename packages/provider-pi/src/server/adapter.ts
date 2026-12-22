@@ -614,26 +614,13 @@ export const makePiAdapter = Effect.fn("makePiAdapter")(function* (options: PiAd
                   env: launch.env,
                 });
           // Finalizers run in reverse order: reap detached work after terminating Pi.
-<<<<<<< HEAD
           const scopeUnit = scopedLaunch?.unit;
-          const stopScope =
-            scopeUnit === undefined
-              ? Effect.void
-              : yield* Effect.cached(agentScope.stop(scopeUnit));
-          yield* Effect.addFinalizer(() => stopScope);
+          const stopper = createScopeStopper(agentScope, scopeUnit);
+          yield* Effect.addFinalizer(() => stopper.stop());
           const connection = yield* connectPi({
             ...(scopedLaunch === undefined
               ? { args: launch.args }
               : { command: scopedLaunch.command, args: scopedLaunch.args }),
-=======
-          const scopeUnit = scopedLaunch.unit;
-          const stopper = createScopeStopper(agentScope, scopeUnit);
-          yield* Effect.addFinalizer(() => stopper.stop());
-          const connection = yield* makePiRpcConnection({
-            command: scopedLaunch.command,
-            args: scopedLaunch.args,
-            cwd,
->>>>>>> refs/upstream-tags/v0.1.18-nightly.20261222.6627^{commit}
             env: launch.env,
             hold: (pid) =>
               scopeUnit === undefined

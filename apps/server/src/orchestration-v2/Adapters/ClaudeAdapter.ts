@@ -110,8 +110,7 @@ import {
   MCP_APP_OUTPUT_KEY,
   mcpAppToolResourceUri,
 } from "@t3tools/shared/mcpApp";
-<<<<<<< HEAD
-import { AgentScope } from "@t3tools/shared/AgentScope";
+import { AgentScope, createScopeStopper } from "@t3tools/shared/AgentScope";
 import {
   claudeRuntimeSpawn,
   type ClaudeRuntimeSpawn,
@@ -123,9 +122,6 @@ import {
   runtimeCwd,
   withRuntimeMcpEndpoint,
 } from "../../projectRuntimes/sessions/RuntimeSessions.ts";
-=======
-import { AgentScope, createScopeStopper } from "@t3tools/shared/AgentScope";
->>>>>>> refs/upstream-tags/v0.1.18-nightly.20261222.6627^{commit}
 import * as LaunchedChild from "../../process/launchedChild.ts";
 import * as ProviderProcesses from "../../process/providerProcesses.ts";
 import * as SpawnWorker from "../../process/SpawnWorker.ts";
@@ -1816,7 +1812,6 @@ export const makeClaudeQueryRunner = (
 
     // The open span below is the tracing boundary for both attempts.
     const openQuery = Effect.fnUntraced(function* (input: ClaudeAgentSdkQueryOpenInput) {
-<<<<<<< HEAD
       if (input.runtime !== undefined && platform === "win32") {
         return yield* queryRunnerError(
           runtimeMissingError(input.runtime.projectId, {
@@ -1827,7 +1822,7 @@ export const makeClaudeQueryRunner = (
           }),
           "openQuery",
         );
-=======
+      }
       let sessionId = input.options.resume ?? input.options.sessionId ?? "";
       const lastExit = closing.get(sessionId);
       if (lastExit !== undefined) {
@@ -1836,7 +1831,6 @@ export const makeClaudeQueryRunner = (
           if (closing.get(sessionId) === lastExit) closing.delete(sessionId);
           yield* Effect.logWarning("orchestration-v2.claude-exit-timeout", { sessionId });
         }
->>>>>>> refs/upstream-tags/v0.1.18-nightly.20261222.6627^{commit}
       }
       const protocolLogger = makeClaudeAgentSdkProtocolLogger({
         nativeEventLogger,
@@ -1957,11 +1951,8 @@ export const makeClaudeQueryRunner = (
         stderrTail = (stderrTail + text).slice(-CLAUDE_STDERR_TAIL_LENGTH);
       };
       let descendants: ReturnType<typeof trackDescendants> | undefined;
-<<<<<<< HEAD
       let runtimeLaunch: ClaudeRuntimeSpawn | undefined;
-=======
       const cliId = NodeCrypto.randomUUID();
->>>>>>> refs/upstream-tags/v0.1.18-nightly.20261222.6627^{commit}
       const spawnProcess =
         options.spawnClaudeCodeProcess ??
         ((spawnOptions: ClaudeSpawnOptions) => {

@@ -5,12 +5,8 @@ import type {
   ReviewDiffPreviewInput,
   ReviewDiffPreviewSource,
 } from "@t3tools/contracts";
-<<<<<<< HEAD
-import { reviewFilePatchQueries } from "@t3tools/client-runtime/state/review";
-import { vcsPlacementInput } from "@t3tools/client-runtime/state/vcs";
-=======
 import { reviewFileGroupSize, reviewFilePatchQueries } from "@t3tools/client-runtime/state/review";
->>>>>>> refs/upstream-tags/v0.1.18-nightly.20261222.6627^{commit}
+import { vcsPlacementInput } from "@t3tools/client-runtime/state/vcs";
 import * as Option from "effect/Option";
 import * as AsyncResult from "effect/reactivity/AsyncResult";
 import * as Atom from "effect/reactivity/Atom";

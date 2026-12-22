@@ -7,12 +7,9 @@ import {
 import {
   MessageId,
   ORCHESTRATION_V2_WS_METHODS,
-<<<<<<< HEAD
   RUN_IN_HOST,
-=======
   type OrchestrationV2ThreadLaunchInput,
   RunId,
->>>>>>> refs/upstream-tags/v0.1.18-nightly.20261222.6627^{commit}
   ThreadId,
   WS_METHODS,
 } from "@t3tools/contracts";

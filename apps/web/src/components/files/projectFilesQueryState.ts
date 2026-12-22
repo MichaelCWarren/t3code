@@ -22,11 +22,8 @@ import { projectEnvironment } from "~/state/projects";
 import type { OptimisticProjectFile } from "@t3tools/client-runtime/state/projects";
 import { useProjectPathSearch } from "~/state/queries";
 import { revisionedQuery } from "@t3tools/client-runtime/state/revisionedQuery";
-<<<<<<< HEAD
 import { type VcsThread, vcsPlacementInput } from "@t3tools/client-runtime/state/vcs";
-=======
 import { fileContentRevision } from "@t3tools/shared/fileContentRevision";
->>>>>>> refs/upstream-tags/v0.1.18-nightly.20261222.6627^{commit}
 
 const EMPTY_PROJECT_FILE_PATH = "";
 const EMPTY_PROJECT_ENTRIES_QUERY_ATOM = Atom.make(

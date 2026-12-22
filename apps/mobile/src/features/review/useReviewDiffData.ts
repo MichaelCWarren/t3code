@@ -15,21 +15,13 @@ import {
   type ReviewSectionItem,
 } from "./reviewModel";
 
-<<<<<<< HEAD
-import type {
-  EnvironmentId,
-  OrchestrationMessageContext,
-  ReviewDiffFileStat,
-  ReviewDiffPreviewSource,
-  ThreadId,
-=======
 import {
   REVIEW_FILE_GROUP_LIMIT,
   type EnvironmentId,
   type OrchestrationMessageContext,
   type ReviewDiffFileStat,
   type ReviewDiffPreviewSource,
->>>>>>> refs/upstream-tags/v0.1.18-nightly.20261222.6627^{commit}
+  type ThreadId,
 } from "@t3tools/contracts";
 import { RegistryContext, useAtomValue } from "@effect/atom-react";
 import * as AsyncResult from "effect/reactivity/AsyncResult";

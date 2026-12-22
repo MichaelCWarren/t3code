@@ -1,17 +1,13 @@
 import * as NodeNet from "node:net";
 
 import { it as effectIt } from "@effect/vitest";
-<<<<<<< HEAD
 import {
   ProjectId,
   type ProjectRuntimeId,
   ThreadId,
   type DiscoveredLocalServer,
 } from "@t3tools/contracts";
-=======
-import { ThreadId, type DiscoveredLocalServer } from "@t3tools/contracts";
 import * as NodeServices from "@effect/platform-node/NodeServices";
->>>>>>> refs/upstream-tags/v0.1.18-nightly.20261222.6627^{commit}
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import * as ChildProcessSpawner from "effect/process/ChildProcessSpawner";
 import * as Duration from "effect/Duration";

@@ -2798,7 +2798,6 @@ export const layerServerConfigWsRpc = (options: {
                       })),
                     )
                   : Stream.empty;
-<<<<<<< HEAD
               const runtimeStateUpdates =
                 input.runtimeStates === true
                   ? runtimes.streamStates.pipe(
@@ -2809,10 +2808,6 @@ export const layerServerConfigWsRpc = (options: {
                       })),
                     )
                   : Stream.empty;
-              const settingsUpdates = settingsChanges.pipe(
-                Stream.map((settings) =>
-                  ServerSettings.redactServerSettingsForClient(settings, settingsClient),
-=======
               // A telemetry status change rides on a settings push, so every client version
               // reads it. The stream starts with the current status, compared with the snapshot
               // above: a change between the two, such as a shell that answered, is not lost.
@@ -2832,7 +2827,6 @@ export const layerServerConfigWsRpc = (options: {
                     Effect.catch(() => Ref.get(lastSettings)),
                     Effect.map((settings) => ({ settings, extra })),
                   ),
->>>>>>> refs/upstream-tags/v0.1.18-nightly.20261222.6627^{commit}
                 ),
               );
               const settingsUpdates = Stream.merge(
