@@ -177,6 +177,7 @@ export function SourceControlTokenForm({
               <T>Host</T>
             </Label>
             <Input
+              dir="ltr"
               id={`${definition.kind}-token-host-${idSuffix}`}
               autoComplete="off"
               size="sm"

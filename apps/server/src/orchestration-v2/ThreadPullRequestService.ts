@@ -34,6 +34,7 @@ import { forkParked } from "../serverActivation.ts";
 import { sourceControlDefinitions } from "../sourceControl/sourceControlDefinitions.ts";
 import { makeNoPullRequestRechecks } from "./noPullRequestRechecks.ts";
 import {
+  threadPullRequestKeyOf,
   threadPullRequestKeysEqual,
   threadPullRequestsOf,
 } from "../sourceControl/threadPullRequests.ts";
@@ -161,9 +162,9 @@ export const make = Effect.gen(function* () {
         : { threadId },
     );
 
-  // The tracked repositories a thread changed each have their own branch, so an open pull
-  // request there is linked like one the thread opened. Only a thread's own events ask: the
-  // sweep would query the host for every repository of every thread each minute.
+  // Tracked repositories checked out in a thread's own worktrees have their own branch, so an
+  // open pull request there is linked like one the thread opened. Shared project checkouts
+  // (cwd === repositoryPath) are skipped because another thread or user can move them at any time.
   const linkRepositoryPullRequests = Effect.fn(
     "ThreadPullRequestServiceV2.linkRepositoryPullRequests",
   )(function* (
@@ -188,6 +189,7 @@ export const make = Effect.gen(function* () {
     const cwds = new Set(
       checkpointScopes.flatMap((scope) =>
         typeof scope.repositoryPath === "string" &&
+        scope.cwd !== scope.repositoryPath &&
         tracked.some((folder) => folder.path === scope.repositoryPath)
           ? [scope.cwd]
           : [],
@@ -199,8 +201,7 @@ export const make = Effect.gen(function* () {
         Effect.gen(function* () {
           const branch = yield* git.readNonDefaultBranch(cwd);
           if (branch === null) return;
-          // A worktree thread's repositories are on its branch. A scope recorded before the
-          // thread moved still names the shared checkout, whose branch is someone else's.
+          // A worktree thread's repositories follow its branch; skip checkouts switched elsewhere.
           if (thread.worktreePath !== null && branch !== thread.branch) return;
           const detected = yield* git.branchPullRequest(
             { cwd, branch },
@@ -208,17 +209,19 @@ export const make = Effect.gen(function* () {
           );
           if (detected === null || detected.state !== "open") return;
           const key = sourceControlDefinitions.parseChangeRequestUrl(detected.url)?.link;
-          // A link the user removed from a stack stays as a tombstone and is not added back.
+          // A link the user removed stays as a tombstone and is not added back.
           if (
             key === undefined ||
             threadPullRequestsOf(thread).some((link) => threadPullRequestKeysEqual(link, key))
           ) {
             return;
           }
-          const uuid = yield* random.uuidV4();
           yield* orchestrator.dispatch({
             type: "thread.pull-request.link",
-            commandId: CommandId.make(`server:thread-repository-pull-request:${thread.id}:${uuid}`),
+            // Stable per thread and PR so discovery links it at most once and cannot race an unlink.
+            commandId: CommandId.make(
+              `server:thread-repository-pull-request:${thread.id}:${threadPullRequestKeyOf(key)}`,
+            ),
             threadId: thread.id,
             host: key.host,
             repository: key.repository,

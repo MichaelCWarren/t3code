@@ -31,7 +31,7 @@ import {
   watchShellReadiness,
 } from "../terminal/ShellReadiness.ts";
 import * as ProjectService from "./ProjectService.ts";
-import { cutGraphemes } from "./WorktreeSetupTracker.ts";
+import { graphemePrefix } from "@t3tools/shared/graphemes";
 
 export interface ProjectSetupScriptRunnerResultNoScript {
   readonly status: "no-script";
@@ -331,7 +331,7 @@ export const make = Effect.gen(function* () {
           ) {
             return Effect.void;
           }
-          return input.onOutputLine(cutGraphemes(cleaned, OUTPUT_LINE_MAX_LENGTH));
+          return input.onOutputLine(graphemePrefix(cleaned, OUTPUT_LINE_MAX_LENGTH));
         });
 
       const unsubscribe = yield* terminalManager.subscribe((event) => {
