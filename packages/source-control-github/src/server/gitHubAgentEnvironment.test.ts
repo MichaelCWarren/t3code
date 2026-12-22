@@ -18,6 +18,7 @@ const forCheckout = (input: {
     { readonly account?: string; readonly owners?: Record<string, string> }
   >;
   readonly credential: Omit<GitHubCredentials.GitHubCredential, "host" | "fingerprint">;
+  readonly project?: ReturnType<GitHubCredentials.GitHubCredentials["Service"]["project"]>;
 }) =>
   Effect.gen(function* () {
     const make = yield* GitHubAgentEnvironment.make;
@@ -57,7 +58,7 @@ const forCheckout = (input: {
           GitHubCredentials.GitHubCredentials.of({
             get: (host) => Effect.succeed({ host, fingerprint: "fp", ...input.credential }),
             saved: () => Effect.succeedNone,
-            project: () => Effect.succeedNone,
+            project: () => input.project ?? Effect.succeedNone,
             fingerprint: () => Effect.succeed("fp"),
             invalidate: () => Effect.void,
           }),
@@ -109,6 +110,44 @@ describe("GitHubAgentEnvironment", () => {
           remote: "https://ghe.example.test/acme/web.git",
           hosts: { "ghe.example.test": { owners: { acme: "work" } } },
           credential: work,
+        }),
+      ).toEqual({});
+    }),
+  );
+
+  it.effect("hands an agent the project's own login, never the host's in its place", () =>
+    Effect.gen(function* () {
+      const checkout = {
+        remote: "https://github.com/acme/web.git",
+        hosts: { "github.com": { account: "personal" } },
+        credential: {
+          token: Redacted.make("personal-token"),
+          source: "gh" as const,
+          account: "personal",
+        },
+      };
+      expect(
+        yield* forCheckout({
+          ...checkout,
+          project: Effect.succeedSome({
+            host: "github.com",
+            fingerprint: "fp",
+            token: Redacted.make("work-token"),
+            source: "project",
+            account: "work",
+          }),
+        }),
+      ).toEqual({ GH_TOKEN: "work-token" });
+      expect(
+        yield* forCheckout({
+          ...checkout,
+          project: Effect.fail(
+            new GitHubCredentials.GitHubNotSignedInError({
+              host: "github.com",
+              account: "work",
+              project: true,
+            }),
+          ),
         }),
       ).toEqual({});
     }),
