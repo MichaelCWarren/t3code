@@ -56,9 +56,9 @@ used below.
 - Never edit anything under `.github/` or `scripts/fork/`. The workflow rejects the push if you do.
   If one of them must change, make no commit and explain why in the summary.
 - Never delete, skip, or loosen a test, lint rule, or type to get green.
-- Run scoped checks on what changed: `vp run check:changed`, `vp test run <files>`, and
-  `vp run check <paths>`. Never the full suite. Before Electron-dependent checks, run
-  `vp run --filter @t3tools/desktop ensure:electron`.
+- Run the tests that cover every fork change you merged by hand, and scoped checks on what changed:
+  `vp run check:changed`, `vp test run <files>`, and `vp run check <paths>`. Never the full suite.
+  Before Electron-dependent checks, run `vp run --filter @t3tools/desktop ensure:electron`.
 - Commit with conventional titles, such as `fix(fork-sync): ...`. Never amend, rebase, reset,
   squash, or rewrite an existing commit.
 - Never push. The workflow pushes.
@@ -71,15 +71,21 @@ used below.
 Write one word on the first line of the verdict path given under "This run". It decides what
 happens next:
 
-- `low-risk`: every fork feature keeps working. The fix only adapts the fork's code to upstream's
-  new code (renames, moved or changed signatures, merged lists, renumbered migrations) or takes
-  upstream's side where the fork didn't change that code. The PR merges and ships once Fork checks
-  pass.
-- `needs-review`: a fork feature could break or change. Give it when you changed what a fork
-  change does or dropped any part of one, when upstream changed something a fork feature relies on
-  and the checks may not cover it, when upstream itself is broken, when you made no commit because a
-  path needs a human, or when you are unsure. The PR is handed to the maintainer and nothing ships
-  until they merge it.
+- `low-risk`: the normal verdict. Both sides' changes are in the result, and you know of no fork
+  behavior that was lost or now works differently. This holds however many files conflicted, and
+  when you merged fork code by hand or moved it onto upstream's new structure. The PR merges and
+  ships once Fork checks pass.
+- `needs-review`: you can name what is wrong. Give it only when:
+  - you dropped a fork change, or changed what one does for the user;
+  - upstream removed or changed something, and you can say which fork behavior it breaks and how;
+  - upstream itself is broken; or
+  - you made no commit because a path needs a human.
+
+  The PR is handed to the maintainer, and every later sync waits until they merge it. That you
+  touched fork code, that a full suite did not run, or that something might be untested is not a
+  reason. When you doubt a resolution, compare it with the fork's diff and upstream's diff for that
+  file and run the tests that cover it, then decide.
+
 - `rerun`: the failure didn't come from this sync, and you made no commit. The failed jobs run
   again.
 
@@ -89,5 +95,5 @@ Anything else, or a commit without a verdict, counts as `needs-review`.
 
 Write a short summary to the path given under "This run": what conflicted or failed, what you kept
 from each side, the checks you ran and their results, and anything left for a human. End with a
-`## Verdict` section that gives the verdict and why. For `needs-review`, name the fork feature that
-could break and what the maintainer should check.
+`## Verdict` section that gives the verdict and why. For `needs-review`, name the fork behavior that
+was lost or changed, the file it is in, and what the maintainer should check.

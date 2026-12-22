@@ -20,6 +20,7 @@ import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as Redacted from "effect/Redacted";
 import * as ProviderAdapter from "@t3tools/provider-core/server/ProviderAdapter";
+import * as SourceControlHost from "@t3tools/source-control-core/server/SourceControlHost";
 import * as Layer from "effect/Layer";
 import * as Stream from "effect/Stream";
 
@@ -233,15 +234,17 @@ it.effect("resolves the checkpoint root without walking the workspace until turn
 it.effect(
   "hands a turn its checkout's forge variables, kept secret until an adapter reads them",
   () => {
-    const checkouts: Array<string> = [];
+    const checkouts: Array<{ readonly cwd: string; readonly projectId: ProjectId | null }> = [];
     const agentEnvironment = Layer.succeed(
       AgentSourceControlEnvironment.AgentSourceControlEnvironment,
       AgentSourceControlEnvironment.AgentSourceControlEnvironment.of({
         forCheckout: (cwd) =>
-          Effect.sync(() => {
-            checkouts.push(cwd);
-            return { GH_TOKEN: Redacted.make("work-token") };
-          }),
+          SourceControlHost.Project.pipe(
+            Effect.map((projectId) => {
+              checkouts.push({ cwd, projectId });
+              return { GH_TOKEN: Redacted.make("work-token") };
+            }),
+          ),
       }),
     );
     return Effect.gen(function* () {
@@ -250,7 +253,7 @@ it.effect(
       const checkpoint = yield* policy.resolve({ thread, modelSelection, includeWorkspace: false });
       assert.isUndefined(checkpoint.environment);
       const turn = yield* policy.resolve({ thread, modelSelection });
-      assert.deepEqual(checkouts, ["/project-root"]);
+      assert.deepEqual(checkouts, [{ cwd: "/project-root", projectId }]);
       assert.notInclude(JSON.stringify(turn), "work-token");
       assert.deepEqual(ProviderAdapter.runtimePolicyEnvironment(turn), { GH_TOKEN: "work-token" });
     }).pipe(Effect.provide(layerWithPolicy(undefined, { agentEnvironment })));
