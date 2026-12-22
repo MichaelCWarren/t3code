@@ -9,6 +9,7 @@ import {
   type ProviderInstanceId,
   type ProviderInteractionMode,
   type OrchestrationV2LinkedSender,
+  type OrchestrationV2ThreadReference,
   type RuntimeMode,
   type ThreadId,
 } from "@t3tools/contracts";
@@ -192,6 +193,7 @@ export interface McpInvocationScope {
   readonly runtimePathMap?: ReadonlyArray<ProjectRuntimePathMapEntry>;
 }
 
+<<<<<<< HEAD
 /** A path the calling agent gave, as the host knows it. */
 export const hostPathFromCaller = (
   scope: Pick<McpInvocationScope, "runtimePathMap">,
@@ -204,6 +206,13 @@ export const callerPathFromHost = (
   path: string,
 ): string =>
   scope.runtimePathMap === undefined ? path : toRuntimePath(scope.runtimePathMap, path);
+=======
+/** The thread whose agent is calling: one here, or a linked environment's calling through its link. */
+export const callerThread = (
+  scope: Pick<McpInvocationScope, "thread" | "client">,
+): OrchestrationV2ThreadReference | undefined =>
+  scope.thread === undefined ? scope.client?.senderThread : { threadId: scope.thread.threadId };
+>>>>>>> refs/upstream-tags/v0.1.18-nightly.20261222.6627^{commit}
 
 /**
  * T3 Code renders `t3-thread://` links as thread chips. Other MCP clients cannot open them, so

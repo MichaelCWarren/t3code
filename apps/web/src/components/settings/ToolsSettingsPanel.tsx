@@ -54,6 +54,7 @@ import {
 import { Button, InlineButton } from "../ui/button";
 import { Select, SelectItem, SelectPopup, SelectTrigger, SelectValue } from "../ui/select";
 import { SharedTooltipTrigger } from "../ui/shared-tooltip";
+import { Switch } from "../ui/switch";
 import { Spinner } from "../ui/spinner";
 import { toastManager } from "../ui/toast";
 import { useMcpServerDialog } from "./McpServerDialog";
@@ -71,6 +72,7 @@ import {
   MCP_SERVER_GROUP_LABELS,
   mcpServerNote,
   mcpServerNoteCopy,
+  mcpServerStartup,
   projectMcpServerConfigs,
   sortAgentMcpServers,
   type McpServerNote,
@@ -407,6 +409,40 @@ function ToolsSections({ environmentId }: { readonly environmentId: EnvironmentI
       ) : null}
       {servers.dialog}
     </SettingsPageContainer>
+  );
+}
+
+function ServerStartup({
+  server,
+  environmentId,
+  name,
+  disabled,
+}: {
+  environmentId: EnvironmentId;
+  name: string;
+  disabled: boolean;
+  server: McpServerConfig | AgentMcpServer | undefined;
+}) {
+  const settings = useAtomValue(serverEnvironment.settingsValueAtom(environmentId));
+  const update = useAtomCommand(serverEnvironment.updateSettings);
+  const policy = useManagedPolicy(environmentId);
+  const startup = mcpServerStartup(settings, policy, name, server);
+  if (!startup) return null;
+  return (
+    <label className="mt-1 flex w-fit items-center gap-2 text-xs text-muted-foreground">
+      <Switch
+        size="sm"
+        disabled={disabled || startup.disabled}
+        checked={startup.value}
+        onCheckedChange={(eager) =>
+          void update({
+            environmentId,
+            input: { patch: { setMcpServerEager: { name, eager } } },
+          })
+        }
+      />
+      <T>Start with every Claude session</T>
+    </label>
   );
 }
 
@@ -958,6 +994,14 @@ function McpGatewayServerRow({
           )}
         >
           <ServerAddressText summary={server.summary} />
+          {canManage && project === undefined ? (
+            <ServerStartup
+              server={config}
+              environmentId={environmentId}
+              name={server.name}
+              disabled={!canEdit || lockedReason !== undefined}
+            />
+          ) : null}
         </div>
 
         {noteBadge === null ? null : (
@@ -1316,6 +1360,7 @@ function AgentMcpServerRows({
                   />
                 </div>
 
+<<<<<<< HEAD
                 <div className="col-start-1 row-start-2 min-w-0 @min-[42rem]/tools-table:col-start-2 @min-[42rem]/tools-table:row-start-1">
                   {summary !== undefined ? (
                     <ServerAddressText summary={summary} />
@@ -1325,6 +1370,25 @@ function AgentMcpServerRows({
                     </span>
                   ) : null}
                 </div>
+=======
+              <div className="col-start-1 row-start-2 min-w-0 @min-[42rem]/tools-table:col-start-2 @min-[42rem]/tools-table:row-start-1">
+                {summary !== undefined ? (
+                  <ServerAddressText summary={summary} />
+                ) : server.unsupported === "sse" ? (
+                  <span className="block truncate text-xs leading-5 text-muted-foreground">
+                    <T>SSE transport</T>
+                  </span>
+                ) : null}
+                {!added ? (
+                  <ServerStartup
+                    server={server}
+                    environmentId={environmentId}
+                    name={server.name}
+                    disabled={!canSwitch}
+                  />
+                ) : null}
+              </div>
+>>>>>>> refs/upstream-tags/v0.1.18-nightly.20261222.6627^{commit}
 
                 <div className="col-start-1 row-start-3 min-w-0 @min-[42rem]/tools-table:col-start-3 @min-[42rem]/tools-table:row-start-1">
                   <SharedTooltipTrigger

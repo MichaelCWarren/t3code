@@ -177,7 +177,12 @@ export function SourceControlTokenForm({
               <T>Host</T>
             </Label>
             <Input
+<<<<<<< HEAD
               id={`${definition.kind}-token-host-${idSuffix}`}
+=======
+              dir="ltr"
+              id={`${definition.kind}-token-host-${environmentId}`}
+>>>>>>> refs/upstream-tags/v0.1.18-nightly.20261222.6627^{commit}
               autoComplete="off"
               size="sm"
               placeholder={defaultHost}
