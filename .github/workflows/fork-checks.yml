@@ -237,6 +237,11 @@ jobs:
       - name: Install Chromium for server browser integration tests
         run: node apps/server/node_modules/playwright-core/cli.js install --with-deps --only-shell chromium
 
+      # GitHub's runners are Azure VMs and upstream's are not, so a test that really asks this
+      # address "is this a cloud VM?" passes upstream and fails here.
+      - name: Hide the cloud metadata service
+        run: sudo ip route add blackhole 169.254.169.254/32
+
       - name: Test
         run: vp run --filter t3 test --retry=1 --reporter=verbose --shard ${{ matrix.shard }}/${{ strategy.job-total }}
 
