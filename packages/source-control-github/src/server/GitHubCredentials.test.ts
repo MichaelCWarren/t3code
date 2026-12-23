@@ -50,9 +50,13 @@ function harness(
   signedOut: ReadonlyArray<string> = [],
   tokens: Record<string, string> = {},
   activeLogin: string | null = "personal",
+<<<<<<< HEAD
   projectAccounts: Record<string, string> = {},
   settingsReadFails = false,
   tokenTimesOut = false,
+=======
+  tokenFailure?: "timeout" | "--hostname" | "--user",
+>>>>>>> refs/upstream-tags/v0.1.18-nightly.20261223.6683^{commit}
   loginAtDefaultLookup = activeLogin,
 ) {
   const calls: Array<ReadonlyArray<string>> = [];
@@ -68,13 +72,23 @@ function harness(
           stderrTruncated: false,
         };
       }
+      if (tokenFailure && input.args.includes(tokenFailure)) {
+        expect(input.allowNonZeroExit).toBe(true);
+        return {
+          exitCode: ChildProcessSpawner.ExitCode(1),
+          stdout: "",
+          stderr: `unknown flag: ${tokenFailure}\n\nUsage:  gh auth <command> [flags]\n`,
+          stdoutTruncated: false,
+          stderrTruncated: false,
+        };
+      }
       if (!input.args.includes("--user")) activeLogin = loginAtDefaultLookup;
       const user = input.args[input.args.indexOf("--user") + 1];
       if (input.args.includes("--user") && user !== undefined && signedOut.includes(user)) {
         return {
-          exitCode: ChildProcessSpawner.ExitCode(0),
+          exitCode: ChildProcessSpawner.ExitCode(1),
           stdout: "",
-          stderr: "",
+          stderr: "no oauth token found",
           stdoutTruncated: false,
           stderrTruncated: false,
         };
@@ -108,7 +122,7 @@ function harness(
       };
     });
   const run: typeof answer = (input) =>
-    tokenTimesOut && input.args[0] === "auth"
+    tokenFailure === "timeout" && input.args[0] === "auth"
       ? Effect.sync(() => calls.push(input.args)).pipe(
           Effect.andThen(
             new VcsProcessTimeoutError({
@@ -256,6 +270,33 @@ describe("GitHubCredentials", () => {
     },
   );
 
+  it.effect("recommends updating gh when auth token rejects --hostname", () => {
+    const { layer } = harness({}, [], {}, "personal", "--hostname");
+    return Effect.gen(function* () {
+      const credentials = yield* GitHubCredentials.GitHubCredentials;
+      const error = yield* Effect.flip(credentials.get("github.com"));
+      expect(error._tag).toBe("GitHubCliOutdatedError");
+      expect(error.message).toMatch(/update|upgrade/i);
+    }).pipe(Effect.provide(layer));
+  });
+
+  it.effect("uses the active login when gh rejects --user for a repository rule", () => {
+    const { layer } = harness(
+      { "github.com": { repositories: { "acme/web": "work" } } },
+      [],
+      {},
+      "personal",
+      "--user",
+    );
+    return Effect.gen(function* () {
+      const credentials = yield* GitHubCredentials.GitHubCredentials;
+      const credential = yield* credentials.get("github.com", "acme/web");
+      expect(Redacted.value(credential.token)).toBe("active-token");
+      expect(credential.account).toBe("personal");
+      expect(credential.ruled).toBeUndefined();
+    }).pipe(Effect.provide(layer));
+  });
+
   it.effect("falls back to the active login when the pinned one is no longer signed in", () => {
     const { layer, calls } = harness({ "github.com": { account: "gone" } }, ["gone"]);
     return Effect.gen(function* () {
@@ -279,9 +320,13 @@ describe("GitHubCredentials", () => {
       ["work"],
       {},
       "work",
+<<<<<<< HEAD
       {},
       false,
       false,
+=======
+      undefined,
+>>>>>>> refs/upstream-tags/v0.1.18-nightly.20261223.6683^{commit}
       "personal",
     );
     return Effect.gen(function* () {
@@ -309,7 +354,11 @@ describe("GitHubCredentials", () => {
   );
 
   it.effect("remembers a gh that timed out, so the next readers do not each wait on it", () => {
+<<<<<<< HEAD
     const { layer, calls } = harness({}, [], {}, "personal", {}, false, true);
+=======
+    const { layer, calls } = harness({}, [], {}, "personal", "timeout");
+>>>>>>> refs/upstream-tags/v0.1.18-nightly.20261223.6683^{commit}
     const tokenRuns = () => calls.filter((args) => args[0] === "auth").length;
     return Effect.gen(function* () {
       const credentials = yield* GitHubCredentials.GitHubCredentials;

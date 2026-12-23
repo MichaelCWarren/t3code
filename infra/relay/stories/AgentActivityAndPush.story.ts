@@ -285,6 +285,55 @@ describe("Spec: Agent Activity, Mobile Devices, APNs, FCM, and Pruning", () => {
     },
   );
 
+  it.effect("alerts once for a result that is a Live Activity's first content", () => {
+    const alice = Story.User.ref("user_first_result");
+    const box = Story.Host.ref("env-first-result");
+    const phone = Story.Device.ios("ios-first-result", {
+      label: "iPhone",
+      pushToken: "push-first-result",
+    });
+    const expectAlerts = (label: string, expected: ReadonlyArray<string>) =>
+      Story.expect(label, ({ ctx }) => {
+        expect(ctx.http.apnsRequests.length).toBeGreaterThan(0);
+        expect(
+          ctx.http.apnsRequests.flatMap((request) => {
+            const { alert } = decodeJson(request.bodyText).aps as {
+              readonly alert?: { readonly title: string };
+            };
+            return alert === undefined ? [] : [alert.title];
+          }),
+        ).toEqual(expected);
+      });
+    const finishedAt = DateTime.formatIso(DateTime.makeUnsafe(Story.DEFAULT_START_TIME));
+
+    return story(
+      Story.User.link(alice, box, { managedTunnelsEnabled: false }),
+      Story.User.registerDevice(alice, phone),
+      Story.ok(),
+      Story.User.registerLiveActivity(alice, phone, "la-first-result"),
+      Story.ok(),
+      Story.drainApns(),
+      Story.External.clearRecorded("apns"),
+
+      // A side chat publishes only its result, so no running state set a baseline.
+      Story.Host.publishActivity(box, "side-chat", {
+        phase: "completed",
+        threadTitle: "Side question",
+        updatedAt: finishedAt,
+      }),
+      Story.ok(),
+      Story.drainApns(),
+      expectAlerts("the first delivery alerts", ["Side question"]),
+
+      // Registering again clears the baseline; repainting the finished card stays silent.
+      Story.External.clearRecorded("apns"),
+      Story.User.registerLiveActivity(alice, phone, "la-first-result"),
+      Story.ok(),
+      Story.drainApns(),
+      expectAlerts("the registration replay is silent", []),
+    );
+  });
+
   it.effect(
     "applies each publish proof once whatever the host clock does, still delivers retried states, and keeps guarding through window changes, removal, and pruning",
     () => {
@@ -310,11 +359,6 @@ describe("Spec: Agent Activity, Mobile Devices, APNs, FCM, and Pruning", () => {
           ),
         );
 
-      // Leaves the row as the only guard, as it will be once publishes stop writing nonces.
-      const forgetNonces = Story.do("forget nonces", ({ ctx }) =>
-        Effect.promise(() => ctx.db.delete(RelaySchema.relayDpopProofs)),
-      );
-
       return story(
         Story.User.link(alice, box, { managedTunnelsEnabled: false }),
         Story.User.registerDevice(alice, pad),
@@ -330,7 +374,6 @@ describe("Spec: Agent Activity, Mobile Devices, APNs, FCM, and Pruning", () => {
         Story.advance("15 seconds"),
         Story.Host.publishActivity(box, "windowed", { removed: true }),
         Story.ok(),
-        forgetNonces,
         Story.Host.replayActivity("end of window"),
         Story.status(401, { reason: "replayed_nonce" }),
 
@@ -342,7 +385,6 @@ describe("Spec: Agent Activity, Mobile Devices, APNs, FCM, and Pruning", () => {
           captureAs: "second",
         }),
         Story.ok(),
-        forgetNonces,
         Story.Host.replayActivity("first"),
         Story.status(401, { reason: "replayed_nonce" }),
         Story.Host.replayActivity("second"),
@@ -387,7 +429,6 @@ describe("Spec: Agent Activity, Mobile Devices, APNs, FCM, and Pruning", () => {
         }),
         Story.ok(),
         Story.cron(),
-        forgetNonces,
         Story.Host.replayActivity("completed"),
         Story.status(401, { reason: "replayed_nonce" }),
         Story.Host.replayActivity("old"),

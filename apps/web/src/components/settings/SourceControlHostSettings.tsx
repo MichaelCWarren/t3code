@@ -84,8 +84,12 @@ export function SourceControlHostSettingsForm({
       <ProviderSettingsForm
         definition={formDefinition}
         value={saved ?? {}}
+<<<<<<< HEAD
         idPrefix={idPrefix}
         variant="settings"
+=======
+        idPrefix={`source-control-${definition.kind}-${environmentId}`}
+>>>>>>> refs/upstream-tags/v0.1.18-nightly.20261223.6683^{commit}
         environmentId={environmentId}
         onChange={(next) => {
           const fields = next ?? {};
