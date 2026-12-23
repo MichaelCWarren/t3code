@@ -7748,26 +7748,8 @@
   "9e2a4250338e7b0b": "Wenn sie dann immer noch nicht lädt, melde dich in den Einstellungen erneut bei T3 Connect an.",
   "69b9a667f6add019": ["Referenz in ", ["source"]],
   "412eca39246e29ed": "Laufende und wartende Jobs",
-  "27497315b7634b2b": [
-    [
-      "count",
-      "plural",
-      {
-        "one": [["count"], " Host-Befehl ausgeführt"],
-        "other": [["count"], " Host-Befehle ausgeführt"]
-      }
-    ]
-  ],
-  "89998382e3e2e264": [
-    [
-      "count",
-      "plural",
-      {
-        "one": ["Versucht, ", ["count"], " Host-Befehl auszuführen"],
-        "other": ["Versucht, ", ["count"], " Host-Befehle auszuführen"]
-      }
-    ]
-  ],
+  "27497315b7634b2b": [["count", "plural", { "one": [["count"], " Host-Befehl ausgeführt"], "other": [["count"], " Host-Befehle ausgeführt"] }]],
+  "89998382e3e2e264": [["count", "plural", { "one": ["Versucht, ", ["count"], " Host-Befehl auszuführen"], "other": ["Versucht, ", ["count"], " Host-Befehle auszuführen"] }]],
   "b0bd287961feaded": [["name"], " (auf dem Host)"],
   "17630a85cda3089e": "Läuft auf dem Host. Starte es in der Web- oder Desktop-App."
 }

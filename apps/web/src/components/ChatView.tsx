@@ -146,7 +146,6 @@ import {
   pendingProviderStartup,
   shellPendingBackgroundTasks,
   limitRecoveryOwnsSnooze,
-  runtimeRetryRunId,
   threadLimitNoticeResetAt,
 } from "@t3tools/client-runtime/state/thread-execution";
 import {
@@ -3746,8 +3745,7 @@ export default function ChatView(props: ChatViewProps) {
   };
   const sendPreviewAnnotationStable = useStableCallback(sendPreviewAnnotation);
   const onComposerResumeStable = useStableCallback(onResume);
-  const runtimeFailureRunId =
-    isServerThread && serverProjection !== null ? runtimeRetryRunId(serverProjection) : null;
+  const runtimeFailureRunId = isServerThread ? (serverRunState?.runtimeRetryRunId ?? null) : null;
   const retryableTimelineRunIds =
     runtimeFailureRunId === null
       ? retryableWorkspacePreparationRunIds

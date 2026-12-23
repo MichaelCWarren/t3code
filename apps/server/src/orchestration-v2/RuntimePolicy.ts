@@ -224,20 +224,16 @@ export const layerFromProjectStore: Layer.Layer<
           ),
           Effect.orElseSucceed(() => false),
           Effect.flatMap((instanceSetsToken) =>
-            instanceSetsToken ? Effect.succeed({}) : agentEnvironment.forCheckout(cwd),
+            instanceSetsToken
+              ? Effect.succeed({})
+              : agentEnvironment
+                  .forCheckout(cwd)
+                  .pipe(Effect.provideService(SourceControlHost.Project, input.thread.projectId)),
           ),
         );
-<<<<<<< HEAD
-        const environment = instanceSetsToken
-          ? {}
-          : yield* agentEnvironment
-              .forCheckout(cwd)
-              .pipe(Effect.provideService(SourceControlHost.Project, input.thread.projectId));
-=======
         const [workspace, environment] = yield* Effect.all([readWorkspace, readEnvironment], {
           concurrency: 2,
         });
->>>>>>> refs/upstream-tags/v0.1.18-nightly.20261223.6683^{commit}
         return ProviderAdapter.ProviderAdapterRuntimePolicy.make({
           ...policy,
           ...(workspace === undefined || workspace.folders.length === 0 ? {} : { workspace }),

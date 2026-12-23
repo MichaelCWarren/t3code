@@ -1800,12 +1800,8 @@ const make = Effect.gen(function* () {
           if (allowPaused) return read;
           // Check pauses outside the shared lookup so background reads cannot spawn repeated failing CLIs and extend the pause.
           return rateLimits.check({ provider: api.kind, host }).pipe(
-<<<<<<< HEAD
             Effect.provideService(SourceControlRateLimit.CredentialScope, rateLimitScope(login)),
-            Effect.flatMap(() => Cache.get(viewerFlights, key)),
-=======
             Effect.andThen(read),
->>>>>>> refs/upstream-tags/v0.1.18-nightly.20261223.6683^{commit}
             Effect.catch((error) =>
               Effect.succeed<ResolvedViewer>({
                 host,
@@ -1920,91 +1916,11 @@ const make = Effect.gen(function* () {
       projectCounts.set(host, (projectCounts.get(host) ?? 0) + 1);
     }
 
-<<<<<<< HEAD
-    // An account no project's own login picked comes first, so it stands for its host on the wire.
-    const viewerResults = (yield* resolveViewers(projects, viewerRoots)).toSorted(
-      (left, right) => Number(left.login !== null) - Number(right.login !== null),
-    );
-    const viewerByAccount = new Map<string, string>();
-    // The first account read on each host, for a client that predates rows carrying their own
-    // viewer. Rows read as another account on the host name theirs.
-    const viewers: Record<string, string> = {};
-    for (const result of viewerResults) {
-      if (result.viewer === null) continue;
-      viewerByAccount.set(credentialKey(result), result.viewer);
-      viewers[result.host] ??= result.viewer;
-    }
-    const viewerFor = (project: SupportedProject): string | undefined =>
-      viewerByAccount.get(credentialKeyOf(project));
-    const viewerErrorFor = (project: SupportedProject) =>
-      viewerResults.find((result) => credentialKey(result) === credentialKeyOf(project))?.error;
-
-    const providers: ReadonlyArray<PullRequestProviderSummary> = [
-      ...[...new Set(viewerResults.map((result) => result.host))].map((host) => {
-        const forHost = viewerResults.filter((result) => result.host === host);
-        const configured = forHost.some((result) => result.viewer !== null);
-        const error = configured
-          ? null
-          : (forHost.find((result) => result.error !== null)?.error ?? null);
-        const capabilities = projects.find((project) => project.host === host)?.api.capabilities;
-        return {
-          host,
-          kind: forHost[0]!.kind,
-          searchesOnHost: capabilities?.search ?? false,
-          actions: capabilities?.actions ?? [],
-          projectCount: projectCounts.get(host) ?? 1,
-          projectIds: refinedProjectIdsByHost.get(host),
-          configured,
-          detail: error === null ? null : providerDetail(requirementOf, error),
-        };
-      }),
-      ...[...unimplemented].map(([host, { kind, projectCount }]) => ({
-        host,
-        kind,
-        searchesOnHost: false,
-        actions: [],
-        projectCount,
-        projectIds: refinedProjectIdsByHost.get(host),
-        configured: false,
-        detail: "This host cannot be browsed here yet.",
-      })),
-    ];
-
-=======
->>>>>>> refs/upstream-tags/v0.1.18-nightly.20261223.6683^{commit}
     const selected =
       continuation === null
         ? projects
         : projects.filter(({ cursorKey }) => continuation.has(cursorKey));
-<<<<<<< HEAD
-    const readable = selected.filter((project) => viewerFor(project) !== undefined);
-    const unreadable = selected
-      .filter((project) => viewerFor(project) === undefined)
-      .map((project) => ({
-        projectId: project.project.id,
-        projectTitle: project.project.title,
-        // The host summary carries one login's error; each project needs its own login's.
-        message: repositoryReadError(project.repository, viewerErrorFor(project), {
-          withDetail: true,
-        }),
-      }));
-    if (readable.length === 0) {
-      const listResult: PullRequestListResult = {
-        viewers: viewers as PullRequestListResult["viewers"],
-        providers,
-        entries: [],
-        errors: unreadable,
-        truncated: false,
-        nextCursors: {},
-      };
-      const errors = viewerResults.flatMap((result) =>
-        result.error === null ||
-        !selected.some((project) => credentialKeyOf(project) === credentialKey(result))
-          ? []
-          : [result.error],
-=======
-    const accountOf = (project: SupportedProject) =>
-      credentialKey(project.host, project.credentialScope);
+    const accountOf = credentialKeyOf;
     // A batch must release its permit before its fallback repositories can acquire theirs.
     const requests = yield* Semaphore.make(REPOSITORY_CONCURRENCY);
     const accounts = new Map<string, Effect.Effect<ResolvedViewer>>();
@@ -2014,7 +1930,6 @@ const make = Effect.gen(function* () {
         yield* Effect.cached(
           resolveViewers(group, viewerRoots, { requests }).pipe(Effect.map(([viewer]) => viewer!)),
         ),
->>>>>>> refs/upstream-tags/v0.1.18-nightly.20261223.6683^{commit}
       );
     }
     const limit = input.limit ?? DEFAULT_REPOSITORY_LIST_LIMIT;
@@ -2266,23 +2181,21 @@ const make = Effect.gen(function* () {
       if ("viewer" in result) viewerResults.push(result);
       else batches.push(...result);
     }
+    // An account no project's own login picked comes first, so it stands for its host on the wire.
+    viewerResults.sort((left, right) => Number(left.login !== null) - Number(right.login !== null));
     const viewerByAccount = new Map<string, string>();
     // The first account read on each host, for a client that predates rows carrying their own
     // viewer. Rows read as another account on the host name theirs.
     const viewers: Record<string, string> = {};
     for (const result of viewerResults) {
       if (result.viewer === null) continue;
-      viewerByAccount.set(credentialKey(result.host, result.scope), result.viewer);
+      viewerByAccount.set(credentialKey(result), result.viewer);
       viewers[result.host] ??= result.viewer;
     }
     const viewerFor = (project: SupportedProject): string | undefined =>
-      viewerByAccount.get(credentialKey(project.host, project.credentialScope));
+      viewerByAccount.get(credentialKeyOf(project));
     const viewerErrorFor = (project: SupportedProject) =>
-      viewerResults.find(
-        (result) =>
-          credentialKey(result.host, result.scope) ===
-          credentialKey(project.host, project.credentialScope),
-      )?.error;
+      viewerResults.find((result) => credentialKey(result) === credentialKeyOf(project))?.error;
 
     const providers: ReadonlyArray<PullRequestProviderSummary> = [
       ...[...new Set(viewerResults.map((result) => result.host))].map((host) => {
@@ -2321,7 +2234,10 @@ const make = Effect.gen(function* () {
       .map((project) => ({
         projectId: project.project.id,
         projectTitle: project.project.title,
-        message: repositoryReadError(project.repository, viewerErrorFor(project)),
+        // The host summary carries one login's error; each project needs its own login's.
+        message: repositoryReadError(project.repository, viewerErrorFor(project), {
+          withDetail: true,
+        }),
       }));
     if (readable.length === 0) {
       const listResult: PullRequestListResult = {
@@ -2334,11 +2250,7 @@ const make = Effect.gen(function* () {
       };
       const errors = viewerResults.flatMap((result) =>
         result.error === null ||
-        !selected.some(
-          (project) =>
-            credentialKey(project.host, project.credentialScope) ===
-            credentialKey(result.host, result.scope),
-        )
+        !selected.some((project) => credentialKeyOf(project) === credentialKey(result))
           ? []
           : [result.error],
       );

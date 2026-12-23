@@ -12241,79 +12241,28 @@
   "af82430ae1f4707a": "Show a notification when a machine asks to join. Dismissing or rejecting a request silences new notifications for 24 hours.",
   "01a419e11bbdf6df": "Add machine",
   "db97f5806fa2df30": "Reported name",
-  "246d122aa365ee54": [
-    {
-      "i": 1,
-      "v": "v"
-    },
-    " · ",
-    {
-      "i": 2,
-      "v": "v"
-    },
-    " isn't running. Start it to see its servers."
-  ],
-  "aba2d0a8ffc55763": [
-    "Couldn't read the agents' configs in ",
-    {
-      "i": 1,
-      "v": "v"
-    },
-    " ·",
-    " ",
-    {
-      "i": 2,
-      "v": "v"
-    },
-    "."
-  ],
+  "246d122aa365ee54": [{ "i": 1, "v": "v" }, " · ", { "i": 2, "v": "v" }, " isn't running. Start it to see its servers."],
+  "aba2d0a8ffc55763": ["Couldn't read the agents' configs in ", { "i": 1, "v": "v" }, " ·", " ", { "i": 2, "v": "v" }, "."],
   "412eca39246e29ed": "Running and queued jobs",
   "b0bd287961feaded": [["name"], " (on host)"],
   "e3576a9791a95192": "Run on the host",
   "ac252675fcd95d0c": "When the project runs in a dev container or other runtime, this action opens in a host terminal instead. Host actions only run when you start them.",
   "edd4966cf8c260ce": "on host",
-  "27497315b7634b2b": [
-    [
-      "count",
-      "plural",
-      {
-        "one": ["Ran ", ["count"], " host command"],
-        "other": ["Ran ", ["count"], " host commands"]
-      }
-    ]
-  ],
-  "89998382e3e2e264": [
-    [
-      "count",
-      "plural",
-      {
-        "one": ["Tried to run ", ["count"], " host command"],
-        "other": ["Tried to run ", ["count"], " host commands"]
-      }
-    ]
-  ],
+  "27497315b7634b2b": [["count", "plural", { "one": ["Ran ", ["count"], " host command"], "other": ["Ran ", ["count"], " host commands"] }]],
+  "89998382e3e2e264": [["count", "plural", { "one": ["Tried to run ", ["count"], " host command"], "other": ["Tried to run ", ["count"], " host commands"] }]],
   "6682207f411ac7a9": "See the runtime this project runs in, and its panels.",
   "563287aada5a162d": "Runs on the host",
   "222c78e304cab238": "New Host Terminal",
   "76894400bdb6b846": "Host",
   "d5552b00798f1b69": "Runtime",
-  "714107a0f17404ac": [
-    "Agents in this runtime can't reach T3 Code at ",
-    ["url"],
-    ", so they run without T3 Code's tools. Check the runtime's host address."
-  ],
+  "714107a0f17404ac": ["Agents in this runtime can't reach T3 Code at ", ["url"], ", so they run without T3 Code's tools. Check the runtime's host address."],
   "8e7a65e6c7b04411": [["panel"], ": panel command failed"],
   "b6c1f67f31a8c111": [["running"], " running, ", ["queued"], " queued"],
   "7bf07c3937225bbe": ["Runtime: ", ["name"], ", ", ["state"]],
   "b76f036d44b0fa00": "Where this thread runs",
   "5a209a7b25fa4ad0": "Stopped by a person. T3 Code won't start it on its own until someone starts it or sends a message in this project.",
   "66ec6f07c11c23b7": "Stopped by an agent. T3 Code won't start it on its own until someone starts it or sends a message in this project.",
-  "c55e82182f693d22": [
-    "Everything in this thread runs on the host, not in",
-    " ",
-    { "i": 1, "v": "v" },
-    "."
-  ],
+  "c55e82182f693d22": ["Everything in this thread runs on the host, not in", " ", { "i": 1, "v": "v" }, "."],
   "d8f870dc7abb9d6f": "Start runtime",
   "ffd760f65a190496": [["name"], " · ", ["state"]],
   "2c9f06d7e19509dc": ["No runtime named ", ["id"], " is configured"],
@@ -12355,24 +12304,13 @@
   "078c55521fcbc6c6": "Could not cancel the start",
   "86b43166536aebd0": "Cancel runtime start",
   "0f7ce3681701d53f": "Could not stop the runtime",
-  "15a940501763431d": [
-    "Stop ",
-    ["name"],
-    "? Agents, terminals and turns running in it end, including ones started from other devices."
-  ],
+  "15a940501763431d": ["Stop ", ["name"], "? Agents, terminals and turns running in it end, including ones started from other devices."],
   "5745a51de651de15": "Show runtime",
   "051fb41262d2a37f": "Start runtime",
   "c61b7ab9e6bdca95": "Stop runtime",
   "d764368f0faeeb7f": "Preset",
   "3fc2c5b58afd189a": "Add runtime",
-  "304e7c65a3f4a609": [
-    "T3 runs these commands on ",
-    {
-      "i": 1,
-      "v": "v"
-    },
-    ". Your project, its worktrees folder and T3's attachments folder must exist at the same paths inside the runtime, or you can add path map entries after adding it. Check the commands of an unverified preset before using it."
-  ],
+  "304e7c65a3f4a609": ["T3 runs these commands on ", { "i": 1, "v": "v" }, ". Your project, its worktrees folder and T3's attachments folder must exist at the same paths inside the runtime, or you can add path map entries after adding it. Check the commands of an unverified preset before using it."],
   "2700641612bc7a7d": "Auto never picks it; choose it in a project's Run in.",
   "80420cd7c5f82cc1": "Unverified",
   "b447d6cc43e835b5": "On",
@@ -12384,15 +12322,8 @@
   "ea1ab87d89b0e4e7": "Runtime",
   "858f5e41c32ed41a": "Host",
   "ebc2598ce32aa282": "Detect paths",
-  "3d4e5d5578327888": [
-    "Auto picks the first runtime with a path that exists. Relative paths are inside the project; ~ is the home folder on ",
-    ["environment"],
-    "."
-  ],
-  "6d786247ca2bdeae": [
-    "One argument per line. Lines are never split on spaces. Placeholders: ",
-    ["list"]
-  ],
+  "3d4e5d5578327888": ["Auto picks the first runtime with a path that exists. Relative paths are inside the project; ~ is the home folder on ", ["environment"], "."],
+  "6d786247ca2bdeae": ["One argument per line. Lines are never split on spaces. Placeholders: ", ["list"]],
   "d592847a260da4f9": "Status arguments",
   "22532cd6553a6f9f": "Running pattern",
   "fe987888f7d9150a": "A regular expression. The runtime counts as running when it matches the status output.",
@@ -12428,19 +12359,10 @@
   "0592c4bb8550686a": "Provider binaries",
   "538b6e64a082fdfc": "Commands inside the runtime",
   "079bfb01bf02acb0": "One driver=command per line, such as claudeAgent=claude.",
-  "5a09a7b085aa237a": [
-    "One KEY=VALUE per line. Saved values show as •••••• and are never returned to the app. For secrets, use ",
-    ["label"],
-    " instead."
-  ],
+  "5a09a7b085aa237a": ["One KEY=VALUE per line. Saved values show as •••••• and are never returned to the app. For secrets, use ", ["label"], " instead."],
   "627cb7d6c985a300": "One variable name per line.",
   "cc818b9c04ff70a3": "Panels",
-  "c2a63db27c8cd3a3": [
-    "Extra sections in a thread's Runtime tab. Panel placeholders: ",
-    ["panel"],
-    " Action placeholders: ",
-    ["action"]
-  ],
+  "c2a63db27c8cd3a3": ["Extra sections in a thread's Runtime tab. Panel placeholders: ", ["panel"], " Action placeholders: ", ["action"]],
   "d88e6d39fbcdbbfb": "New panel",
   "5ded32932b3d056a": "Panel id",
   "b8280dcc9dac7ca8": "Title",
@@ -12452,10 +12374,7 @@
   "1d65001d215ed9f3": "Confirm text",
   "37466918d10ed4f4": "Defaults to a prompt built from the label.",
   "5a6fb74a1eff757b": "Host commands",
-  "9e85d96eacf3057c": [
-    "Commands an agent in a thread can ask to run on this machine while the project runs in this runtime. Write one argument per line. Placeholders: ",
-    ["list"]
-  ],
+  "9e85d96eacf3057c": ["Commands an agent in a thread can ask to run on this machine while the project runs in this runtime. Write one argument per line. Placeholders: ", ["list"]],
   "9e4570b233d12a2e": "New host command",
   "34ee6b2a5107083d": "Command name",
   "ab7ac019f8836f6c": "The name the agent asks for.",
@@ -12503,11 +12422,7 @@
   "c2db85788bb00e6b": "Add stop arguments, or clear the timeout.",
   "deb54e8144274a95": "Add ports arguments, or clear the timeout.",
   "b588f7a27250931e": "Enter the flag that passes an environment variable.",
-  "2c8d66f682c62f9a": [
-    "Write each provider as driver=command, as in claudeAgent=claude. Fix \"",
-    ["line"],
-    "\"."
-  ],
+  "2c8d66f682c62f9a": ["Write each provider as driver=command, as in claudeAgent=claude. Fix \"", ["line"], "\"."],
   "27f65377341301d0": "Give every provider a command, as in claudeAgent=claude.",
   "fda67156ecad5cab": ["Write each variable as NAME=value. Fix \"", ["line"], "\"."],
   "22aa8a2cbf4c024f": "Use letters, digits and _ in variable names, not starting with a digit.",
@@ -12523,44 +12438,19 @@
   "59e00aae1bc45c1e": "Auto",
   "eba774fbf30bb8fc": "Host",
   "288ee0d019e6e6c6": [["id"], " (not configured)"],
-  "223ede5ae768f6a6": [
-    "No runtime named ",
-    ["id"],
-    " on ",
-    ["label"],
-    ". Add it in Settings → Runtimes."
-  ],
+  "223ede5ae768f6a6": ["No runtime named ", ["id"], " on ", ["label"], ". Add it in Settings → Runtimes."],
   "56aa57e61ac1b555": ["Picked by Auto (", ["path"], ")"],
   "bbf4c48c19ade3a3": "No runtime matched, so it runs on the host.",
   "c00e92ac1f18f51a": "Could not check which runtime Auto picks.",
   "c58574952724dd3b": "Create the folder, or correct the setting that points to it.",
   "ced1f7c57380d116": "Add a bind mount for this folder at the same path and rebuild, or add a path map entry.",
-  "23533b5770bde849": [
-    "Runtimes aren't supported when T3 Code runs on Windows. Projects on ",
-    ["environment"],
-    " run on the host."
-  ],
+  "23533b5770bde849": ["Runtimes aren't supported when T3 Code runs on Windows. Projects on ", ["environment"], " run on the host."],
   "9ff7277b4738c61f": ["Discard unsaved changes to ", ["name"], "?"],
-  "1250f3f6c203645f": [
-    "Remove the ",
-    ["name"],
-    " runtime?\nProjects set to run in it will show it as missing until you pick another Run in."
-  ],
+  "1250f3f6c203645f": ["Remove the ", ["name"], " runtime?\nProjects set to run in it will show it as missing until you pick another Run in."],
   "76a4362d8575b367": "Could not remove the runtime",
   "9c9ad3aeea8d1807": "Add runtime",
-  "89bb8fc840c3b740": [
-    "This session can view ",
-    ["environment"],
-    "'s runtimes but can't change them."
-  ],
-  "86d4b67ff858d8a9": [
-    "Update T3 Code on ",
-    {
-      "i": 1,
-      "v": "v"
-    },
-    " to set up runtimes."
-  ],
+  "89bb8fc840c3b740": ["This session can view ", ["environment"], "'s runtimes but can't change them."],
+  "86d4b67ff858d8a9": ["Update T3 Code on ", { "i": 1, "v": "v" }, " to set up runtimes."],
   "df4d086944ae485b": "Connect an environment to set up the runtimes its projects run in.",
   "88466f5a03be2419": "Environment-wide setting. Select an environment to change it.",
   "046425c591d08015": "No runtimes configured. Add one from a preset.",
@@ -12572,93 +12462,27 @@
   "36d85d11f5bec0b9": "runtime container devcontainer docker compose exec run in path map mounts panels git hooks host commands",
   "82282535384a68b7": "preset new devcontainer docker compose container",
   "a1076c9e3ccf8290": "This environment does not support runtimes. Update T3 Code on it.",
-  "9895aa38960f6428": [
-    "This project uses its own ",
-    { "i": 1, "v": "v" },
-    " settings. Hosts and fields it leaves unset use the environment's."
-  ],
-  "6e8d2d25f7675d43": [
-    "This project uses the environment's ",
-    { "i": 1, "v": "v" },
-    " settings. Anything set here applies to this project only."
-  ],
+  "9895aa38960f6428": ["This project uses its own ", { "i": 1, "v": "v" }, " settings. Hosts and fields it leaves unset use the environment's."],
+  "6e8d2d25f7675d43": ["This project uses the environment's ", { "i": 1, "v": "v" }, " settings. Anything set here applies to this project only."],
   "b981bce1449a0272": "Use environment settings",
-  "1339611d88961078": [
-    "The ",
-    { "i": 1, "v": "v" },
-    " sign-in belongs to the environment and is shared by every project. A login or token set here goes ahead of it."
-  ],
-  "d5b5d4b445e77ec9": [
-    "The",
-    " ",
-    { "t": "code", "i": 1, "c": { "i": 2, "v": "v" } },
-    " ",
-    "login this project uses on each host. It goes ahead of a saved token, the app sign-in and",
-    " ",
-    { "t": "code", "i": 3, "c": { "i": 4, "v": "v" } },
-    "."
-  ],
+  "1339611d88961078": ["The ", { "i": 1, "v": "v" }, " sign-in belongs to the environment and is shared by every project. A login or token set here goes ahead of it."],
+  "d5b5d4b445e77ec9": ["The", " ", { "t": "code", "i": 1, "c": { "i": 2, "v": "v" } }, " ", "login this project uses on each host. It goes ahead of a saved token, the app sign-in and", " ", { "t": "code", "i": 3, "c": { "i": 4, "v": "v" } }, "."],
   "9079ba33d141841f": ["Environment's choice (", { "t": "RedactedLogin", "i": 1 }, ")"],
   "080128515adcff7f": "Environment's choice",
-  "a160b83352ca774c": [
-    "This login is not signed in to ",
-    { "i": 1, "v": "v" },
-    " on this server, so",
-    " ",
-    { "i": 2, "v": "v" },
-    " requests for this project fail until it is signed in or another is picked."
-  ],
+  "a160b83352ca774c": ["This login is not signed in to ", { "i": 1, "v": "v" }, " on this server, so", " ", { "i": 2, "v": "v" }, " requests for this project fail until it is signed in or another is picked."],
   "4e448986104bf41e": "Fork to Host",
   "cd30acaf57f616b3": ["Fork to ", ["runtime"]],
   "524e3952f1dafa38": "Failed to fork thread",
   "cda9cad1dcc036e0": "Use environment's choice",
   "1a5a52eb4279aa0c": "This project",
-  "ee8c1a3027427eaa": [
-    "Uses the",
-    " ",
-    { "t": "code", "i": 1, "c": { "i": 2, "v": "v" } },
-    " ",
-    "login on the server, which every project shares."
-  ],
+  "ee8c1a3027427eaa": ["Uses the", " ", { "t": "code", "i": 1, "c": { "i": 2, "v": "v" } }, " ", "login on the server, which every project shares."],
   "4e21598d0c62e215": "Uses the server's sign-in, which every project shares.",
   "eddc48ca1b07cabe": ["Saved for this project for ", ["hosts"], "."],
   "6bb3b951b4d1778e": "No token for this project; it uses the environment's.",
-  "fcd2499435ed58b2": [
-    "A token saved here is used for this project in place of the environment's token for that host, and before",
-    " ",
-    { "t": "code", "i": 1, "c": { "i": 2, "v": "v" } },
-    " ",
-    "and the",
-    " ",
-    { "t": "code", "i": 3, "c": { "i": 4, "v": "v" } },
-    " ",
-    "login. Give it ",
-    { "i": 5, "v": "v" },
-    "."
-  ],
+  "fcd2499435ed58b2": ["A token saved here is used for this project in place of the environment's token for that host, and before", " ", { "t": "code", "i": 1, "c": { "i": 2, "v": "v" } }, " ", "and the", " ", { "t": "code", "i": 3, "c": { "i": 4, "v": "v" } }, " ", "login. Give it ", { "i": 5, "v": "v" }, "."],
   "df354f8a0a7085d1": "Couldn't check whether the runtime can see this item.",
-  "9b69e4096864e449": [
-    "\"",
-    ["name"],
-    "\" is too big to copy into the runtime. Mount it in the runtime instead."
-  ],
+  "9b69e4096864e449": ["\"", ["name"], "\" is too big to copy into the runtime. Mount it in the runtime instead."],
   "b43c73f16956fa5c": "The agent works on a copy",
-  "98e70604beeffebb": [
-    [
-      "count",
-      "plural",
-      {
-        "one": [
-          "\"",
-          ["name"],
-          "\" isn't shared with the runtime, so it was copied there. Changes won't reach the original."
-        ],
-        "other": [
-          ["count"],
-          " items aren't shared with the runtime, so they were copied there. Changes won't reach the original."
-        ]
-      }
-    ]
-  ],
+  "98e70604beeffebb": [["count", "plural", { "one": ["\"", ["name"], "\" isn't shared with the runtime, so it was copied there. Changes won't reach the original."], "other": [["count"], " items aren't shared with the runtime, so they were copied there. Changes won't reach the original."] }]],
   "18d36a5595006d2d": "Preparing the dropped items…"
 }

@@ -12844,78 +12844,28 @@
   "af82430ae1f4707a": "Afficher une notification lorsqu’une machine demande à rejoindre T3 Connect. Fermer la notification ou refuser la demande suspend les notifications pendant 24 heures.",
   "01a419e11bbdf6df": "Ajouter une machine",
   "db97f5806fa2df30": "Nom déclaré",
-  "246d122aa365ee54": [
-    {
-      "i": 1,
-      "v": "v"
-    },
-    " · ",
-    {
-      "i": 2,
-      "v": "v"
-    },
-    " n'est pas en cours d'exécution. Démarrez-le pour voir ses serveurs."
-  ],
-  "aba2d0a8ffc55763": [
-    "Impossible de lire les configurations des agents dans ",
-    {
-      "i": 1,
-      "v": "v"
-    },
-    " · ",
-    {
-      "i": 2,
-      "v": "v"
-    },
-    "."
-  ],
+  "246d122aa365ee54": [{ "i": 1, "v": "v" }, " · ", { "i": 2, "v": "v" }, " n'est pas en cours d'exécution. Démarrez-le pour voir ses serveurs."],
+  "aba2d0a8ffc55763": ["Impossible de lire les configurations des agents dans ", { "i": 1, "v": "v" }, " · ", { "i": 2, "v": "v" }, "."],
   "412eca39246e29ed": "Tâches en cours et en attente",
   "b0bd287961feaded": [["name"], " (sur l’hôte)"],
   "e3576a9791a95192": "Exécuter sur l’hôte",
   "ac252675fcd95d0c": "Quand le projet s’exécute dans un dev container ou un autre environnement d’exécution, cette action s’ouvre plutôt dans un terminal hôte. Les actions hôte ne s’exécutent que lorsque vous les lancez.",
   "edd4966cf8c260ce": "sur l'hôte",
-  "27497315b7634b2b": [
-    [
-      "count",
-      "plural",
-      {
-        "one": [["count"], " commande hôte exécutée"],
-        "other": [["count"], " commandes hôte exécutées"]
-      }
-    ]
-  ],
-  "89998382e3e2e264": [
-    [
-      "count",
-      "plural",
-      {
-        "one": ["Tentative d’exécution de ", ["count"], " commande hôte"],
-        "other": ["Tentative d’exécution de ", ["count"], " commandes hôte"]
-      }
-    ]
-  ],
+  "27497315b7634b2b": [["count", "plural", { "one": [["count"], " commande hôte exécutée"], "other": [["count"], " commandes hôte exécutées"] }]],
+  "89998382e3e2e264": [["count", "plural", { "one": ["Tentative d’exécution de ", ["count"], " commande hôte"], "other": ["Tentative d’exécution de ", ["count"], " commandes hôte"] }]],
   "6682207f411ac7a9": "Affiche le runtime dans lequel ce projet s’exécute, et ses panneaux.",
   "563287aada5a162d": "S'exécute sur l'hôte",
   "222c78e304cab238": "Nouveau terminal hôte",
   "76894400bdb6b846": "Hôte",
   "d5552b00798f1b69": "Runtime",
-  "714107a0f17404ac": [
-    "Les agents de ce runtime ne peuvent pas joindre T3 Code à l’adresse ",
-    ["url"],
-    " et s’exécutent donc sans les outils de T3 Code. Vérifiez l’adresse d’hôte du runtime."
-  ],
+  "714107a0f17404ac": ["Les agents de ce runtime ne peuvent pas joindre T3 Code à l’adresse ", ["url"], " et s’exécutent donc sans les outils de T3 Code. Vérifiez l’adresse d’hôte du runtime."],
   "8e7a65e6c7b04411": [["panel"], " : échec de la commande du panneau"],
   "b6c1f67f31a8c111": [["running"], " en cours, ", ["queued"], " en file d’attente"],
   "7bf07c3937225bbe": ["Runtime: ", ["name"], ", ", ["state"]],
   "b76f036d44b0fa00": "Où s’exécute ce fil",
   "5a209a7b25fa4ad0": "Arrêté par une personne. T3 Code ne le redémarrera pas de lui-même tant que quelqu’un ne l’aura pas démarré ou n’aura pas envoyé un message dans ce projet.",
   "66ec6f07c11c23b7": "Arrêté par un agent. T3 Code ne le redémarrera pas de lui-même tant que quelqu’un ne l’aura pas démarré ou n’aura pas envoyé un message dans ce projet.",
-  "c55e82182f693d22": [
-    "Tout dans ce fil s’exécute sur l’hôte, pas dans",
-    " ",
-    { "i": 1, "v": "v" },
-    "."
-  ],
+  "c55e82182f693d22": ["Tout dans ce fil s’exécute sur l’hôte, pas dans", " ", { "i": 1, "v": "v" }, "."],
   "d8f870dc7abb9d6f": "Démarrer le runtime",
   "ffd760f65a190496": [["name"], " · ", ["state"]],
   "2c9f06d7e19509dc": ["Aucun runtime nommé ", ["id"], " n’est configuré"],
@@ -12942,12 +12892,7 @@
   "198dcf022785a276": "L’action a échoué",
   "2b212b55fb276bdf": "Impossible de joindre le panneau",
   "d7c7a8facb9518b7": "Afficher les lignes de",
-  "eb2bcf727a6ded56": [
-    "Échec de la commande du panneau : ",
-    ["error"],
-    " · dernier succès ",
-    ["ago"]
-  ],
+  "eb2bcf727a6ded56": ["Échec de la commande du panneau : ", ["error"], " · dernier succès ", ["ago"]],
   "5ae989ba73b8b7a9": ["Échec de la commande du panneau : ", ["error"]],
   "21a392236b8f4581": "Ce fil",
   "a65ad03dda72be9a": "Toutes",
@@ -12962,11 +12907,7 @@
   "078c55521fcbc6c6": "Impossible d’annuler le démarrage",
   "86b43166536aebd0": "Annuler le démarrage du runtime",
   "0f7ce3681701d53f": "Impossible d’arrêter le runtime",
-  "15a940501763431d": [
-    "Arrêter ",
-    ["name"],
-    " ? Les agents, terminaux et tours qui s’y exécutent prennent fin, y compris ceux démarrés depuis d’autres appareils."
-  ],
+  "15a940501763431d": ["Arrêter ", ["name"], " ? Les agents, terminaux et tours qui s’y exécutent prennent fin, y compris ceux démarrés depuis d’autres appareils."],
   "5745a51de651de15": "Afficher le runtime",
   "051fb41262d2a37f": "Démarrer le runtime",
   "c61b7ab9e6bdca95": "Arrêter le runtime",
@@ -12974,10 +12915,7 @@
   "3fc2c5b58afd189a": "Ajouter un runtime",
   "304e7c65a3f4a609": [
     "T3 exécute ces commandes sur ",
-    {
-      "i": 1,
-      "v": "v"
-    },
+    { "i": 1, "v": "v" },
     ". Votre projet, son dossier de worktrees et le dossier des pièces jointes de T3 doivent exister aux mêmes chemins dans le runtime, ou vous pouvez ajouter des entrées de correspondance de chemins après l’avoir ajouté. Vérifiez les commandes d’un préréglage non vérifié avant de l’utiliser."
   ],
   "2700641612bc7a7d": "Auto ne le choisit jamais ; choisissez-le dans « Exécuter dans » d’un projet.",
@@ -12991,15 +12929,8 @@
   "ea1ab87d89b0e4e7": "Runtime",
   "858f5e41c32ed41a": "Hôte",
   "ebc2598ce32aa282": "Chemins de détection",
-  "3d4e5d5578327888": [
-    "Auto choisit le premier runtime dont un chemin existe. Les chemins relatifs sont dans le projet ; ~ est le dossier personnel sur ",
-    ["environment"],
-    "."
-  ],
-  "6d786247ca2bdeae": [
-    "Un argument par ligne. Les lignes ne sont jamais coupées aux espaces. Espaces réservés : ",
-    ["list"]
-  ],
+  "3d4e5d5578327888": ["Auto choisit le premier runtime dont un chemin existe. Les chemins relatifs sont dans le projet ; ~ est le dossier personnel sur ", ["environment"], "."],
+  "6d786247ca2bdeae": ["Un argument par ligne. Les lignes ne sont jamais coupées aux espaces. Espaces réservés : ", ["list"]],
   "d592847a260da4f9": "Arguments d’état",
   "22532cd6553a6f9f": "Motif d’exécution",
   "fe987888f7d9150a": "Une expression régulière. Le runtime est considéré comme en cours d’exécution quand elle correspond à la sortie d’état.",
@@ -13035,19 +12966,10 @@
   "0592c4bb8550686a": "Binaires des fournisseurs",
   "538b6e64a082fdfc": "Commandes dans le runtime",
   "079bfb01bf02acb0": "Un driver=command par ligne, par exemple claudeAgent=claude.",
-  "5a09a7b085aa237a": [
-    "Un KEY=VALUE par ligne. Les valeurs enregistrées s’affichent sous la forme •••••• et ne sont jamais renvoyées à l’app. Pour les secrets, utilisez plutôt ",
-    ["label"],
-    "."
-  ],
+  "5a09a7b085aa237a": ["Un KEY=VALUE par ligne. Les valeurs enregistrées s’affichent sous la forme •••••• et ne sont jamais renvoyées à l’app. Pour les secrets, utilisez plutôt ", ["label"], "."],
   "627cb7d6c985a300": "Un nom de variable par ligne.",
   "cc818b9c04ff70a3": "Panneaux",
-  "c2a63db27c8cd3a3": [
-    "Sections supplémentaires dans l’onglet Runtime d’un fil. Espaces réservés du panneau : ",
-    ["panel"],
-    " Espaces réservés d’action : ",
-    ["action"]
-  ],
+  "c2a63db27c8cd3a3": ["Sections supplémentaires dans l’onglet Runtime d’un fil. Espaces réservés du panneau : ", ["panel"], " Espaces réservés d’action : ", ["action"]],
   "d88e6d39fbcdbbfb": "Nouveau panneau",
   "5ded32932b3d056a": "ID du panneau",
   "b8280dcc9dac7ca8": "Titre",
@@ -13059,10 +12981,7 @@
   "1d65001d215ed9f3": "Texte de confirmation",
   "37466918d10ed4f4": "Par défaut, une invite construite à partir du libellé.",
   "5a6fb74a1eff757b": "Commandes hôte",
-  "9e85d96eacf3057c": [
-    "Commandes qu'un agent d'un fil peut demander d'exécuter sur cette machine pendant que le projet s'exécute dans cet environnement. Écrivez un argument par ligne. Espaces réservés : ",
-    ["list"]
-  ],
+  "9e85d96eacf3057c": ["Commandes qu'un agent d'un fil peut demander d'exécuter sur cette machine pendant que le projet s'exécute dans cet environnement. Écrivez un argument par ligne. Espaces réservés : ", ["list"]],
   "9e4570b233d12a2e": "Nouvelle commande hôte",
   "34ee6b2a5107083d": "Nom de la commande",
   "ab7ac019f8836f6c": "Le nom que l'agent demande.",
@@ -13110,17 +13029,9 @@
   "c2db85788bb00e6b": "Ajoutez des arguments d’arrêt ou effacez le délai d’expiration.",
   "deb54e8144274a95": "Ajoutez des arguments de ports ou effacez le délai d’expiration.",
   "b588f7a27250931e": "Saisissez le drapeau qui transmet une variable d’environnement.",
-  "2c8d66f682c62f9a": [
-    "Écrivez chaque fournisseur sous la forme driver=command, comme claudeAgent=claude. Corrigez « ",
-    ["line"],
-    " »."
-  ],
+  "2c8d66f682c62f9a": ["Écrivez chaque fournisseur sous la forme driver=command, comme claudeAgent=claude. Corrigez « ", ["line"], " »."],
   "27f65377341301d0": "Donnez une commande à chaque fournisseur, comme claudeAgent=claude.",
-  "fda67156ecad5cab": [
-    "Écrivez chaque variable sous la forme NAME=value. Corrigez « ",
-    ["line"],
-    " »."
-  ],
+  "fda67156ecad5cab": ["Écrivez chaque variable sous la forme NAME=value. Corrigez « ", ["line"], " »."],
   "22aa8a2cbf4c024f": "Utilisez des lettres, des chiffres et _ dans les noms de variables, sans commencer par un chiffre.",
   "d12cdb63b19479c8": "Les ID de panneau doivent être uniques.",
   "541f264fe7b77347": "Saisissez un titre.",
@@ -13134,44 +13045,19 @@
   "59e00aae1bc45c1e": "Auto",
   "eba774fbf30bb8fc": "Hôte",
   "288ee0d019e6e6c6": [["id"], " (non configuré)"],
-  "223ede5ae768f6a6": [
-    "Aucun runtime nommé ",
-    ["id"],
-    " sur ",
-    ["label"],
-    ". Ajoutez-le dans Paramètres → Runtimes."
-  ],
+  "223ede5ae768f6a6": ["Aucun runtime nommé ", ["id"], " sur ", ["label"], ". Ajoutez-le dans Paramètres → Runtimes."],
   "56aa57e61ac1b555": ["Choisi par Auto (", ["path"], ")"],
   "bbf4c48c19ade3a3": "Aucun runtime ne correspondait, il s’exécute donc sur l’hôte.",
   "c00e92ac1f18f51a": "Impossible de vérifier quel runtime Auto choisit.",
   "c58574952724dd3b": "Créez le dossier ou corrigez le paramètre qui y mène.",
   "ced1f7c57380d116": "Ajoutez un bind mount pour ce dossier au même chemin et reconstruisez, ou ajoutez une entrée de correspondance de chemins.",
-  "23533b5770bde849": [
-    "Les runtimes ne sont pas pris en charge lorsque T3 Code s’exécute sous Windows. Les projets sur ",
-    ["environment"],
-    " s’exécutent sur l’hôte."
-  ],
+  "23533b5770bde849": ["Les runtimes ne sont pas pris en charge lorsque T3 Code s’exécute sous Windows. Les projets sur ", ["environment"], " s’exécutent sur l’hôte."],
   "9ff7277b4738c61f": ["Abandonner les modifications non enregistrées de ", ["name"], " ?"],
-  "1250f3f6c203645f": [
-    "Supprimer le runtime ",
-    ["name"],
-    " ?\nLes projets configurés pour s’y exécuter l’afficheront comme manquant jusqu’à ce que vous choisissiez un autre « Exécuter dans »."
-  ],
+  "1250f3f6c203645f": ["Supprimer le runtime ", ["name"], " ?\nLes projets configurés pour s’y exécuter l’afficheront comme manquant jusqu’à ce que vous choisissiez un autre « Exécuter dans »."],
   "76a4362d8575b367": "Impossible de supprimer le runtime",
   "9c9ad3aeea8d1807": "Ajouter un runtime",
-  "89bb8fc840c3b740": [
-    "Cette session peut voir les runtimes de ",
-    ["environment"],
-    ", mais pas les modifier."
-  ],
-  "86d4b67ff858d8a9": [
-    "Mettez à jour T3 Code sur ",
-    {
-      "i": 1,
-      "v": "v"
-    },
-    " pour configurer des runtimes."
-  ],
+  "89bb8fc840c3b740": ["Cette session peut voir les runtimes de ", ["environment"], ", mais pas les modifier."],
+  "86d4b67ff858d8a9": ["Mettez à jour T3 Code sur ", { "i": 1, "v": "v" }, " pour configurer des runtimes."],
   "df4d086944ae485b": "Connectez un environnement pour configurer les runtimes dans lesquels s’exécutent ses projets.",
   "88466f5a03be2419": "Paramètre propre à l’environnement. Sélectionnez un environnement pour le modifier.",
   "046425c591d08015": "Aucun runtime configuré. Ajoutez-en un à partir d’un préréglage.",
@@ -13183,54 +13069,20 @@
   "36d85d11f5bec0b9": "runtime container devcontainer docker compose exec run in path map mounts panels git hooks exécuter dans correspondance de chemins panneaux commandes hôte",
   "82282535384a68b7": "preset new devcontainer docker compose container préréglage nouveau",
   "a1076c9e3ccf8290": "Cet environnement ne prend pas en charge les runtimes. Mettez à jour T3 Code dessus.",
-  "9895aa38960f6428": [
-    "Ce projet utilise ses propres paramètres ",
-    { "i": 1, "v": "v" },
-    ". Les hôtes et champs qu'il ne définit pas reprennent ceux de l'environnement."
-  ],
-  "6e8d2d25f7675d43": [
-    "Ce projet utilise les paramètres ",
-    { "i": 1, "v": "v" },
-    " de l'environnement. Ce qui est défini ici s'applique uniquement à ce projet."
-  ],
+  "9895aa38960f6428": ["Ce projet utilise ses propres paramètres ", { "i": 1, "v": "v" }, ". Les hôtes et champs qu'il ne définit pas reprennent ceux de l'environnement."],
+  "6e8d2d25f7675d43": ["Ce projet utilise les paramètres ", { "i": 1, "v": "v" }, " de l'environnement. Ce qui est défini ici s'applique uniquement à ce projet."],
   "b981bce1449a0272": "Utiliser les paramètres de l'environnement",
-  "1339611d88961078": [
-    "La connexion ",
-    { "i": 1, "v": "v" },
-    " appartient à l'environnement et est partagée par tous les projets. Une connexion ou un jeton défini ici passe avant."
-  ],
-  "d5b5d4b445e77ec9": [
-    "La connexion",
-    " ",
-    { "t": "code", "i": 1, "c": { "i": 2, "v": "v" } },
-    " ",
-    "que ce projet utilise sur chaque hôte. Elle passe avant un jeton enregistré, la connexion de l'app et",
-    " ",
-    { "t": "code", "i": 3, "c": { "i": 4, "v": "v" } },
-    "."
-  ],
+  "1339611d88961078": ["La connexion ", { "i": 1, "v": "v" }, " appartient à l'environnement et est partagée par tous les projets. Une connexion ou un jeton défini ici passe avant."],
+  "d5b5d4b445e77ec9": ["La connexion", " ", { "t": "code", "i": 1, "c": { "i": 2, "v": "v" } }, " ", "que ce projet utilise sur chaque hôte. Elle passe avant un jeton enregistré, la connexion de l'app et", " ", { "t": "code", "i": 3, "c": { "i": 4, "v": "v" } }, "."],
   "9079ba33d141841f": ["Choix de l'environnement (", { "t": "RedactedLogin", "i": 1 }, ")"],
   "080128515adcff7f": "Choix de l'environnement",
-  "a160b83352ca774c": [
-    "Cette connexion n'est pas active dans ",
-    { "i": 1, "v": "v" },
-    " sur ce serveur, donc les requêtes",
-    " ",
-    { "i": 2, "v": "v" },
-    " de ce projet échouent jusqu'à ce qu'elle le soit ou qu'une autre soit choisie."
-  ],
+  "a160b83352ca774c": ["Cette connexion n'est pas active dans ", { "i": 1, "v": "v" }, " sur ce serveur, donc les requêtes", " ", { "i": 2, "v": "v" }, " de ce projet échouent jusqu'à ce qu'elle le soit ou qu'une autre soit choisie."],
   "4e448986104bf41e": "Forker vers l’hôte",
   "cd30acaf57f616b3": ["Forker vers ", ["runtime"]],
   "524e3952f1dafa38": "Impossible de forker le fil",
   "cda9cad1dcc036e0": "Utiliser le choix de l'environnement",
   "1a5a52eb4279aa0c": "Ce projet",
-  "ee8c1a3027427eaa": [
-    "Utilise la connexion",
-    " ",
-    { "t": "code", "i": 1, "c": { "i": 2, "v": "v" } },
-    " ",
-    "du serveur, partagée par tous les projets."
-  ],
+  "ee8c1a3027427eaa": ["Utilise la connexion", " ", { "t": "code", "i": 1, "c": { "i": 2, "v": "v" } }, " ", "du serveur, partagée par tous les projets."],
   "4e21598d0c62e215": "Utilise la connexion du serveur, partagée par tous les projets.",
   "eddc48ca1b07cabe": ["Enregistré pour ce projet pour ", ["hosts"], "."],
   "6bb3b951b4d1778e": "Aucun jeton pour ce projet ; il utilise celui de l'environnement.",
@@ -13248,28 +13100,10 @@
     "."
   ],
   "df354f8a0a7085d1": "Impossible de vérifier si le runtime peut voir cet élément.",
-  "9b69e4096864e449": [
-    "« ",
-    ["name"],
-    " » est trop volumineux pour être copié dans le runtime. Montez-le plutôt dans le runtime."
-  ],
+  "9b69e4096864e449": ["« ", ["name"], " » est trop volumineux pour être copié dans le runtime. Montez-le plutôt dans le runtime."],
   "b43c73f16956fa5c": "L'agent travaille sur une copie",
   "98e70604beeffebb": [
-    [
-      "count",
-      "plural",
-      {
-        "one": [
-          "« ",
-          ["name"],
-          " » n'est pas partagé avec le runtime ; il y a donc été copié. Les modifications n'atteindront pas l'original."
-        ],
-        "other": [
-          ["count"],
-          " éléments ne sont pas partagés avec le runtime ; ils y ont donc été copiés. Les modifications n'atteindront pas les originaux."
-        ]
-      }
-    ]
+    ["count", "plural", { "one": ["« ", ["name"], " » n'est pas partagé avec le runtime ; il y a donc été copié. Les modifications n'atteindront pas l'original."], "other": [["count"], " éléments ne sont pas partagés avec le runtime ; ils y ont donc été copiés. Les modifications n'atteindront pas les originaux."] }]
   ],
   "18d36a5595006d2d": "Préparation des éléments déposés…"
 }

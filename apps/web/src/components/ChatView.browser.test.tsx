@@ -7,11 +7,8 @@ import {
   EventId,
   MessageId,
   ORCHESTRATION_V2_WS_METHODS,
-<<<<<<< HEAD
   RUN_IN_HOST,
-=======
   type OrchestrationV2ProviderThread,
->>>>>>> refs/upstream-tags/v0.1.18-nightly.20261223.6683^{commit}
   type OrchestrationV2ThreadLaunchInput,
   ProviderDriverKind,
   ProviderInstanceId,
@@ -225,19 +222,13 @@ it("a first send from a Host draft launches with runIn host", async () => {
     ORCHESTRATION_V2_WS_METHODS.launchThread,
     Effect.fail(new LaunchRefused()),
   );
-  __setClientSettingsForTests({
-    ...DEFAULT_CLIENT_SETTINGS,
-    onboardingCompletedAt: "2026-01-01T00:00:00.000Z",
-  });
   const draftId = DraftId.make("draft-run-in-host");
   const store = useComposerDraftStore.getState();
   store.setProjectDraftThreadId(scopeProjectRef(ENVIRONMENT_ID, PROJECT_ID), draftId, {
     threadId: ThreadId.make("thread-run-in-host"),
   });
   store.setDraftThreadContext(draftId, { runIn: "host" });
-  const router = getRouter(createMemoryHistory({ initialEntries: [`/draft/${draftId}`] }));
-  await router.load();
-  await using _app = await render(<AppRoot router={router} />, { router: false });
+  await using _app = await openApp(`/draft/${draftId}`);
   const editor = page.getByTestId("composer-editor");
   await expect.element(editor).toBeVisible();
   await expect.element(page.getByText("render", { exact: true }).first()).toBeVisible();
@@ -950,7 +941,6 @@ it("shows and accepts a suggested prompt on touch-only iPad and collapsed phone 
 });
 
 it("pastes oversized local files as path chips in full access and keeps the limit error otherwise", async () => {
-<<<<<<< HEAD
   const thread: FakeThread = {
     ...threadWithHistory("oversized-local-paste", 1),
     runIn: RUN_IN_HOST,
@@ -961,23 +951,7 @@ it("pastes oversized local files as path chips in full access and keeps the limi
   });
   const resolveDropPaths = vi.fn(() => Effect.succeed([]));
   using _resolve = answerRpc(WS_METHODS.runtimesResolveDropPaths, resolveDropPaths);
-  __setClientSettingsForTests({
-    ...DEFAULT_CLIENT_SETTINGS,
-    onboardingCompletedAt: "2026-01-01T00:00:00.000Z",
-  });
-  const router = getRouter(
-    createMemoryHistory({ initialEntries: [`/${ENVIRONMENT_ID}/${thread.id}`] }),
-  );
-  await router.load();
-  await using _app = await render(<AppRoot router={router} />, {
-    // AppRoot brings its own router.
-    router: false,
-  });
-=======
-  const thread = threadWithHistory("oversized-local-paste", 1);
-  using _environment = installFakeEnvironment([thread], { acceptCommands: true });
   await using _app = await openApp(`/${ENVIRONMENT_ID}/${thread.id}`);
->>>>>>> refs/upstream-tags/v0.1.18-nightly.20261223.6683^{commit}
   await expect.element(page.getByText(`Answer 0 for ${thread.id}.`)).toBeVisible();
   const editor = page.getByRole("textbox", { name: `Message ${thread.title}`, exact: true });
   await userEvent.click(editor);
@@ -1122,18 +1096,7 @@ const desktopBridgeStub = () =>
 async function openRuntimeComposer(threadSlug: string, capabilities: Record<string, unknown>) {
   const thread = threadWithHistory(threadSlug, 1);
   const environment = installFakeEnvironment([thread], { acceptCommands: true, capabilities });
-  __setClientSettingsForTests({
-    ...DEFAULT_CLIENT_SETTINGS,
-    onboardingCompletedAt: "2026-01-01T00:00:00.000Z",
-  });
-  const router = getRouter(
-    createMemoryHistory({ initialEntries: [`/${ENVIRONMENT_ID}/${thread.id}`] }),
-  );
-  await router.load();
-  const app = await render(<AppRoot router={router} />, {
-    // AppRoot brings its own router.
-    router: false,
-  });
+  const app = await openApp(`/${ENVIRONMENT_ID}/${thread.id}`);
   await expect.element(page.getByText(`Answer 0 for ${thread.id}.`)).toBeVisible();
   const editor = page.getByRole("textbox", { name: `Message ${thread.title}`, exact: true });
   await userEvent.click(editor);

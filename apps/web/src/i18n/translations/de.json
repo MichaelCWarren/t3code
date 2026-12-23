@@ -13029,78 +13029,28 @@
   "af82430ae1f4707a": "Benachrichtigen, wenn eine Maschine beitreten möchte. Wenn du die Benachrichtigung schließt oder die Anfrage ablehnst, erhältst du 24 Stunden lang keine neuen Benachrichtigungen.",
   "01a419e11bbdf6df": "Maschine hinzufügen",
   "db97f5806fa2df30": "Gemeldeter Name",
-  "246d122aa365ee54": [
-    {
-      "i": 1,
-      "v": "v"
-    },
-    " · ",
-    {
-      "i": 2,
-      "v": "v"
-    },
-    " läuft nicht. Starte es, um die Server zu sehen."
-  ],
-  "aba2d0a8ffc55763": [
-    "Die Agent-Konfigurationen in ",
-    {
-      "i": 1,
-      "v": "v"
-    },
-    " · ",
-    {
-      "i": 2,
-      "v": "v"
-    },
-    " konnten nicht gelesen werden."
-  ],
+  "246d122aa365ee54": [{ "i": 1, "v": "v" }, " · ", { "i": 2, "v": "v" }, " läuft nicht. Starte es, um die Server zu sehen."],
+  "aba2d0a8ffc55763": ["Die Agent-Konfigurationen in ", { "i": 1, "v": "v" }, " · ", { "i": 2, "v": "v" }, " konnten nicht gelesen werden."],
   "412eca39246e29ed": "Laufende und wartende Jobs",
   "b0bd287961feaded": [["name"], " (auf dem Host)"],
   "e3576a9791a95192": "Auf dem Host ausführen",
   "ac252675fcd95d0c": "Wenn das Projekt in einem Dev-Container oder einer anderen Laufzeitumgebung läuft, öffnet sich diese Aktion stattdessen in einem Host-Terminal. Host-Aktionen laufen nur, wenn du sie startest.",
   "edd4966cf8c260ce": "auf dem Host",
-  "27497315b7634b2b": [
-    [
-      "count",
-      "plural",
-      {
-        "one": [["count"], " Host-Befehl ausgeführt"],
-        "other": [["count"], " Host-Befehle ausgeführt"]
-      }
-    ]
-  ],
-  "89998382e3e2e264": [
-    [
-      "count",
-      "plural",
-      {
-        "one": ["Versucht, ", ["count"], " Host-Befehl auszuführen"],
-        "other": ["Versucht, ", ["count"], " Host-Befehle auszuführen"]
-      }
-    ]
-  ],
+  "27497315b7634b2b": [["count", "plural", { "one": [["count"], " Host-Befehl ausgeführt"], "other": [["count"], " Host-Befehle ausgeführt"] }]],
+  "89998382e3e2e264": [["count", "plural", { "one": ["Versucht, ", ["count"], " Host-Befehl auszuführen"], "other": ["Versucht, ", ["count"], " Host-Befehle auszuführen"] }]],
   "6682207f411ac7a9": "Zeigt die Runtime, in der dieses Projekt läuft, und ihre Panels.",
   "563287aada5a162d": "Läuft auf dem Host",
   "222c78e304cab238": "Neues Host-Terminal",
   "76894400bdb6b846": "Host",
   "d5552b00798f1b69": "Runtime",
-  "714107a0f17404ac": [
-    "Agents in dieser Runtime können T3 Code unter ",
-    ["url"],
-    " nicht erreichen und laufen daher ohne die Tools von T3 Code. Prüfe die Host-Adresse der Runtime."
-  ],
+  "714107a0f17404ac": ["Agents in dieser Runtime können T3 Code unter ", ["url"], " nicht erreichen und laufen daher ohne die Tools von T3 Code. Prüfe die Host-Adresse der Runtime."],
   "8e7a65e6c7b04411": [["panel"], ": Panel-Befehl fehlgeschlagen"],
   "b6c1f67f31a8c111": [["running"], " laufend, ", ["queued"], " in der Warteschlange"],
   "7bf07c3937225bbe": ["Runtime: ", ["name"], ", ", ["state"]],
   "b76f036d44b0fa00": "Wo dieser Thread läuft",
   "5a209a7b25fa4ad0": "Von einer Person gestoppt. T3 Code startet sie nicht von selbst, bis jemand sie startet oder in diesem Projekt eine Nachricht sendet.",
   "66ec6f07c11c23b7": "Von einem Agent gestoppt. T3 Code startet sie nicht von selbst, bis jemand sie startet oder in diesem Projekt eine Nachricht sendet.",
-  "c55e82182f693d22": [
-    "Alles in diesem Thread läuft auf dem Host, nicht in",
-    " ",
-    { "i": 1, "v": "v" },
-    "."
-  ],
+  "c55e82182f693d22": ["Alles in diesem Thread läuft auf dem Host, nicht in", " ", { "i": 1, "v": "v" }, "."],
   "d8f870dc7abb9d6f": "Runtime starten",
   "ffd760f65a190496": [["name"], " · ", ["state"]],
   "2c9f06d7e19509dc": ["Es ist keine Runtime namens ", ["id"], " konfiguriert"],
@@ -13127,12 +13077,7 @@
   "198dcf022785a276": "Die Aktion ist fehlgeschlagen",
   "2b212b55fb276bdf": "Panel nicht erreichbar",
   "d7c7a8facb9518b7": "Zeilen anzeigen für",
-  "eb2bcf727a6ded56": [
-    "Panel-Befehl fehlgeschlagen: ",
-    ["error"],
-    " · zuletzt erfolgreich ",
-    ["ago"]
-  ],
+  "eb2bcf727a6ded56": ["Panel-Befehl fehlgeschlagen: ", ["error"], " · zuletzt erfolgreich ", ["ago"]],
   "5ae989ba73b8b7a9": ["Panel-Befehl fehlgeschlagen: ", ["error"]],
   "21a392236b8f4581": "Dieser Thread",
   "a65ad03dda72be9a": "Alle",
@@ -13147,10 +13092,7 @@
   "078c55521fcbc6c6": "Start konnte nicht abgebrochen werden",
   "86b43166536aebd0": "Runtime-Start abbrechen",
   "0f7ce3681701d53f": "Runtime konnte nicht gestoppt werden",
-  "15a940501763431d": [
-    ["name"],
-    " stoppen? Agents, Terminals und Turns, die darin laufen, werden beendet, auch solche, die von anderen Geräten gestartet wurden."
-  ],
+  "15a940501763431d": [["name"], " stoppen? Agents, Terminals und Turns, die darin laufen, werden beendet, auch solche, die von anderen Geräten gestartet wurden."],
   "5745a51de651de15": "Runtime anzeigen",
   "051fb41262d2a37f": "Runtime starten",
   "c61b7ab9e6bdca95": "Runtime stoppen",
@@ -13158,10 +13100,7 @@
   "3fc2c5b58afd189a": "Runtime hinzufügen",
   "304e7c65a3f4a609": [
     "T3 führt diese Befehle auf ",
-    {
-      "i": 1,
-      "v": "v"
-    },
+    { "i": 1, "v": "v" },
     " aus. Dein Projekt, sein Worktrees-Ordner und der Anhänge-Ordner von T3 müssen in der Runtime unter denselben Pfaden existieren, oder du kannst nach dem Hinzufügen Pfadzuordnungen ergänzen. Prüfe die Befehle einer nicht verifizierten Vorlage, bevor du sie verwendest."
   ],
   "2700641612bc7a7d": "Auto wählt sie nie; wähle sie unter „Ausführen in“ eines Projekts.",
@@ -13175,15 +13114,8 @@
   "ea1ab87d89b0e4e7": "Runtime",
   "858f5e41c32ed41a": "Host",
   "ebc2598ce32aa282": "Erkennungspfade",
-  "3d4e5d5578327888": [
-    "Auto wählt die erste Runtime mit einem vorhandenen Pfad. Relative Pfade liegen im Projekt; ~ ist der Home-Ordner auf ",
-    ["environment"],
-    "."
-  ],
-  "6d786247ca2bdeae": [
-    "Ein Argument pro Zeile. Zeilen werden nie an Leerzeichen getrennt. Platzhalter: ",
-    ["list"]
-  ],
+  "3d4e5d5578327888": ["Auto wählt die erste Runtime mit einem vorhandenen Pfad. Relative Pfade liegen im Projekt; ~ ist der Home-Ordner auf ", ["environment"], "."],
+  "6d786247ca2bdeae": ["Ein Argument pro Zeile. Zeilen werden nie an Leerzeichen getrennt. Platzhalter: ", ["list"]],
   "d592847a260da4f9": "Status-Argumente",
   "22532cd6553a6f9f": "Muster für „läuft“",
   "fe987888f7d9150a": "Ein regulärer Ausdruck. Die Runtime gilt als laufend, wenn er auf die Statusausgabe passt.",
@@ -13219,19 +13151,10 @@
   "0592c4bb8550686a": "Anbieter-Binärdateien",
   "538b6e64a082fdfc": "Befehle in der Runtime",
   "079bfb01bf02acb0": "Ein driver=command pro Zeile, z. B. claudeAgent=claude.",
-  "5a09a7b085aa237a": [
-    "Ein KEY=VALUE pro Zeile. Gespeicherte Werte erscheinen als •••••• und werden nie an die App zurückgegeben. Verwende für Geheimnisse stattdessen ",
-    ["label"],
-    "."
-  ],
+  "5a09a7b085aa237a": ["Ein KEY=VALUE pro Zeile. Gespeicherte Werte erscheinen als •••••• und werden nie an die App zurückgegeben. Verwende für Geheimnisse stattdessen ", ["label"], "."],
   "627cb7d6c985a300": "Ein Variablenname pro Zeile.",
   "cc818b9c04ff70a3": "Panels",
-  "c2a63db27c8cd3a3": [
-    "Zusätzliche Abschnitte im Runtime-Tab eines Threads. Platzhalter für Panels: ",
-    ["panel"],
-    " Platzhalter für Aktionen: ",
-    ["action"]
-  ],
+  "c2a63db27c8cd3a3": ["Zusätzliche Abschnitte im Runtime-Tab eines Threads. Platzhalter für Panels: ", ["panel"], " Platzhalter für Aktionen: ", ["action"]],
   "d88e6d39fbcdbbfb": "Neues Panel",
   "5ded32932b3d056a": "Panel-ID",
   "b8280dcc9dac7ca8": "Titel",
@@ -13243,10 +13166,7 @@
   "1d65001d215ed9f3": "Bestätigungstext",
   "37466918d10ed4f4": "Standardmäßig eine aus der Bezeichnung erzeugte Abfrage.",
   "5a6fb74a1eff757b": "Host-Befehle",
-  "9e85d96eacf3057c": [
-    "Befehle, die ein Agent in einem Thread auf diesem Rechner ausführen lassen kann, während das Projekt in dieser Laufzeit läuft. Schreibe ein Argument pro Zeile. Platzhalter: ",
-    ["list"]
-  ],
+  "9e85d96eacf3057c": ["Befehle, die ein Agent in einem Thread auf diesem Rechner ausführen lassen kann, während das Projekt in dieser Laufzeit läuft. Schreibe ein Argument pro Zeile. Platzhalter: ", ["list"]],
   "9e4570b233d12a2e": "Neuer Host-Befehl",
   "34ee6b2a5107083d": "Befehlsname",
   "ab7ac019f8836f6c": "Der Name, den der Agent anfordert.",
@@ -13294,11 +13214,7 @@
   "c2db85788bb00e6b": "Füge Stopp-Argumente hinzu oder lösche den Timeout.",
   "deb54e8144274a95": "Füge Port-Argumente hinzu oder lösche den Timeout.",
   "b588f7a27250931e": "Gib das Flag ein, das eine Umgebungsvariable übergibt.",
-  "2c8d66f682c62f9a": [
-    "Schreibe jeden Anbieter als driver=command, etwa claudeAgent=claude. Korrigiere „",
-    ["line"],
-    "“."
-  ],
+  "2c8d66f682c62f9a": ["Schreibe jeden Anbieter als driver=command, etwa claudeAgent=claude. Korrigiere „", ["line"], "“."],
   "27f65377341301d0": "Gib jedem Anbieter einen Befehl, etwa claudeAgent=claude.",
   "fda67156ecad5cab": ["Schreibe jede Variable als NAME=value. Korrigiere „", ["line"], "“."],
   "22aa8a2cbf4c024f": "Verwende in Variablennamen Buchstaben, Ziffern und _, nicht mit einer Ziffer am Anfang.",
@@ -13314,44 +13230,19 @@
   "59e00aae1bc45c1e": "Auto",
   "eba774fbf30bb8fc": "Host",
   "288ee0d019e6e6c6": [["id"], " (nicht konfiguriert)"],
-  "223ede5ae768f6a6": [
-    "Auf ",
-    ["label"],
-    " gibt es keine Runtime namens ",
-    ["id"],
-    ". Füge sie unter Einstellungen → Runtimes hinzu."
-  ],
+  "223ede5ae768f6a6": ["Auf ", ["label"], " gibt es keine Runtime namens ", ["id"], ". Füge sie unter Einstellungen → Runtimes hinzu."],
   "56aa57e61ac1b555": ["Von Auto gewählt (", ["path"], ")"],
   "bbf4c48c19ade3a3": "Keine Runtime passte, daher läuft es auf dem Host.",
   "c00e92ac1f18f51a": "Konnte nicht prüfen, welche Runtime Auto wählt.",
   "c58574952724dd3b": "Erstelle den Ordner oder korrigiere die Einstellung, die darauf zeigt.",
   "ced1f7c57380d116": "Füge einen Bind-Mount für diesen Ordner unter demselben Pfad hinzu und baue neu, oder füge einen Pfadzuordnungseintrag hinzu.",
-  "23533b5770bde849": [
-    "Runtimes werden nicht unterstützt, wenn T3 Code unter Windows läuft. Projekte auf ",
-    ["environment"],
-    " laufen auf dem Host."
-  ],
+  "23533b5770bde849": ["Runtimes werden nicht unterstützt, wenn T3 Code unter Windows läuft. Projekte auf ", ["environment"], " laufen auf dem Host."],
   "9ff7277b4738c61f": ["Nicht gespeicherte Änderungen an ", ["name"], " verwerfen?"],
-  "1250f3f6c203645f": [
-    "Runtime ",
-    ["name"],
-    " entfernen?\nProjekte, die dort laufen sollen, zeigen sie als fehlend an, bis du ein anderes „Ausführen in“ wählst."
-  ],
+  "1250f3f6c203645f": ["Runtime ", ["name"], " entfernen?\nProjekte, die dort laufen sollen, zeigen sie als fehlend an, bis du ein anderes „Ausführen in“ wählst."],
   "76a4362d8575b367": "Runtime konnte nicht entfernt werden",
   "9c9ad3aeea8d1807": "Runtime hinzufügen",
-  "89bb8fc840c3b740": [
-    "Diese Sitzung kann die Runtimes von ",
-    ["environment"],
-    " ansehen, aber nicht ändern."
-  ],
-  "86d4b67ff858d8a9": [
-    "Aktualisiere T3 Code auf ",
-    {
-      "i": 1,
-      "v": "v"
-    },
-    ", um Runtimes einzurichten."
-  ],
+  "89bb8fc840c3b740": ["Diese Sitzung kann die Runtimes von ", ["environment"], " ansehen, aber nicht ändern."],
+  "86d4b67ff858d8a9": ["Aktualisiere T3 Code auf ", { "i": 1, "v": "v" }, ", um Runtimes einzurichten."],
   "df4d086944ae485b": "Verbinde eine Umgebung, um die Runtimes einzurichten, in denen ihre Projekte laufen.",
   "88466f5a03be2419": "Umgebungsweite Einstellung. Wähle eine Umgebung, um sie zu ändern.",
   "046425c591d08015": "Keine Runtimes konfiguriert. Füge eine aus einer Vorlage hinzu.",
@@ -13363,54 +13254,20 @@
   "36d85d11f5bec0b9": "runtime container devcontainer docker compose exec run in path map mounts panels git hooks laufzeit ausführen pfadzuordnung host befehle",
   "82282535384a68b7": "preset new devcontainer docker compose container vorlage neu",
   "a1076c9e3ccf8290": "Diese Umgebung unterstützt keine Runtimes. Aktualisiere T3 Code darauf.",
-  "9895aa38960f6428": [
-    "Dieses Projekt verwendet eigene ",
-    { "i": 1, "v": "v" },
-    "-Einstellungen. Hosts und Felder, die es nicht festlegt, kommen aus der Umgebung."
-  ],
-  "6e8d2d25f7675d43": [
-    "Dieses Projekt verwendet die ",
-    { "i": 1, "v": "v" },
-    "-Einstellungen der Umgebung. Was hier festgelegt wird, gilt nur für dieses Projekt."
-  ],
+  "9895aa38960f6428": ["Dieses Projekt verwendet eigene ", { "i": 1, "v": "v" }, "-Einstellungen. Hosts und Felder, die es nicht festlegt, kommen aus der Umgebung."],
+  "6e8d2d25f7675d43": ["Dieses Projekt verwendet die ", { "i": 1, "v": "v" }, "-Einstellungen der Umgebung. Was hier festgelegt wird, gilt nur für dieses Projekt."],
   "b981bce1449a0272": "Einstellungen der Umgebung verwenden",
-  "1339611d88961078": [
-    "Die ",
-    { "i": 1, "v": "v" },
-    "-Anmeldung gehört zur Umgebung und wird von allen Projekten geteilt. Ein hier festgelegtes Login oder Token hat Vorrang davor."
-  ],
-  "d5b5d4b445e77ec9": [
-    "Das",
-    " ",
-    { "t": "code", "i": 1, "c": { "i": 2, "v": "v" } },
-    "-",
-    "Login, das dieses Projekt auf jedem Host verwendet. Es hat Vorrang vor einem gespeicherten Token, der App-Anmeldung und",
-    " ",
-    { "t": "code", "i": 3, "c": { "i": 4, "v": "v" } },
-    "."
-  ],
+  "1339611d88961078": ["Die ", { "i": 1, "v": "v" }, "-Anmeldung gehört zur Umgebung und wird von allen Projekten geteilt. Ein hier festgelegtes Login oder Token hat Vorrang davor."],
+  "d5b5d4b445e77ec9": ["Das", " ", { "t": "code", "i": 1, "c": { "i": 2, "v": "v" } }, "-", "Login, das dieses Projekt auf jedem Host verwendet. Es hat Vorrang vor einem gespeicherten Token, der App-Anmeldung und", " ", { "t": "code", "i": 3, "c": { "i": 4, "v": "v" } }, "."],
   "9079ba33d141841f": ["Auswahl der Umgebung (", { "t": "RedactedLogin", "i": 1 }, ")"],
   "080128515adcff7f": "Auswahl der Umgebung",
-  "a160b83352ca774c": [
-    "Dieses Login ist auf diesem Server nicht bei ",
-    { "i": 1, "v": "v" },
-    " angemeldet, daher schlagen",
-    " ",
-    { "i": 2, "v": "v" },
-    "-Anfragen für dieses Projekt fehl, bis es angemeldet oder ein anderes gewählt ist."
-  ],
+  "a160b83352ca774c": ["Dieses Login ist auf diesem Server nicht bei ", { "i": 1, "v": "v" }, " angemeldet, daher schlagen", " ", { "i": 2, "v": "v" }, "-Anfragen für dieses Projekt fehl, bis es angemeldet oder ein anderes gewählt ist."],
   "4e448986104bf41e": "Auf Host forken",
   "cd30acaf57f616b3": ["Auf ", ["runtime"], " forken"],
   "524e3952f1dafa38": "Thread konnte nicht geforkt werden",
   "cda9cad1dcc036e0": "Auswahl der Umgebung verwenden",
   "1a5a52eb4279aa0c": "Dieses Projekt",
-  "ee8c1a3027427eaa": [
-    "Verwendet das",
-    " ",
-    { "t": "code", "i": 1, "c": { "i": 2, "v": "v" } },
-    "-",
-    "Login auf dem Server, das alle Projekte teilen."
-  ],
+  "ee8c1a3027427eaa": ["Verwendet das", " ", { "t": "code", "i": 1, "c": { "i": 2, "v": "v" } }, "-", "Login auf dem Server, das alle Projekte teilen."],
   "4e21598d0c62e215": "Verwendet die Anmeldung des Servers, die alle Projekte teilen.",
   "eddc48ca1b07cabe": ["Für dieses Projekt gespeichert für ", ["hosts"], "."],
   "6bb3b951b4d1778e": "Kein Token für dieses Projekt; es verwendet das der Umgebung.",
@@ -13428,28 +13285,10 @@
     "."
   ],
   "df354f8a0a7085d1": "Es konnte nicht geprüft werden, ob die Runtime dieses Element sehen kann.",
-  "9b69e4096864e449": [
-    "„",
-    ["name"],
-    "“ ist zu groß, um in die Runtime kopiert zu werden. Binde es stattdessen in der Runtime ein."
-  ],
+  "9b69e4096864e449": ["„", ["name"], "“ ist zu groß, um in die Runtime kopiert zu werden. Binde es stattdessen in der Runtime ein."],
   "b43c73f16956fa5c": "Der Agent arbeitet an einer Kopie",
   "98e70604beeffebb": [
-    [
-      "count",
-      "plural",
-      {
-        "one": [
-          "„",
-          ["name"],
-          "“ wird nicht mit der Runtime geteilt und wurde deshalb dorthin kopiert. Änderungen erreichen das Original nicht."
-        ],
-        "other": [
-          ["count"],
-          " Elemente werden nicht mit der Runtime geteilt und wurden deshalb dorthin kopiert. Änderungen erreichen das Original nicht."
-        ]
-      }
-    ]
+    ["count", "plural", { "one": ["„", ["name"], "“ wird nicht mit der Runtime geteilt und wurde deshalb dorthin kopiert. Änderungen erreichen das Original nicht."], "other": [["count"], " Elemente werden nicht mit der Runtime geteilt und wurden deshalb dorthin kopiert. Änderungen erreichen das Original nicht."] }]
   ],
   "18d36a5595006d2d": "Die abgelegten Elemente werden vorbereitet…"
 }

@@ -140,7 +140,7 @@ describe("GitHubAgentEnvironment", () => {
             account: "work",
           }),
         }),
-      ).toEqual({ GH_TOKEN: "work-token" });
+      ).toEqual({ GH_TOKEN: { token: "work-token", account: "github.com/work" } });
       expect(
         yield* forCheckout({
           ...checkout,

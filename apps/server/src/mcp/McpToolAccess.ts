@@ -24,11 +24,8 @@ import {
   DispatchModeLimit,
   type DispatchModeRefusal,
 } from "../orchestration-v2/DispatchModeLimit.ts";
-<<<<<<< HEAD
 import * as ThreadManagement from "../orchestration-v2/ThreadManagementService.ts";
-=======
 import * as ProviderContinuationRequests from "@t3tools/provider-core/server/ProviderContinuationRequests";
->>>>>>> refs/upstream-tags/v0.1.18-nightly.20261223.6683^{commit}
 import * as PeerForwarding from "../peer/PeerForwarding.ts";
 import { withThreadGitPlacement } from "../projectRuntimes/git/RuntimeGitRouter.ts";
 import * as ToolFailures from "./ToolFailures.ts";

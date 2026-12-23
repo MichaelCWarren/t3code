@@ -11,6 +11,7 @@ import {
   deriveThreadActivityRun,
   deriveThreadPendingBackgroundTasks,
   deriveThreadStructureRuntime,
+  runtimeRetryRunId,
   type ProviderDrivers,
 } from "@t3tools/client-runtime/state/thread-execution";
 import { derivePendingThreadRequests } from "@t3tools/client-runtime/state/thread-requests";
@@ -35,6 +36,7 @@ function deriveRunState(structure: ThreadStructure | null, providers: ProviderDr
     runlessWorkStartedAt: deriveRunlessWorkStartedAt(structure),
     providerSubagentStatus: deriveProviderSubagentStatus(structure),
     resumableRunId: deriveResumableRunId(structure, runtime),
+    runtimeRetryRunId: runtimeRetryRunId(structure),
   };
 }
 

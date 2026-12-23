@@ -1398,7 +1398,6 @@ effectIt.effect.each(["linux-proc", "linux-lsof", "darwin", "win32"] as const)(
   },
 );
 
-<<<<<<< HEAD
 const RUNTIME_PORT = 3001;
 const runtimeProjectId = ProjectId.make("runtime-project");
 const runtimeId = "dev" as ProjectRuntimeId;
@@ -1597,7 +1596,8 @@ effectIt.effect("runtimeServerProjects never reads a listener source", () => {
     expect((yield* scanner.runtimeServerProjects).size).toBe(0);
     expect(reads).toBe(0);
   }).pipe(Effect.scoped, Effect.provide(layer));
-=======
+});
+
 // https://github.com/pingdotgg/t3code/issues/63190
 effectIt.effect("finds an agent's macOS server whose process.title hides its environment", () => {
   const thread = ThreadId.make("thread-agent");
@@ -1698,7 +1698,6 @@ effectIt.effect("finds a renamed macOS server that was reparented to launchd", (
       }) as unknown as typeof FfiRs.load,
     }),
   );
->>>>>>> refs/upstream-tags/v0.1.18-nightly.20261223.6683^{commit}
 });
 
 effectIt.effect("an lsof that survives SIGKILL does not hold agent server checks", () => {

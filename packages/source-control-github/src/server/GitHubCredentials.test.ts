@@ -50,13 +50,9 @@ function harness(
   signedOut: ReadonlyArray<string> = [],
   tokens: Record<string, string> = {},
   activeLogin: string | null = "personal",
-<<<<<<< HEAD
   projectAccounts: Record<string, string> = {},
   settingsReadFails = false,
-  tokenTimesOut = false,
-=======
   tokenFailure?: "timeout" | "--hostname" | "--user",
->>>>>>> refs/upstream-tags/v0.1.18-nightly.20261223.6683^{commit}
   loginAtDefaultLookup = activeLogin,
 ) {
   const calls: Array<ReadonlyArray<string>> = [];
@@ -271,7 +267,7 @@ describe("GitHubCredentials", () => {
   );
 
   it.effect("recommends updating gh when auth token rejects --hostname", () => {
-    const { layer } = harness({}, [], {}, "personal", "--hostname");
+    const { layer } = harness({}, [], {}, "personal", {}, false, "--hostname");
     return Effect.gen(function* () {
       const credentials = yield* GitHubCredentials.GitHubCredentials;
       const error = yield* Effect.flip(credentials.get("github.com"));
@@ -286,6 +282,8 @@ describe("GitHubCredentials", () => {
       [],
       {},
       "personal",
+      {},
+      false,
       "--user",
     );
     return Effect.gen(function* () {
@@ -320,13 +318,9 @@ describe("GitHubCredentials", () => {
       ["work"],
       {},
       "work",
-<<<<<<< HEAD
       {},
       false,
-      false,
-=======
       undefined,
->>>>>>> refs/upstream-tags/v0.1.18-nightly.20261223.6683^{commit}
       "personal",
     );
     return Effect.gen(function* () {
@@ -354,11 +348,7 @@ describe("GitHubCredentials", () => {
   );
 
   it.effect("remembers a gh that timed out, so the next readers do not each wait on it", () => {
-<<<<<<< HEAD
-    const { layer, calls } = harness({}, [], {}, "personal", {}, false, true);
-=======
-    const { layer, calls } = harness({}, [], {}, "personal", "timeout");
->>>>>>> refs/upstream-tags/v0.1.18-nightly.20261223.6683^{commit}
+    const { layer, calls } = harness({}, [], {}, "personal", {}, false, "timeout");
     const tokenRuns = () => calls.filter((args) => args[0] === "auth").length;
     return Effect.gen(function* () {
       const credentials = yield* GitHubCredentials.GitHubCredentials;

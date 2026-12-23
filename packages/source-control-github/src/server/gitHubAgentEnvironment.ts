@@ -71,16 +71,30 @@ export const make = Effect.gen(function* () {
       settings.value.sourceControlHosts[GitHubClient.definition.kind],
     );
     // Runs on every turn start: don't spawn git unless a chosen login could apply.
-    const mayApply = Object.entries(hosts).some(
-      ([host, choice]) => GitHubCredentials.isGitHubDotCom(host) && choosesLogin(choice),
-    );
+    const projectId = yield* SourceControlHost.Project;
+    const projectPicks =
+      projectId !== null &&
+      Object.keys(settings.value.projectSettingsOverrides[projectId]?.sourceControlAccounts ?? {})
+        .length > 0;
+    const mayApply =
+      projectPicks ||
+      Object.entries(hosts).some(
+        ([host, choice]) => GitHubCredentials.isGitHubDotCom(host) && choosesLogin(choice),
+      );
     if (!mayApply) return NONE;
     const locator = yield* repositoryOf(cwd);
     if (locator === null || !GitHubCredentials.isGitHubDotCom(locator.host)) return NONE;
     const project = yield* credentials.project(locator.host).pipe(Effect.option);
     // The project's login could not be read, and another account must not stand in for it.
     if (Option.isNone(project)) return NONE;
-    if (Option.isSome(project.value)) return { GH_TOKEN: project.value.value.token };
+    if (Option.isSome(project.value)) {
+      const { token, account } = project.value.value;
+      return {
+        GH_TOKEN: Redacted.make(Redacted.value(token), {
+          label: `${locator.host}/${account}`,
+        }),
+      };
+    }
     const repository = `${locator.owner}/${locator.name}`;
     const chosen = hostAccountsFor(hosts[locator.host], repository);
     if (chosen.length === 0) return NONE;

@@ -475,10 +475,9 @@ function sortAgentMcpServers(
   );
 }
 
-<<<<<<< HEAD
 const joinSourceParts = (parts: ReadonlyArray<string | undefined>) =>
   parts.filter((part) => part !== undefined).join(" · ");
-=======
+
 /** The filter's value for servers from every agent. */
 export const ALL_AGENTS = "all";
 
@@ -521,7 +520,6 @@ export function agentMcpServerList(
         : [],
   };
 }
->>>>>>> refs/upstream-tags/v0.1.18-nightly.20261223.6683^{commit}
 
 /** Short label for the From column, using project folder names instead of full paths. */
 export function formatAgentSourcesCompact(sources: ReadonlyArray<AgentMcpServerSource>): string {

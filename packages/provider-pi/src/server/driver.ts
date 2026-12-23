@@ -111,19 +111,15 @@ export const PiDriver: ProviderDriver<PiSettings, PiDriverEnv, PiUsageReaderEnv>
       accentColor,
       continuationGroupKey: continuationIdentity.continuationKey,
     });
-<<<<<<< HEAD
-    const effectiveConfig = { ...config, enabled } satisfies PiSettings;
-    const [sessionsDirectory] = yield* piSessionDirectories(config.launchArgs, processEnv).pipe(
-      Effect.provideService(FileSystem.FileSystem, fileSystem),
-      Effect.provideService(Path.Path, pathService),
-    );
-=======
     const effectiveConfig = {
       ...config,
       enabled,
       binaryPath: expandHomePath(config.binaryPath, yield* HostProcess.HomeDirectory),
     } satisfies PiSettings;
->>>>>>> refs/upstream-tags/v0.1.18-nightly.20261223.6683^{commit}
+    const [sessionsDirectory] = yield* piSessionDirectories(config.launchArgs, processEnv).pipe(
+      Effect.provideService(FileSystem.FileSystem, fileSystem),
+      Effect.provideService(Path.Path, pathService),
+    );
     const resolveMaintenance = yield* makeCachedProviderMaintenanceResolution(
       resolveProviderMaintenanceCapabilitiesEffect(PiMaintenanceResolver, {
         binaryPath: effectiveConfig.binaryPath,
