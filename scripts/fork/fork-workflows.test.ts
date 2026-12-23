@@ -311,6 +311,38 @@ describe("fork-sync-resolve.yml", () => {
   });
 });
 
+it("keeps the resolver working until its changes are committed and its verdict is written", () => {
+  const dir = NodeFS.mkdtempSync(NodePath.join(NodeOS.tmpdir(), "fork-stop-hook-"));
+  const git = (...args: Array<string>) =>
+    NodeChildProcess.execFileSync("git", args, { cwd: dir, encoding: "utf8" });
+  const hook = () =>
+    NodeChildProcess.spawnSync(
+      "bash",
+      [NodePath.join(repoRoot, ".github/fork/resolver-stop-hook.sh")],
+      { env: { ...process.env, CLAUDE_PROJECT_DIR: dir }, encoding: "utf8" },
+    );
+  git("init", "-q", "-b", "main");
+  git("config", "user.email", "test@example.com");
+  git("config", "user.name", "test");
+  NodeFS.writeFileSync(NodePath.join(dir, ".gitignore"), ".t3\n");
+  git("add", ".gitignore");
+  git("commit", "-qm", "base");
+
+  expect(hook().status).toBe(2);
+
+  NodeFS.mkdirSync(NodePath.join(dir, ".t3/fork-sync"), { recursive: true });
+  NodeFS.writeFileSync(NodePath.join(dir, ".t3/fork-sync/summary.md"), "summary\n");
+  NodeFS.writeFileSync(NodePath.join(dir, ".t3/fork-sync/verdict.txt"), "low-risk\n");
+  NodeFS.writeFileSync(NodePath.join(dir, "a.ts"), "export {};\n");
+  const dirty = hook();
+  expect(dirty.status).toBe(2);
+  expect(dirty.stderr).toContain("uncommitted changes");
+
+  git("add", "a.ts");
+  git("commit", "-qm", "fix");
+  expect(hook().status).toBe(0);
+});
+
 describe("fork-sync-resolve.yml verdicts", () => {
   const resolveJobs = jobs(read(".github/workflows/fork-sync-resolve.yml"));
   const stepNamed = (job: string, name: string) =>
