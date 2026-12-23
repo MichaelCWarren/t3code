@@ -29,7 +29,7 @@ import { cancelHeldComposerSend } from "../chat/preparingComposerImages";
 import { ThreadDetailsControl } from "../chat/ThreadDetailsControl";
 import { THREAD_DETAILS_PANEL_CHEVRON_CLASS } from "../chat/threadDetailsPanelStyles";
 import { RuntimeIcon, runtimeStateLabel } from "./RuntimeIcon";
-import { IDLE_COUNTS_ATOM, QueueCounts } from "./RuntimeQueueCounts";
+import { IDLE_COUNTS_ATOM, QueueCounts, useThreadAndChildIds } from "./RuntimeQueueCounts";
 import {
   queueCountsPanel,
   runtimeLifecycleAction,
@@ -64,6 +64,9 @@ function PanelCounts(props: {
         })
       : IDLE_COUNTS_ATOM,
   );
+  const threadIds = useThreadAndChildIds(
+    scopeThreadRef(props.projectRef.environmentId, props.threadId),
+  );
   const failed =
     AsyncResult.isFailure(result) ||
     (AsyncResult.isSuccess(result) &&
@@ -87,7 +90,7 @@ function PanelCounts(props: {
     );
   }
   if (!AsyncResult.isSuccess(result)) return null;
-  const { running, queued } = threadDetailsQueueCounts(result.value, props.threadId);
+  const { running, queued } = threadDetailsQueueCounts(result.value, threadIds);
   return <QueueCounts running={running} queued={queued} panelTitle={props.panel.title} />;
 }
 

@@ -102,6 +102,7 @@ import {
   withoutConversationSurfaces,
 } from "../../rightPanelStore";
 
+import { ChildThreadQueueCounts } from "../runtime/RuntimeQueueCounts";
 import { Menu, MenuItem, MenuPopup, MenuTrigger } from "../ui/menu";
 import { Tooltip, TooltipPopup, TooltipProvider, TooltipTrigger } from "../ui/tooltip";
 import { SharedTooltipTrigger } from "../ui/shared-tooltip";
@@ -1024,6 +1025,9 @@ export function ThreadRelationshipsPanel(props: {
             {threadTitle}
           </span>
         </span>
+        {isSideChat || (isSubagent && !isParent) ? (
+          <ChildThreadQueueCounts parentRef={ref} childThreadId={threadId} />
+        ) : null}
         {agent ? null : (
           <ArrowRightIcon className="size-3 shrink-0 text-muted-foreground opacity-0 transition-opacity group-hover:opacity-100" />
         )}

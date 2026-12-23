@@ -1,15 +1,20 @@
 import { useAtomValue } from "@effect/atom-react";
+import { scopeProjectRef, scopeThreadRef } from "@t3tools/client-runtime/environment";
+import { parseThreadKey, threadKey } from "@t3tools/client-runtime/state/entities";
 import {
   ProjectRuntimeId,
+  RUN_IN_HOST,
   type RuntimePanelCounts,
   type ScopedProjectRef,
   type ScopedThreadRef,
+  type ThreadId,
 } from "@t3tools/contracts";
 import { AsyncResult, Atom } from "effect/reactivity";
 import { useGT } from "gt-react";
 import { HourglassIcon, PlayIcon } from "lucide-react";
 
 import { cn } from "../../lib/utils";
+import { useQuietThreadShell } from "../../state/entities";
 import { runtimePanelEnvironment } from "../../state/runtimePanels";
 import { environmentRuntimeStatesAtom } from "../../state/runtimeStates";
 import { serverEnvironment } from "../../state/server";
@@ -67,24 +72,31 @@ export function QueueCounts(props: {
   );
 }
 
-interface SidebarQueueCountsQuery {
+interface QueueCountsQuery {
   readonly projectRefs: ReadonlyArray<ScopedProjectRef>;
   readonly threadRef?: ScopedThreadRef;
+  /** Leaves out the thread's side chats and subagents, for a list that gives each its own row. */
+  readonly ownJobsOnly?: boolean;
 }
 
-const NO_COUNTS_ATOM = Atom.make(null).pipe(Atom.withLabel("sidebar-queue-counts:off"));
+const NO_COUNTS_ATOM = Atom.make(null).pipe(Atom.withLabel("runtime-queue-counts:off"));
 
-/** The sidebar never shows a thread's side chats or subagents, so their builds count on it. */
-function threadAndHiddenChildren(get: Atom.AtomContext, ref: ScopedThreadRef) {
-  return [
+const threadAndChildIdsAtom = Atom.family((key: string) => {
+  const ref = parseThreadKey(key);
+  return Atom.make((get) => [
     ref.threadId,
     ...get(environmentThreadShells.sideChatsAtom(ref)).map((thread) => thread.id),
     ...get(environmentThreadShells.descendantSubagentsAtom(ref)).map((thread) => thread.id),
-  ];
+  ]).pipe(Atom.withLabel(`thread-and-child-ids:${key}`));
+});
+
+/** A thread's jobs include those of its side chats and subagents, here and in the sidebar. */
+export function useThreadAndChildIds(ref: ScopedThreadRef) {
+  return useAtomValue(threadAndChildIdsAtom(threadKey(ref)));
 }
 
-const sidebarQueueCountsAtom = Atom.family((key: string) => {
-  const query: SidebarQueueCountsQuery = JSON.parse(key);
+const queueCountsAtom = Atom.family((key: string) => {
+  const query: QueueCountsQuery = JSON.parse(key);
   return Atom.make((get) => {
     let running = 0;
     let queued = 0;
@@ -97,7 +109,7 @@ const sidebarQueueCountsAtom = Atom.family((key: string) => {
       const runtimeId = ProjectRuntimeId.make(state.runtimeId);
       const runtimes = get(serverEnvironment.settingsValueAtom(environmentId))?.runtimes;
       const panel = queueCountsPanel(runtimes?.[runtimeId]);
-      // A panel that runs per thread would need a poll for every row, so the sidebar skips it.
+      // A panel that runs per thread would need a poll for every row, so rows skip it.
       if (panel === undefined || panelUsesThreadId(panel)) continue;
       panelTitle ??= panel.title;
       const result = get(
@@ -110,32 +122,26 @@ const sidebarQueueCountsAtom = Atom.family((key: string) => {
           }),
         }),
       );
-      // A failed refresh keeps the last good counts; thread details flags it, the sidebar hides them.
+      // A failed refresh keeps the last good counts; thread details flags it, rows hide them.
       if (!AsyncResult.isSuccess(result) || result.value.error) continue;
       const threadIds =
         query.threadRef === undefined
           ? (get(environmentThreadShells.environmentThreadRefsByProjectAtom(environmentId))
               .get(projectId)
               ?.map((ref) => ref.threadId) ?? [])
-          : threadAndHiddenChildren(get, query.threadRef);
+          : query.ownJobsOnly
+            ? [query.threadRef.threadId]
+            : get(threadAndChildIdsAtom(threadKey(query.threadRef)));
       running += threadQueueCount(result.value, threadIds, "running");
       queued += threadQueueCount(result.value, threadIds, "queued");
     }
     return panelTitle === undefined ? null : { running, queued, panelTitle };
-  }).pipe(Atom.withLabel(`sidebar-queue-counts:${key}`));
+  }).pipe(Atom.withLabel(`runtime-queue-counts:${key}`));
 });
 
-/**
- * Running and queued rows of each project's thread-details counts panel, for one thread or for
- * every thread in the projects. A panel can list other projects' jobs, so only rows that name one
- * of these threads count. Null when nothing runs or waits.
- */
-export function useRuntimeQueueCounts(props: {
-  readonly projectRefs: ReadonlyArray<ScopedProjectRef>;
-  readonly threadRef?: ScopedThreadRef;
-}) {
-  const onScreen = useRuntimePanelOnScreen(useSidebarVisibility());
-  const query: SidebarQueueCountsQuery = {
+function useQueueCounts(props: QueueCountsQuery, visible: boolean) {
+  const onScreen = useRuntimePanelOnScreen(visible);
+  const query: QueueCountsQuery = {
     projectRefs: props.projectRefs.map(({ environmentId, projectId }) => ({
       environmentId,
       projectId,
@@ -148,11 +154,48 @@ export function useRuntimeQueueCounts(props: {
             threadId: props.threadRef.threadId,
           },
         }),
+    ...(props.ownJobsOnly ? { ownJobsOnly: true } : {}),
   };
-  const counts = useAtomValue(
-    onScreen ? sidebarQueueCountsAtom(JSON.stringify(query)) : NO_COUNTS_ATOM,
-  );
+  const counts = useAtomValue(onScreen ? queueCountsAtom(JSON.stringify(query)) : NO_COUNTS_ATOM);
   return counts === null || (counts.running === 0 && counts.queued === 0) ? null : counts;
+}
+
+/**
+ * Running and queued rows of each project's thread-details counts panel, for one thread or for
+ * every thread in the projects. A panel can list other projects' jobs, so only rows that name one
+ * of these threads count. Null when nothing runs or waits.
+ */
+export function useRuntimeQueueCounts(props: {
+  readonly projectRefs: ReadonlyArray<ScopedProjectRef>;
+  readonly threadRef?: ScopedThreadRef;
+}) {
+  return useQueueCounts(props, useSidebarVisibility());
+}
+
+/**
+ * The jobs of one subagent or side chat, on its row in its parent's lists. Reads the parent's
+ * panel, so the rows add up to the parent's count.
+ */
+export function ChildThreadQueueCounts(props: {
+  readonly parentRef: ScopedThreadRef;
+  readonly childThreadId: ThreadId;
+  readonly ownJobsOnly?: boolean;
+  readonly visible?: boolean;
+}) {
+  const { environmentId } = props.parentRef;
+  const parent = useQuietThreadShell(props.parentRef);
+  const counts = useQueueCounts(
+    {
+      projectRefs:
+        parent === null || parent.runIn === RUN_IN_HOST
+          ? []
+          : [scopeProjectRef(environmentId, parent.projectId)],
+      threadRef: scopeThreadRef(environmentId, props.childThreadId),
+      ownJobsOnly: props.ownJobsOnly === true,
+    },
+    props.visible ?? true,
+  );
+  return counts === null ? null : <QueueCounts {...counts} className="text-2xs" />;
 }
 
 export function RuntimeQueueCounts(props: {

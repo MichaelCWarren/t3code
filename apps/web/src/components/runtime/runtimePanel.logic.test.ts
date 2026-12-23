@@ -10,7 +10,7 @@ import {
 import { describe, expect, it } from "vite-plus/test";
 
 import {
-  filterResultForThread,
+  filterResultForThreads,
   formatSummaryValue,
   hasThreadRows,
   panelActionConfirm,
@@ -76,26 +76,31 @@ describe("thread filtering", () => {
     expect(hasThreadRows(resultOf(row(), row({ id: "b", threadId: "t1" })))).toBe(true);
   });
 
-  it("keeps only the rows of the thread and drops rows without a threadId", () => {
-    const filtered = filterResultForThread(
-      resultOf(row({ id: "mine", threadId: "t1" }), row({ id: "other", threadId: "t2" }), row()),
-      "t1",
+  it("keeps only the rows of the given threads and drops rows without a threadId", () => {
+    const filtered = filterResultForThreads(
+      resultOf(
+        row({ id: "mine", threadId: "t1" }),
+        row({ id: "subagent", threadId: "t1-child" }),
+        row({ id: "other", threadId: "t2" }),
+        row(),
+      ),
+      ["t1", "t1-child"],
     );
     expect(filtered.empty).toBe(false);
     expect(filtered.sections.map((section) => section.rows.map((entry) => entry.id))).toEqual([
-      ["mine"],
+      ["mine", "subagent"],
     ]);
   });
 
   it("is empty when no row matches", () => {
-    const filtered = filterResultForThread(resultOf(row({ threadId: "t2" }), row()), "t1");
+    const filtered = filterResultForThreads(resultOf(row({ threadId: "t2" }), row()), ["t1"]);
     expect(filtered.empty).toBe(true);
     expect(filtered.sections).toEqual([]);
   });
 
   it("returns every row for All", () => {
     const result = resultOf(row({ threadId: "t2" }), row({ id: "b" }));
-    expect(filterResultForThread(result, null)).toEqual({
+    expect(filterResultForThreads(result, null)).toEqual({
       sections: result.sections,
       empty: false,
     });
@@ -328,14 +333,18 @@ describe("threadQueueCount", () => {
 });
 
 describe("threadDetailsQueueCounts", () => {
-  it("shows the thread's share when rows name threads, else the whole panel", () => {
-    const named = { running: 3, queued: 2, threads: { a: { running: 1, queued: 0 } } };
-    expect(threadDetailsQueueCounts(named, "a")).toEqual({ running: 1, queued: 0 });
-    expect(threadDetailsQueueCounts({ ...named, threads: {} }, "a")).toEqual({
+  it("shows the threads' share when rows name threads, else the whole panel", () => {
+    const named = {
+      running: 4,
+      queued: 2,
+      threads: { a: { running: 1, queued: 0 }, subagent: { running: 1, queued: 1 } },
+    };
+    expect(threadDetailsQueueCounts(named, ["a", "subagent"])).toEqual({ running: 2, queued: 1 });
+    expect(threadDetailsQueueCounts({ ...named, threads: {} }, ["a"])).toEqual({
       running: 0,
       queued: 0,
     });
-    expect(threadDetailsQueueCounts({ running: 3, queued: 2 }, "a")).toMatchObject({
+    expect(threadDetailsQueueCounts({ running: 3, queued: 2 }, ["a"])).toMatchObject({
       running: 3,
       queued: 2,
     });
