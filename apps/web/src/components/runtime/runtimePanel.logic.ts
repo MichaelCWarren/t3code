@@ -94,32 +94,34 @@ export function threadQueueCount(
   return total;
 }
 
-/** One thread's share when the panel's rows name threads, else the whole panel. */
+/** The given threads' share when the panel's rows name threads, else the whole panel. */
 export function threadDetailsQueueCounts(
   counts: RuntimePanelCounts,
-  threadId: string,
+  threadIds: ReadonlyArray<string>,
 ): { readonly running: number; readonly queued: number } {
   if (counts.threads === undefined) return counts;
   return {
-    running: threadQueueCount(counts, [threadId], "running"),
-    queued: threadQueueCount(counts, [threadId], "queued"),
+    running: threadQueueCount(counts, threadIds, "running"),
+    queued: threadQueueCount(counts, threadIds, "queued"),
   };
 }
 
 export const hasThreadRows = (result: RuntimePanelResult) =>
   result.sections.some((section) => section.rows.some((row) => row.threadId !== undefined));
 
-export function filterResultForThread(
+export function filterResultForThreads(
   result: RuntimePanelResult,
-  threadId: string | null,
+  threadIds: ReadonlyArray<string> | null,
 ): { readonly sections: RuntimePanelResult["sections"]; readonly empty: boolean } {
-  if (threadId === null) {
+  if (threadIds === null) {
     return { sections: result.sections, empty: false };
   }
   const sections = result.sections
     .map((section) => ({
       ...section,
-      rows: section.rows.filter((row) => row.threadId === threadId),
+      rows: section.rows.filter(
+        (row) => row.threadId !== undefined && threadIds.includes(row.threadId),
+      ),
     }))
     .filter((section) => section.rows.length > 0);
   return { sections, empty: sections.length === 0 };

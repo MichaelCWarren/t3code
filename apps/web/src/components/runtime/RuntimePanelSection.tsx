@@ -1,4 +1,5 @@
 import { useAtomValue } from "@effect/atom-react";
+import { scopeThreadRef } from "@t3tools/client-runtime/environment";
 import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
 import {
   isAtomCommandInterrupted,
@@ -31,7 +32,7 @@ import { Spinner } from "../ui/spinner";
 import { ToggleGroup, ToggleGroupItem } from "../ui/toggle-group";
 import {
   ROW_DOT_CLASS_NAME,
-  filterResultForThread,
+  filterResultForThreads,
   formatSummaryValue,
   hasThreadRows,
   panelActionConfirm,
@@ -43,6 +44,7 @@ import {
   uniqueKeys,
   type RowTimeSource,
 } from "./runtimePanel.logic";
+import { useThreadAndChildIds } from "./RuntimeQueueCounts";
 import { confirmRuntimeAction } from "./useRuntimeControls";
 import {
   runtimePanelSubscriptionInput,
@@ -154,6 +156,7 @@ export function RuntimePanelSection(props: {
   const canRunActions = useAtomValue(
     runtimePanelEnvironment.runAction.permissionAtom(environmentId),
   );
+  const threadIds = useThreadAndChildIds(scopeThreadRef(environmentId, threadId));
   const [showAll, setShowAll] = useState(false);
 
   const update = AsyncResult.isSuccess(result) ? result.value : null;
@@ -174,7 +177,7 @@ export function RuntimePanelSection(props: {
   const view =
     panelResult === null
       ? null
-      : filterResultForThread(panelResult, filterable && !showAll ? threadId : null);
+      : filterResultForThreads(panelResult, filterable && !showAll ? threadIds : null);
 
   const summaryKeys = uniqueKeys(panelResult?.summary.map((item) => item.label) ?? []);
   const sectionKeys = uniqueKeys(view?.sections.map((section) => section.id) ?? []);

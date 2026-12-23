@@ -419,7 +419,13 @@ function SelectedSurface(props: RightPanelSurfaceContentProps) {
         </Suspense>
       );
     case "subagents":
-      return <ThreadSubagentsPanel key={scopedThreadKey(threadRef)} threadRef={threadRef} />;
+      return (
+        <ThreadSubagentsPanel
+          key={scopedThreadKey(threadRef)}
+          threadRef={threadRef}
+          visible={visible && props.activeSurfaceId === surface.id}
+        />
+      );
     case "thread":
       // Not lazy: revealing a suspended tiptap editor tears down its view and crashes the composer.
       return (

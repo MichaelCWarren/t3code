@@ -78,6 +78,7 @@ import { useAtomCommand } from "~/state/use-atom-command";
 import { buildThreadRouteParams } from "~/threadRoutes";
 
 import { ThreadHoverCardPopup } from "../ThreadHoverCard";
+import { ChildThreadQueueCounts } from "../runtime/RuntimeQueueCounts";
 import { useOpenThreadFamily } from "../ThreadRouteView";
 import { Button } from "../ui/button";
 import { MiddleTruncate } from "../ui/middle-truncate";
@@ -105,6 +106,7 @@ const TRIGGER_CLASS =
   "flex min-w-0 flex-1 cursor-pointer items-center gap-2.5 text-left outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring/70";
 
 interface PanelCtxValue {
+  readonly visible: boolean;
   readonly threadRef: ScopedThreadRef;
   readonly currentThread: Pick<
     OrchestrationV2ThreadShell,
@@ -668,6 +670,14 @@ function SubagentRowItem(props: {
                 <span className="tabular-nums">{row.childCount}</span>
               </span>
             ) : null}
+            {childThreadId !== null ? (
+              <ChildThreadQueueCounts
+                parentRef={ctx.threadRef}
+                childThreadId={childThreadId}
+                ownJobsOnly
+                visible={ctx.visible}
+              />
+            ) : null}
           </>
         }
         trailing={
@@ -836,18 +846,27 @@ function SubagentRowItem(props: {
   );
 }
 
-export function ThreadSubagentsPanel({ threadRef }: { readonly threadRef: ScopedThreadRef }) {
+export function ThreadSubagentsPanel(props: {
+  readonly threadRef: ScopedThreadRef;
+  readonly visible: boolean;
+}) {
+  const { threadRef } = props;
   const configs = useServerConfigs();
   if (configs.get(threadRef.environmentId) === undefined) return null;
   return (
     <EnabledThreadSubagentsPanel
       key={`${threadRef.environmentId}:${threadRef.threadId}`}
       threadRef={threadRef}
+      visible={props.visible}
     />
   );
 }
 
-function EnabledThreadSubagentsPanel({ threadRef }: { readonly threadRef: ScopedThreadRef }) {
+function EnabledThreadSubagentsPanel(props: {
+  readonly threadRef: ScopedThreadRef;
+  readonly visible: boolean;
+}) {
+  const { threadRef, visible } = props;
   const gt = useGT();
   const m = useMessages();
   const navigate = useNavigate();
@@ -983,6 +1002,7 @@ function EnabledThreadSubagentsPanel({ threadRef }: { readonly threadRef: Scoped
     <TooltipProvider>
       <PanelCtx
         value={{
+          visible,
           threadRef,
           currentThread,
           currentProject:
