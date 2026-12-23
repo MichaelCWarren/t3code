@@ -211,7 +211,10 @@ jobs:
           { gh run view "$FAILED_RUN_ID" --repo "$GITHUB_REPOSITORY" --log-failed || true; } |
             tail -n 5000 > .t3/fork-sync/failed-checks.log
 
-      - name: Setup dependencies
+      # A bad merge of a package.json or the lockfile breaks the install, and Claude is what fixes it.
+      - id: setup
+        name: Setup dependencies
+        continue-on-error: true
         uses: ./.trusted/.github/actions/setup-ci-deps
         with:
           save-pnpm-store: "false"
@@ -230,6 +233,7 @@ jobs:
           BASE_TAG: ${{ needs.decide.outputs.base_tag }}
           BASE_SHA: ${{ needs.decide.outputs.base_sha }}
           ATTEMPT: ${{ needs.decide.outputs.attempt }}
+          SETUP: ${{ steps.setup.outcome }}
         run: |
           set -euo pipefail
           {
@@ -246,6 +250,7 @@ jobs:
             printf -- '- Summary path: .t3/fork-sync/summary.md\n'
             printf -- '- Verdict path: .t3/fork-sync/verdict.txt\n'
             printf -- '- Attempt: %s\n' "$ATTEMPT"
+            printf -- '- Dependency install: %s\n' "$SETUP"
           } > "$RUNNER_TEMP/prompt.md"
           delimiter="PROMPT_$(openssl rand -hex 16)"
           {
@@ -265,7 +270,7 @@ jobs:
           github_token: ${{ github.token }}
           prompt: ${{ steps.prompt.outputs.text }}
           claude_args: |
-            --max-turns 100
+            --max-turns 300
             --allowedTools "Bash,Read,Edit,Write,Glob,Grep"
             --disallowedTools "Bash(git push:*)"
 
@@ -498,6 +503,19 @@ jobs:
               issue_number: Number(PR),
               body: lines.join('\n'),
             });
+
+      # Without a push or a rerun, no Fork checks run finishes, so nothing else would start the next
+      # attempt. `decide` stops at the attempt cap.
+      - name: Start the next attempt
+        if: >-
+          ${{ !cancelled() && vars.FORK_PAUSE != 'true'
+          && steps.verdict.outputs.verdict != 'needs-review'
+          && steps.push.outputs.pushed != 'true'
+          && steps.rerun.outputs.rerun != 'true' }}
+        env:
+          GH_TOKEN: ${{ secrets.FORK_SYNC_TOKEN }}
+          PR: ${{ needs.decide.outputs.pr }}
+        run: gh workflow run fork-sync-resolve.yml --repo "$GITHUB_REPOSITORY" --ref main -f pr="$PR" -f from_sync=true
 
   merge:
     name: Merge

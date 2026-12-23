@@ -8,6 +8,12 @@ Your job is to get the PR to pass the `Fork checks` workflow, keeping upstream's
 the fork's own changes must survive. The "This run" block at the end gives the mode and the values
 used below.
 
+If "This run" says the dependency install is `failure`, nothing is installed yet. The usual cause is
+the merge itself: conflict markers in a `package.json`, or a lockfile that doesn't match one. Fix
+those files first, then run `vp install` before any other `vp` command. If `pnpm-lock.yaml` is
+conflicted, take upstream's version first. If it is conflicted or doesn't match, run
+`vp install --no-frozen-lockfile` and commit the updated lockfile.
+
 ## Modes
 
 ### conflict
