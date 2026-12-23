@@ -263,12 +263,28 @@ jobs:
           rm -rf .trusted/.git
           echo /.trusted/ >> "$(git rev-parse --git-path info/exclude)"
 
-      - name: Run Claude
+      - id: claude
+        name: Run Claude
         uses: anthropics/claude-code-action@d305b0f28abc435c6c13fb5a49abec683fbfc74f # v1.0.296
         with:
           claude_code_oauth_token: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
           github_token: ${{ github.token }}
           prompt: ${{ steps.prompt.outputs.text }}
+          settings: |
+            {
+              "hooks": {
+                "Stop": [
+                  {
+                    "hooks": [
+                      {
+                        "type": "command",
+                        "command": "bash \"$CLAUDE_PROJECT_DIR/.trusted/.github/fork/resolver-stop-hook.sh\""
+                      }
+                    ]
+                  }
+                ]
+              }
+            }
           claude_args: |
             --max-turns 300
             --allowedTools "Bash,Read,Edit,Write,Glob,Grep"
@@ -280,9 +296,16 @@ jobs:
         shell: bash
         env:
           SHA: ${{ needs.decide.outputs.sha }}
+          EXECUTION_FILE: ${{ steps.claude.outputs.execution_file }}
         run: |
           set -euo pipefail
           mkdir -p .t3/fork-sync
+          # The action hides Claude's output, so this is the only record of why an attempt stopped.
+          if [ -s "$EXECUTION_FILE" ]; then
+            echo "Claude's last message:"
+            jq -r '[.[] | select(.type == "result")] | last | .result // .subtype // empty' "$EXECUTION_FILE" || true
+          fi
+          git status --short
           changed=false
           reason=""
           if [ -n "$(git status --porcelain)" ] || [ -e "$(git rev-parse --git-path MERGE_HEAD)" ]; then
