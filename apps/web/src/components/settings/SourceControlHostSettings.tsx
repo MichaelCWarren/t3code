@@ -85,7 +85,6 @@ export function SourceControlHostSettingsForm({
         definition={formDefinition}
         value={saved ?? {}}
         idPrefix={idPrefix}
-        variant="settings"
         environmentId={environmentId}
         onChange={(next) => {
           const fields = next ?? {};
