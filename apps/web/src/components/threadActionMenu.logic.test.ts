@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vite-plus/test";
 
+<<<<<<< HEAD
 import {
   ProjectId,
   ProviderInstanceId,
@@ -7,6 +8,9 @@ import {
   type ContextMenuItem,
   type ServerConfig,
 } from "@t3tools/contracts";
+=======
+import type { ContextMenuItem } from "@t3tools/contracts/ipc";
+>>>>>>> refs/upstream-tags/v0.1.18-nightly.20261224.6733^{commit}
 
 import {
   buildSidebarThreadMenuItems,

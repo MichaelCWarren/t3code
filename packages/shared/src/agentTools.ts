@@ -1,4 +1,10 @@
+<<<<<<< HEAD
 import type { AgentMcpServer, ServerSettings, ThreadToolOverrides } from "@t3tools/contracts";
+=======
+import type { ThreadToolOverrides } from "@t3tools/contracts/agentTools";
+import type { ProjectId } from "@t3tools/contracts/baseSchemas";
+import type { ServerSettings } from "@t3tools/contracts/settings";
+>>>>>>> refs/upstream-tags/v0.1.18-nightly.20261224.6733^{commit}
 
 import { mergeProjectDisabledSkills } from "./projectSettings.ts";
 
@@ -36,10 +42,24 @@ export function isAgentMcpServerOff(
   return settings.disabledAgentMcpServers.includes(name) && !isT3McpServer(settings, name);
 }
 
+<<<<<<< HEAD
 export function isRuntimeOnlyAgentMcpServer(server: AgentMcpServer): boolean {
   return (
     server.sources.length > 0 && server.sources.every((source) => source.runtime !== undefined)
   );
+=======
+/** Whether a command server starts with every session. A project's own server has its own choice. */
+export function mcpServerStartsEagerly(
+  settings: Pick<ServerSettings, "eagerMcpServers" | "projectSettingsOverrides">,
+  projectId: ProjectId | null | undefined,
+  name: string,
+): boolean {
+  const own =
+    projectId == null
+      ? undefined
+      : settings.projectSettingsOverrides[projectId]?.mcpServers?.[name];
+  return (own?.transport && own.eager) ?? settings.eagerMcpServers.includes(name);
+>>>>>>> refs/upstream-tags/v0.1.18-nightly.20261224.6733^{commit}
 }
 
 function switchesEqual(

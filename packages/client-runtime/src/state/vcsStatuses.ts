@@ -1,3 +1,4 @@
+<<<<<<< HEAD
 import {
   type EnvironmentId,
   type ThreadId,
@@ -5,6 +6,11 @@ import {
   type VcsStatusSubscriptionInput,
   WS_METHODS,
 } from "@t3tools/contracts";
+=======
+import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
+import type { VcsStatusResult, VcsStatusSubscriptionInput } from "@t3tools/contracts/git";
+import { WS_METHODS } from "@t3tools/contracts/rpc";
+>>>>>>> refs/upstream-tags/v0.1.18-nightly.20261224.6733^{commit}
 import { applyGitStatusStreamEvent } from "@t3tools/shared/git";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";

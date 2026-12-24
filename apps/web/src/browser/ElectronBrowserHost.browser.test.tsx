@@ -1,4 +1,5 @@
 import { scopeThreadRef } from "@t3tools/client-runtime/environment";
+<<<<<<< HEAD
 import {
   DEFAULT_CLIENT_SETTINGS,
   EnvironmentId,
@@ -8,6 +9,12 @@ import {
   type PreviewSessionSnapshot,
 } from "@t3tools/contracts";
 import { PREVIEW_PORT_FORWARD_FAILED_CODE } from "@t3tools/shared/preview";
+=======
+import { EnvironmentId, ThreadId } from "@t3tools/contracts/baseSchemas";
+import type { DesktopPreviewBridge } from "@t3tools/contracts/ipc";
+import type { PreviewSessionSnapshot } from "@t3tools/contracts/preview";
+import { DEFAULT_CLIENT_SETTINGS, type ClientSettings } from "@t3tools/contracts/settings";
+>>>>>>> refs/upstream-tags/v0.1.18-nightly.20261224.6733^{commit}
 import { describe, expect, it, vi } from "vite-plus/test";
 
 import { act, fakeTimers, render } from "../../test/render";

@@ -7,22 +7,26 @@ import {
   MessageId,
   NodeId,
   ProjectId,
+<<<<<<< HEAD
   ProjectRuntimeId,
   type ProjectRuntimeTarget,
   ProviderDriverKind,
   ProviderInstanceId,
+=======
+>>>>>>> refs/upstream-tags/v0.1.18-nightly.20261224.6733^{commit}
   ProviderSessionId,
   ProviderThreadId,
   ProviderTurnId,
   RunAttemptId,
   RunId,
-  type OrchestrationV2ServerCommand,
-  SecretProviderId,
-  SecretProviderKind,
   SecretRef,
   ThreadId,
   TurnItemId,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/baseSchemas";
+import type { OrchestrationV2ServerCommand } from "@t3tools/contracts/orchestrationV2";
+import { ProviderDriverKind, ProviderInstanceId } from "@t3tools/contracts/providerInstance";
+import { SecretProviderId } from "@t3tools/contracts/secretReference";
+import { SecretProviderKind } from "@t3tools/contracts/settings";
 import type * as ProviderAdapter from "@t3tools/provider-core/server/ProviderAdapter";
 import { defineSecretProviderDriver } from "@t3tools/secret-provider-core/server/driver";
 import * as SecretResolver from "@t3tools/secret-provider-core/server/SecretResolver";

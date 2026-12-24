@@ -1,3 +1,4 @@
+<<<<<<< HEAD
 import {
   isRuntimeModeAbove,
   managedRuntimeModeCeilingMessage,
@@ -10,6 +11,14 @@ import {
   RuntimeMode,
   ThreadId,
 } from "@t3tools/contracts";
+=======
+import { ProjectId, ThreadId } from "@t3tools/contracts/baseSchemas";
+import { managedRuntimeModeCeilingMessage } from "@t3tools/contracts/managedPolicy";
+import { ModelSelection } from "@t3tools/contracts/modelSelection";
+import { OrchestrationV2AppThread } from "@t3tools/contracts/orchestrationV2";
+import { ProviderInstanceId } from "@t3tools/contracts/providerInstance";
+import { isRuntimeModeAbove, RuntimeMode } from "@t3tools/contracts/providerPolicy";
+>>>>>>> refs/upstream-tags/v0.1.18-nightly.20261224.6733^{commit}
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";

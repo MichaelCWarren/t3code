@@ -1,3 +1,4 @@
+<<<<<<< HEAD
 import {
   AuthTerminalOperateScope,
   type DesktopPortForward,
@@ -5,6 +6,11 @@ import {
   type ProjectId,
   type ThreadId,
 } from "@t3tools/contracts";
+=======
+import { AuthTerminalOperateScope } from "@t3tools/contracts/auth";
+import type { EnvironmentId, ThreadId } from "@t3tools/contracts/baseSchemas";
+import type { DesktopPortForward } from "@t3tools/contracts/ipc";
+>>>>>>> refs/upstream-tags/v0.1.18-nightly.20261224.6733^{commit}
 import { useAtomValue } from "@effect/atom-react";
 import { useMessages, useGT } from "gt-react";
 import { CableIcon, ClipboardCopyIcon, ExternalLinkIcon, SquareIcon } from "lucide-react";

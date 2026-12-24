@@ -1,5 +1,9 @@
 import { assert, describe, it } from "@effect/vitest";
+<<<<<<< HEAD
 import { ProjectId, VcsProcessExitError } from "@t3tools/contracts";
+=======
+import { VcsProcessExitError } from "@t3tools/contracts/vcs";
+>>>>>>> refs/upstream-tags/v0.1.18-nightly.20261224.6733^{commit}
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import * as SourceControlHost from "@t3tools/source-control-core/server/SourceControlHost";
 import * as TestSourceControlHost from "@t3tools/source-control-testing/TestSourceControlHost";

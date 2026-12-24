@@ -1,3 +1,4 @@
+<<<<<<< HEAD
 import { Schema } from "effect";
 import {
   NonNegativeInt,
@@ -6,6 +7,10 @@ import {
   ThreadId,
   TrimmedNonEmptyString,
 } from "./baseSchemas.ts";
+=======
+import * as Schema from "effect/Schema";
+import { NonNegativeInt, PositiveInt, ThreadId, TrimmedNonEmptyString } from "./baseSchemas.ts";
+>>>>>>> refs/upstream-tags/v0.1.18-nightly.20261224.6733^{commit}
 import { BROWSER_PROFILE_MAX_COUNT, BrowserProfile, BrowserProfileId } from "./browserProfile.ts";
 import { ProjectRuntimeId } from "./projectRuntimes.ts";
 

@@ -16,6 +16,7 @@ import {
   type ThreadRepositorySection,
   type ThreadRepositorySections,
 } from "@t3tools/client-runtime/state/thread-repositories";
+<<<<<<< HEAD
 import {
   AuthFilesystemReadScope,
   type EnvironmentId,
@@ -24,6 +25,12 @@ import {
   type TaskFolder,
 } from "@t3tools/contracts";
 import type { VcsThread } from "@t3tools/client-runtime/state/vcs";
+=======
+import { AuthFilesystemReadScope } from "@t3tools/contracts/auth";
+import type { EnvironmentId, ProjectId } from "@t3tools/contracts/baseSchemas";
+import type { ScopedThreadRef } from "@t3tools/contracts/environment";
+import type { TaskFolder } from "@t3tools/contracts/workspaceFolders";
+>>>>>>> refs/upstream-tags/v0.1.18-nightly.20261224.6733^{commit}
 import { msg, T, useGT, useMessages, plural, part } from "gt-react-native";
 import { memo, useState } from "react";
 

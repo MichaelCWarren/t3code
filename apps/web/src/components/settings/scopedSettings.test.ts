@@ -1,13 +1,19 @@
+import { EnvironmentAuthorizationError } from "@t3tools/contracts/auth";
+import { EnvironmentId, ProjectId } from "@t3tools/contracts/baseSchemas";
+import { ProviderInstanceId } from "@t3tools/contracts/providerInstance";
 import {
   DEFAULT_SERVER_SETTINGS,
+<<<<<<< HEAD
   EnvironmentAuthorizationError,
   EnvironmentId,
   ProjectId,
   type ProjectSettingsOverrides,
   ProviderInstanceId,
+=======
+>>>>>>> refs/upstream-tags/v0.1.18-nightly.20261224.6733^{commit}
   type ServerSettings,
   type ServerSettingsPatch,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/settings";
 import { describe, expect, it, vi } from "vite-plus/test";
 import { applyServerSettingsPatch } from "@t3tools/shared/serverSettings";
 import * as Cause from "effect/Cause";

@@ -1,6 +1,7 @@
 import { useAtomValue } from "@effect/atom-react";
 import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
 import { scopeThreadRef } from "@t3tools/client-runtime/environment";
+<<<<<<< HEAD
 import {
   AuthPreviewOperateScope,
   AuthTerminalOperateScope,
@@ -9,6 +10,11 @@ import {
   type ProjectId,
   type ThreadId,
 } from "@t3tools/contracts";
+=======
+import { AuthPreviewOperateScope, AuthTerminalOperateScope } from "@t3tools/contracts/auth";
+import type { EnvironmentId, ThreadId } from "@t3tools/contracts/baseSchemas";
+import type { DiscoveredLocalServer } from "@t3tools/contracts/preview";
+>>>>>>> refs/upstream-tags/v0.1.18-nightly.20261224.6733^{commit}
 import {
   isAtomCommandInterrupted,
   squashAtomCommandFailure,

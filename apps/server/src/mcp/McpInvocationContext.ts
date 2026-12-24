@@ -1,10 +1,14 @@
+import type { AuthMcpClientAccess } from "@t3tools/contracts/auth";
+import type { EnvironmentId, ThreadId } from "@t3tools/contracts/baseSchemas";
+import type {
+  OrchestrationV2LinkedSender,
+  OrchestrationV2ThreadReference,
+} from "@t3tools/contracts/orchestrationV2";
+import { OrchestratorMcpFailure } from "@t3tools/contracts/orchestratorMcp";
 import {
-  type AgentFeedbackMode,
-  type AuthMcpClientAccess,
-  type EnvironmentId,
   McpCapabilityUnavailableError,
-  OrchestratorMcpFailure,
   PreviewAutomationUnavailableError,
+<<<<<<< HEAD
   type ProjectRuntimePathMapEntry,
   type ProviderInstanceId,
   type ProviderInteractionMode,
@@ -13,6 +17,12 @@ import {
   type RuntimeMode,
   type ThreadId,
 } from "@t3tools/contracts";
+=======
+} from "@t3tools/contracts/previewAutomation";
+import type { ProviderInstanceId } from "@t3tools/contracts/providerInstance";
+import type { ProviderInteractionMode, RuntimeMode } from "@t3tools/contracts/providerPolicy";
+import type { AgentFeedbackMode } from "@t3tools/contracts/settings";
+>>>>>>> refs/upstream-tags/v0.1.18-nightly.20261224.6733^{commit}
 import * as Context from "effect/Context";
 import type * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";

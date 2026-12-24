@@ -5,9 +5,17 @@ import * as Option from "effect/Option";
 import * as Redacted from "effect/Redacted";
 import * as TestClock from "effect/testing/TestClock";
 import * as Tracer from "effect/Tracer";
+<<<<<<< HEAD
 import { HttpClient, HttpClientResponse, type HttpClientRequest } from "effect/http";
 import { GraphQLClient, GraphQLResolver } from "effect/graphql";
 import * as SourceControlHost from "@t3tools/source-control-core/server/SourceControlHost";
+=======
+import * as HttpClient from "effect/http/HttpClient";
+import * as HttpClientResponse from "effect/http/HttpClientResponse";
+import type * as HttpClientRequest from "effect/http/HttpClientRequest";
+import * as GraphQLClient from "effect/graphql/GraphQLClient";
+import * as GraphQLResolver from "effect/graphql/GraphQLResolver";
+>>>>>>> refs/upstream-tags/v0.1.18-nightly.20261224.6733^{commit}
 import * as SourceControlRateLimit from "@t3tools/source-control-core/server/SourceControlRateLimit";
 
 import { ProjectId } from "@t3tools/contracts";

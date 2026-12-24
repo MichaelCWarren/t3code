@@ -1,6 +1,11 @@
+<<<<<<< HEAD
 import { EnvironmentId, RUN_IN_HOST, ThreadId } from "@t3tools/contracts";
+=======
+import { EnvironmentId } from "@t3tools/contracts/baseSchemas";
+>>>>>>> refs/upstream-tags/v0.1.18-nightly.20261224.6733^{commit}
 import * as Effect from "effect/Effect";
-import { Atom, AtomRegistry } from "effect/reactivity";
+import * as Atom from "effect/reactivity/Atom";
+import * as AtomRegistry from "effect/reactivity/AtomRegistry";
 import { describe, expect, it, vi } from "vite-plus/test";
 
 import { createVcsStatusRevalidationAtomFamily } from "./vcsStatusRevalidation.ts";

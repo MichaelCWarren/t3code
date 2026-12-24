@@ -1,4 +1,8 @@
+<<<<<<< HEAD
 import type { BrowserSearchEngine, PreviewNavStatus } from "@t3tools/contracts";
+=======
+import type { BrowserSearchEngine } from "@t3tools/contracts/settings";
+>>>>>>> refs/upstream-tags/v0.1.18-nightly.20261224.6733^{commit}
 import * as Schema from "effect/Schema";
 
 import { isLocalLoopbackHost, isWildcardHost, normalizeHostname } from "./hostClassification.ts";

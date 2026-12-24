@@ -1,4 +1,15 @@
+import type {
+  DisabledSkills,
+  DisabledSkillsProjectOverride,
+  McpServerConfig,
+  McpServerProjectOverrides,
+  McpServers,
+} from "@t3tools/contracts/agentTools";
+import type { ProjectId } from "@t3tools/contracts/baseSchemas";
+import type { ThreadEnvMode } from "@t3tools/contracts/environment";
+import type { ModelSelection } from "@t3tools/contracts/modelSelection";
 import {
+<<<<<<< HEAD
   isSecretReference,
   type DisabledSkills,
   type DisabledSkillsProjectOverride,
@@ -7,21 +18,28 @@ import {
   type McpServers,
   type ModelSelection,
   PROJECT_FILE_BACKED_SETTINGS,
+=======
+>>>>>>> refs/upstream-tags/v0.1.18-nightly.20261224.6733^{commit}
   PROJECT_SCOPED_SERVER_SETTING_KEYS,
-  type ProjectFileBackedSettingKey,
-  type ProjectId,
-  type ProjectScopedServerSettingKey,
-  type ProjectSettingsOverrides,
   resolveProjectProviderInstanceEnabled,
   resolveTextGenerationSelectionEnabled,
-  type ResolvedServerSettings,
+  type ProjectScopedServerSettingKey,
+  type ProjectSettingsOverrides,
   type ServerSettings,
-  type T3ProjectFile,
-  type ThreadEnvMode,
   type WorktreeCleanupRules,
+<<<<<<< HEAD
 } from "@t3tools/contracts";
 import * as Predicate from "effect/Predicate";
 
+=======
+} from "@t3tools/contracts/settings";
+import {
+  PROJECT_FILE_BACKED_SETTINGS,
+  type ProjectFileBackedSettingKey,
+  type ResolvedServerSettings,
+  type T3ProjectFile,
+} from "@t3tools/contracts/t3ProjectFile";
+>>>>>>> refs/upstream-tags/v0.1.18-nightly.20261224.6733^{commit}
 import { readCustomModelEntries } from "./model.ts";
 import { isWindowsAbsolutePath, normalizeProjectPathForComparison } from "./path.ts";
 import { fallbackTextGenerationModelSelection } from "./serverSettings.ts";

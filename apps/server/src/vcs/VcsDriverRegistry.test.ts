@@ -5,6 +5,7 @@ import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
 import * as Path from "effect/Path";
+<<<<<<< HEAD
 import { ChildProcessSpawner } from "effect/process";
 import { ProjectRuntimeId } from "@t3tools/contracts";
 
@@ -12,6 +13,9 @@ import {
   GitRuntimeRouterSlot,
   type GitRuntimeRouter,
 } from "../projectRuntimes/git/RuntimeGitRouter.ts";
+=======
+import * as ChildProcessSpawner from "effect/process/ChildProcessSpawner";
+>>>>>>> refs/upstream-tags/v0.1.18-nightly.20261224.6733^{commit}
 
 import * as VcsProcess from "./VcsProcess.ts";
 import * as VcsDriverRegistry from "./VcsDriverRegistry.ts";

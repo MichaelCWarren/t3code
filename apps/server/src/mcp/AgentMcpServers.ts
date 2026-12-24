@@ -3,6 +3,7 @@
  * to add them to T3's list. Read-only: T3 never writes a provider's config.
  */
 import {
+<<<<<<< HEAD
   ClaudeSettings,
   CodexSettings,
   ProviderDriverKind,
@@ -11,10 +12,22 @@ import {
   type ProviderInstanceConfig,
   type ProviderInstanceConfigMap,
   resolveProviderInstanceEnabled,
+=======
+>>>>>>> refs/upstream-tags/v0.1.18-nightly.20261224.6733^{commit}
   type AgentMcpServer,
   type AgentMcpServerSource,
   McpServerTransport,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/agentTools";
+import {
+  ProviderDriverKind,
+  type ProviderInstanceConfig,
+  type ProviderInstanceConfigMap,
+} from "@t3tools/contracts/providerInstance";
+import {
+  ClaudeSettings,
+  CodexSettings,
+  resolveProviderInstanceEnabled,
+} from "@t3tools/contracts/settings";
 import { expandHomeVariable } from "@t3tools/provider-core/server/pathExpansion";
 import { isRuntimeOnlyAgentMcpServer } from "@t3tools/shared/agentTools";
 import * as HostProcess from "@t3tools/shared/HostProcess";

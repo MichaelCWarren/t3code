@@ -1,8 +1,13 @@
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { it } from "@effect/vitest";
+<<<<<<< HEAD
 import { type PreviewEvent, ThreadId } from "@t3tools/contracts";
 import { PREVIEW_PORT_FORWARD_FAILED_CODE } from "@t3tools/shared/preview";
+=======
+import { ThreadId } from "@t3tools/contracts/baseSchemas";
+import type { PreviewEvent } from "@t3tools/contracts/preview";
+>>>>>>> refs/upstream-tags/v0.1.18-nightly.20261224.6733^{commit}
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as PubSub from "effect/PubSub";

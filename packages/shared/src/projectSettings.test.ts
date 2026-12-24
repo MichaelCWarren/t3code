@@ -1,3 +1,4 @@
+<<<<<<< HEAD
 import {
   DEFAULT_SERVER_SETTINGS,
   ProjectId,
@@ -6,6 +7,11 @@ import {
   ServerSettings,
 } from "@t3tools/contracts";
 import { Schema } from "effect";
+=======
+import { ProjectId } from "@t3tools/contracts/baseSchemas";
+import { ProviderDriverKind, ProviderInstanceId } from "@t3tools/contracts/providerInstance";
+import { DEFAULT_SERVER_SETTINGS } from "@t3tools/contracts/settings";
+>>>>>>> refs/upstream-tags/v0.1.18-nightly.20261224.6733^{commit}
 import { describe, expect, it } from "vite-plus/test";
 import { createModelSelection } from "./model.ts";
 import {

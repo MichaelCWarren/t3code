@@ -1,10 +1,16 @@
 import { describe, expect, it } from "@effect/vitest";
+<<<<<<< HEAD
 import {
   ProjectId,
   SourceControlProviderKind,
   type PullRequestListEntry,
   type PullRequestListResult,
 } from "@t3tools/contracts";
+=======
+import { ProjectId } from "@t3tools/contracts/baseSchemas";
+import type { PullRequestListEntry } from "@t3tools/contracts/pullRequest";
+import { SourceControlProviderKind } from "@t3tools/contracts/sourceControl";
+>>>>>>> refs/upstream-tags/v0.1.18-nightly.20261224.6733^{commit}
 
 import {
   DEFAULT_PR_LIST_CONTROLS,

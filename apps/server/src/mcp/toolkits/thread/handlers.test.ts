@@ -1,4 +1,5 @@
 import { expect, it } from "@effect/vitest";
+<<<<<<< HEAD
 import {
   EnvironmentId,
   MessageId,
@@ -13,6 +14,10 @@ import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Stream from "effect/Stream";
 import * as SecureRandom from "effect/crypto/SecureRandom";
+=======
+import { MessageId, RunId } from "@t3tools/contracts/baseSchemas";
+import type { OrchestrationV2ThreadProjection } from "@t3tools/contracts/orchestrationV2";
+>>>>>>> refs/upstream-tags/v0.1.18-nightly.20261224.6733^{commit}
 
 import * as ThreadManagement from "../../../orchestration-v2/ThreadManagementService.ts";
 import * as McpInvocationContext from "../../McpInvocationContext.ts";

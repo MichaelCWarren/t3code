@@ -1,12 +1,17 @@
 import * as NodeNet from "node:net";
 
 import { it as effectIt } from "@effect/vitest";
+<<<<<<< HEAD
 import {
   ProjectId,
   type ProjectRuntimeId,
   ThreadId,
   type DiscoveredLocalServer,
 } from "@t3tools/contracts";
+=======
+import { ThreadId } from "@t3tools/contracts/baseSchemas";
+import type { DiscoveredLocalServer } from "@t3tools/contracts/preview";
+>>>>>>> refs/upstream-tags/v0.1.18-nightly.20261224.6733^{commit}
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import * as ChildProcessSpawner from "effect/process/ChildProcessSpawner";
@@ -19,7 +24,7 @@ import * as Sink from "effect/Sink";
 import * as Stream from "effect/Stream";
 import * as TestClock from "effect/testing/TestClock";
 import { expect, vi } from "vite-plus/test";
-import { FetchHttpClient } from "effect/http";
+import * as FetchHttpClient from "effect/http/FetchHttpClient";
 import * as FfiRs from "ffi-rs";
 
 import * as BackgroundPolicy from "../background/BackgroundPolicy.ts";
@@ -981,6 +986,9 @@ effectIt.effect.each(
       [4600, { parent: 4500, group: 4600, command: "node vite", marked: true }],
       // Default spawn options leave a dev server in the MCP server's group.
       [4700, { parent: 4500, group: 4500, command: "node server.js", marked: true }],
+      // T3 Code starts an MCP server itself where it relays the agent's calls.
+      [4800, { parent: process.pid, group: 4800, command: "node relayed mcp", marked: true }],
+      [4900, { parent: 4800, group: 4800, command: "node server.js", marked: true }],
     ]);
     const environment = (pid: number) =>
       processes.get(pid)?.marked
@@ -1096,6 +1104,11 @@ effectIt.effect.each(
       if (platform !== "win32") {
         expect(yield* scanner.scan()).toMatchObject([{ pid: 4700, agent: { threadId: thread } }]);
       }
+      expect(yield* scanner.hasAgentServerForThreads(new Set([thread]))).toBe(true);
+
+      listeners = [4800];
+      expect(yield* scanner.hasAgentServerForThreads(new Set([thread]))).toBe(false);
+      listeners = [4800, 4900];
       expect(yield* scanner.hasAgentServerForThreads(new Set([thread]))).toBe(true);
 
       // The MCP server exits. Unix reparents its dev server, here to a user service manager.

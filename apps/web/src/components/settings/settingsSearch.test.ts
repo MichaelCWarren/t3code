@@ -6,7 +6,6 @@ import {
   getSettingsSearchTargetScope,
   isSettingsSearchScopeAvailable,
   searchSettings,
-  settingsNavGroups,
   SETTINGS_NAV_LABELS,
   SETTINGS_SECTION_LABELS,
   type SettingsSearchItem,
@@ -82,6 +81,7 @@ describe("searchSettings", () => {
     }
   });
 
+<<<<<<< HEAD
   it("shows the Tools page in nav and search only when an environment has the Labs MCP gateway on", () => {
     for (const enabled of [false, true]) {
       const navPaths = settingsNavGroups(false, enabled).flatMap((group) => group.paths);
@@ -112,6 +112,8 @@ describe("searchSettings", () => {
     expect(searchSettings("devcontainer").map((item) => item.id)).toContain("runtimes");
   });
 
+=======
+>>>>>>> refs/upstream-tags/v0.1.18-nightly.20261224.6733^{commit}
   it("finds settings by the section heading they sit under", () => {
     const ids = (query: string) => searchSettings(query).map((item) => item.id);
     expect(ids("creation")).toEqual(
@@ -196,7 +198,6 @@ describe("searchSettings", () => {
       hasAgentFeedbackEnvironment: true,
       hasTextGeneratorsEnvironment: true,
       hasSecretProvidersEnvironment: true,
-      hasMcpGatewayEnvironment: true,
     }).filter((item) => item.to === "/settings/labs");
 
     const blockedInAllScope = labsItems

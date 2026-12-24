@@ -1,7 +1,9 @@
+import type { McpServerConfig } from "@t3tools/contracts/agentTools";
+import { AuthProvidersManageScope, AuthSettingsWriteScope } from "@t3tools/contracts/auth";
+import { ProjectId } from "@t3tools/contracts/baseSchemas";
 import {
-  AuthProvidersManageScope,
-  AuthSettingsWriteScope,
   DEFAULT_SERVER_SETTINGS,
+<<<<<<< HEAD
   ProjectId,
   ProviderDriverKind,
   requiredScopesForServerSettingsPatch,
@@ -9,6 +11,11 @@ import {
   type AgentMcpServerSource,
   type McpServerConfig,
 } from "@t3tools/contracts";
+=======
+  requiredScopesForServerSettingsPatch,
+  ServerSettings,
+} from "@t3tools/contracts/settings";
+>>>>>>> refs/upstream-tags/v0.1.18-nightly.20261224.6733^{commit}
 import { describe, expect, it } from "vite-plus/test";
 
 import { applyThreadToolOverrides, isRuntimeOnlyAgentMcpServer } from "./agentTools.ts";

@@ -1,11 +1,15 @@
 import {
   CONFIGURED_LOCAL_SERVER_URLS_MAX_ITEMS,
   PREVIEW_URL_MAX_LENGTH,
+<<<<<<< HEAD
   ProjectId,
   ThreadId,
   type DiscoveredLocalServer,
   type ProjectRuntimeId,
 } from "@t3tools/contracts";
+=======
+} from "@t3tools/contracts/preview";
+>>>>>>> refs/upstream-tags/v0.1.18-nightly.20261224.6733^{commit}
 import { describe, expect, it } from "vite-plus/test";
 
 import {

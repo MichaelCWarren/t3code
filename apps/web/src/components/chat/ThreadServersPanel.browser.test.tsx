@@ -1,4 +1,5 @@
 import { RegistryContext } from "@effect/atom-react";
+<<<<<<< HEAD
 import {
   EnvironmentId,
   ProjectId,
@@ -6,8 +7,12 @@ import {
   type DiscoveredLocalServer,
   type ProjectRuntimeId,
 } from "@t3tools/contracts";
+=======
+import { EnvironmentId, ThreadId } from "@t3tools/contracts/baseSchemas";
+import type { DiscoveredLocalServer } from "@t3tools/contracts/preview";
+>>>>>>> refs/upstream-tags/v0.1.18-nightly.20261224.6733^{commit}
 import * as Option from "effect/Option";
-import type { Atom } from "effect/reactivity";
+import type * as Atom from "effect/reactivity/Atom";
 import { Profiler } from "react";
 import { expect, it, vi } from "vite-plus/test";
 import { page } from "vite-plus/test/browser";

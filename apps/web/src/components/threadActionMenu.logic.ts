@@ -1,3 +1,4 @@
+<<<<<<< HEAD
 import {
   RUN_IN_HOST,
   type ContextMenuItem,
@@ -6,6 +7,11 @@ import {
   type ThreadGroup,
 } from "@t3tools/contracts";
 import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/shell";
+=======
+import type { ContextMenuItem } from "@t3tools/contracts/ipc";
+import type { KeybindingCommand } from "@t3tools/contracts/keybindings";
+import type { ThreadGroup } from "@t3tools/contracts/orchestrationV2";
+>>>>>>> refs/upstream-tags/v0.1.18-nightly.20261224.6733^{commit}
 import type { SnoozePreset } from "@t3tools/client-runtime/state/thread-settled";
 import {
   projectRuntimeRoutes,

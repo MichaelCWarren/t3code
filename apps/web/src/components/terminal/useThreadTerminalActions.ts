@@ -1,9 +1,14 @@
+<<<<<<< HEAD
 import {
   AuthTerminalOperateScope,
   AuthTerminalReadScope,
   RUN_IN_HOST,
   type ScopedThreadRef,
 } from "@t3tools/contracts";
+=======
+import { AuthTerminalOperateScope, AuthTerminalReadScope } from "@t3tools/contracts/auth";
+import type { ScopedThreadRef } from "@t3tools/contracts/environment";
+>>>>>>> refs/upstream-tags/v0.1.18-nightly.20261224.6733^{commit}
 import { scopeProjectRef } from "@t3tools/client-runtime/environment";
 import { isAtomCommandInterrupted } from "@t3tools/client-runtime/state/runtime";
 import { projectScriptCwd, projectScriptRuntimeEnv } from "@t3tools/shared/projectScripts";
