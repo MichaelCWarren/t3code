@@ -1,4 +1,5 @@
-import { RUN_IN_HOST, type ThreadId } from "@t3tools/contracts";
+import type { ThreadId } from "@t3tools/contracts/baseSchemas";
+import { RUN_IN_HOST } from "@t3tools/contracts/projectRuntimes";
 import { isPosixAbsolutePath } from "@t3tools/shared/path";
 import { projectRuntimeRoutes, toHostPath } from "@t3tools/shared/projectRuntimes";
 import * as Effect from "effect/Effect";

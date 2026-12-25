@@ -1,5 +1,6 @@
 import { useAtomValue } from "@effect/atom-react";
-import type { ProjectRuntimeConfig, ProjectRuntimeId, SessionGrantInput } from "@t3tools/contracts";
+import type { SessionGrantInput } from "@t3tools/contracts/auth";
+import type { ProjectRuntimeConfig, ProjectRuntimeId } from "@t3tools/contracts/projectRuntimes";
 import type { UnifiedSettings } from "@t3tools/contracts/settings";
 import { useBlocker } from "@tanstack/react-router";
 import * as Result from "effect/Result";
@@ -30,7 +31,7 @@ import {
 import {
   classifyProviderEnvironmentAccess,
   resolveRemoteOperateAccess,
-} from "./ProviderSettingsPanel.logic";
+} from "@t3tools/client-runtime/provider-instance-settings";
 import { useSettingsScope } from "./SettingsScopeContext";
 import { SettingsGroup } from "./SettingsGroup";
 import { useSearchableSetting } from "./settingsSearch";

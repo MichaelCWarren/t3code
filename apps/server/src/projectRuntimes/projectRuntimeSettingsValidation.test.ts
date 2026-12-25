@@ -1,10 +1,10 @@
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
+import { PROJECT_RUNTIME_PRESETS } from "@t3tools/contracts/projectRuntimePresets";
 import {
-  PROJECT_RUNTIME_PRESETS,
   ProjectRuntimes,
   type ProjectRuntimePathMapEntry,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/projectRuntimes";
 import { assert, it } from "@effect/vitest";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";

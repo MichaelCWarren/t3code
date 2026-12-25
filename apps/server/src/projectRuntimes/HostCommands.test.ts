@@ -1,16 +1,15 @@
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { expect, it } from "@effect/vitest";
+import { CommandId, EnvironmentId, ProjectId, ThreadId } from "@t3tools/contracts/baseSchemas";
+import type {
+  OrchestrationV2ServerCommand,
+  OrchestrationV2TurnItem,
+} from "@t3tools/contracts/orchestrationV2";
 import {
-  CommandId,
-  EnvironmentId,
   OrchestratorMcpFailure,
-  ProjectId,
-  type OrchestrationV2ServerCommand,
-  type OrchestrationV2TurnItem,
-  ThreadId,
   type OrchestratorMcpHostCommandInput,
   type OrchestratorMcpHostCommandResult as HostCommandResult,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/orchestratorMcp";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
@@ -20,7 +19,7 @@ import * as Layer from "effect/Layer";
 import * as Path from "effect/Path";
 import * as PlatformError from "effect/PlatformError";
 import * as SecureRandom from "effect/crypto/SecureRandom";
-import { TestClock } from "effect/testing";
+import * as TestClock from "effect/testing/TestClock";
 
 import type { McpInvocationScope } from "../mcp/McpInvocationContext.ts";
 import * as EventSink from "../orchestration-v2/EventSink.ts";

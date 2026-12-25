@@ -1,10 +1,6 @@
-import type {
-  ProjectId,
-  ProjectRuntimeId,
-  ProjectRuntimePanel,
-  RuntimePanelSubscriptionInput,
-  ThreadId,
-} from "@t3tools/contracts";
+import type { ProjectId, ThreadId } from "@t3tools/contracts/baseSchemas";
+import type { RuntimePanelSubscriptionInput } from "@t3tools/contracts/projectRuntimePanels";
+import type { ProjectRuntimeId, ProjectRuntimePanel } from "@t3tools/contracts/projectRuntimes";
 import { use, useSyncExternalStore } from "react";
 
 import { getDocumentActivity, subscribeDocumentActivity } from "../../lib/documentActivity";

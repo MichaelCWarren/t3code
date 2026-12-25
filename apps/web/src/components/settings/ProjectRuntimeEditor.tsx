@@ -2,7 +2,7 @@ import {
   PROJECT_RUNTIME_HOST_COMMAND_DEFAULT_TIMEOUT_SECONDS,
   PROJECT_RUNTIME_HOST_COMMAND_MAX_TIMEOUT_SECONDS,
   type ProjectRuntimeId,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/projectRuntimes";
 import {
   PROJECT_RUNTIME_HOST_COMMAND_PLACEHOLDERS,
   projectRuntimeExecModes,

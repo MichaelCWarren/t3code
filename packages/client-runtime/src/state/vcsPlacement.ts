@@ -1,5 +1,5 @@
-import { RUN_IN_HOST } from "@t3tools/contracts";
-import type { EnvironmentId, ThreadId, ThreadRunIn } from "@t3tools/contracts";
+import type { EnvironmentId, ThreadId } from "@t3tools/contracts/baseSchemas";
+import { RUN_IN_HOST, type ThreadRunIn } from "@t3tools/contracts/projectRuntimes";
 
 export type VcsRunIn = ThreadRunIn | null;
 

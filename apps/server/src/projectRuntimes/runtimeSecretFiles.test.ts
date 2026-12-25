@@ -1,11 +1,11 @@
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { assert, it } from "@effect/vitest";
-import {
-  ProjectId,
-  type ProjectRuntimeConfig,
-  type ProjectRuntimeId,
-  type ProjectRuntimeTarget,
-} from "@t3tools/contracts";
+import { ProjectId } from "@t3tools/contracts/baseSchemas";
+import type {
+  ProjectRuntimeConfig,
+  ProjectRuntimeId,
+  ProjectRuntimeTarget,
+} from "@t3tools/contracts/projectRuntimes";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";

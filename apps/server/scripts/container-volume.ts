@@ -14,8 +14,9 @@ import * as Option from "effect/Option";
 import * as Path from "effect/Path";
 import * as Schema from "effect/Schema";
 import * as SqlClient from "effect/sql/SqlClient";
-import { Command, Flag } from "effect/cli";
-import { ChildProcessSpawner } from "effect/process";
+import * as Command from "effect/cli/Command";
+import * as Flag from "effect/cli/Flag";
+import * as ChildProcessSpawner from "effect/process/ChildProcessSpawner";
 
 import {
   type ContainerPathMapRule,

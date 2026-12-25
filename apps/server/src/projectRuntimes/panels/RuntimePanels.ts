@@ -1,17 +1,18 @@
+import type { ProjectId, ThreadId } from "@t3tools/contracts/baseSchemas";
 import {
   RuntimePanelError,
-  type ProjectId,
-  type ProjectRuntimeConfig,
-  type ProjectRuntimeId,
-  type ProjectRuntimePanel,
   type RuntimePanelActionInput,
   type RuntimePanelActionResult,
   type RuntimePanelCounts,
   type RuntimePanelResult,
   type RuntimePanelSubscriptionInput,
   type RuntimePanelUpdate,
-  type ThreadId,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/projectRuntimePanels";
+import type {
+  ProjectRuntimeConfig,
+  ProjectRuntimeId,
+  ProjectRuntimePanel,
+} from "@t3tools/contracts/projectRuntimes";
 import {
   expandProjectRuntimeArgs,
   panelIsShared,

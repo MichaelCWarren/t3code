@@ -4,12 +4,9 @@ import {
   type SourceControlDefinition,
   type SourceControlHostCredentials,
 } from "@t3tools/client-runtime/source-control-clients";
-import type {
-  EnvironmentId,
-  ProjectId,
-  SettingsSecretValue,
-  SourceControlProviderDiscoveryItem,
-} from "@t3tools/contracts";
+import type { EnvironmentId, ProjectId } from "@t3tools/contracts/baseSchemas";
+import type { SettingsSecretValue } from "@t3tools/contracts/settingsSecretValue";
+import type { SourceControlProviderDiscoveryItem } from "@t3tools/contracts/sourceControl";
 import { EyeIcon, EyeOffIcon } from "lucide-react";
 import { T, useGT, Var } from "gt-react";
 import { useState } from "react";

@@ -4,17 +4,18 @@ import {
   CommandId,
   EventId,
   MessageId,
-  PROJECT_RUNTIME_PRESETS,
   type ProjectId,
+  type ThreadId,
+} from "@t3tools/contracts/baseSchemas";
+import { PROJECT_RUNTIME_PRESETS } from "@t3tools/contracts/projectRuntimePresets";
+import {
   type ProjectRuntimeConfig,
   ProjectRuntimeId,
-  ProviderDriverKind,
-  ProviderInstanceId,
-  type RuntimeMode,
-  type ServerSettings,
-  type ThreadId,
   type ThreadRunIn,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/projectRuntimes";
+import { ProviderDriverKind, ProviderInstanceId } from "@t3tools/contracts/providerInstance";
+import type { RuntimeMode } from "@t3tools/contracts/providerPolicy";
+import type { ServerSettings } from "@t3tools/contracts/settings";
 import type * as ProviderAdapter from "@t3tools/provider-core/server/ProviderAdapter";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import type { DeepPartial } from "@t3tools/shared/Struct";

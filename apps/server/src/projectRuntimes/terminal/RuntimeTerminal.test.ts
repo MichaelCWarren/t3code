@@ -1,11 +1,7 @@
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { assert, describe, it } from "@effect/vitest";
-import {
-  ProjectId,
-  type ProjectRuntimeConfig,
-  type ProjectRuntimeId,
-  ThreadId,
-} from "@t3tools/contracts";
+import { ProjectId, ThreadId } from "@t3tools/contracts/baseSchemas";
+import type { ProjectRuntimeConfig, ProjectRuntimeId } from "@t3tools/contracts/projectRuntimes";
 import * as PtyAdapter from "@t3tools/shared/PtyAdapter";
 import type { PtyExitEvent, PtyProcess } from "@t3tools/shared/PtyAdapter";
 import * as Deferred from "effect/Deferred";

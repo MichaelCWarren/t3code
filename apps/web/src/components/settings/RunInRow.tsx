@@ -1,4 +1,5 @@
-import { RUN_IN_AUTO, type EnvironmentId, type ProjectId } from "@t3tools/contracts";
+import type { EnvironmentId, ProjectId } from "@t3tools/contracts/baseSchemas";
+import { RUN_IN_AUTO } from "@t3tools/contracts/projectRuntimes";
 import { resolveProjectSettings } from "@t3tools/shared/projectSettings";
 import { Link } from "@tanstack/react-router";
 import { T, useGT, useMessages } from "gt-react";

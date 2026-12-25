@@ -1,22 +1,22 @@
+import type { ProjectId } from "@t3tools/contracts/baseSchemas";
+import type { ProjectRuntimeDetectResult } from "@t3tools/contracts/projectRuntimeCheck";
+import type { ProjectRuntimePreset } from "@t3tools/contracts/projectRuntimePresets";
 import {
   PROJECT_RUNTIME_MIN_REFRESH_SECONDS,
   ProjectRuntimeConfig,
   ProjectRuntimeId,
-  ProviderInstanceEnvironmentVariableName,
   RUN_IN_AUTO,
   RUN_IN_HOST,
   RunInSetting,
   PROJECT_RUNTIME_HOST_COMMAND_MAX_TIMEOUT_SECONDS,
-  type ProjectRuntimeDetectResult,
   type ProjectRuntimeHostCommand,
   type ProjectRuntimePanel,
   type ProjectRuntimePanelAction,
-  type ProjectId,
-  type ProjectRuntimePreset,
-  type RuntimePathProblem,
-  type ServerSettings,
-  type T3ProjectFile,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/projectRuntimes";
+import type { RuntimePathProblem } from "@t3tools/contracts/projectRuntimeState";
+import { ProviderInstanceEnvironmentVariableName } from "@t3tools/contracts/providerInstance";
+import type { ServerSettings } from "@t3tools/contracts/settings";
+import type { T3ProjectFile } from "@t3tools/contracts/t3ProjectFile";
 import { foldLatinDiacritics } from "@t3tools/shared/path";
 import {
   resolveProjectFileBackedSetting,

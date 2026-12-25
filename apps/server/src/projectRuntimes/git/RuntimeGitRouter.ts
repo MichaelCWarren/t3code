@@ -1,13 +1,12 @@
+import type { ProjectId, ThreadId } from "@t3tools/contracts/baseSchemas";
 import {
   RUN_IN_HOST,
-  RuntimeMissingError,
-  type ProjectId,
   type ProjectRuntimeId,
   type ProjectRuntimeTarget,
-  type ServerSettings,
-  type ThreadId,
   type ThreadRunIn,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/projectRuntimes";
+import { RuntimeMissingError } from "@t3tools/contracts/projectRuntimeState";
+import type { ServerSettings } from "@t3tools/contracts/settings";
 import { hasProjectRuntimes, projectRuntimeRoutes } from "@t3tools/shared/projectRuntimes";
 import * as Clock from "effect/Clock";
 import * as Context from "effect/Context";

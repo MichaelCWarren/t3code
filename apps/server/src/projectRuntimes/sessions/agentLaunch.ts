@@ -1,5 +1,8 @@
 import type { SpawnOptions as ClaudeSpawnOptions } from "@anthropic-ai/claude-agent-sdk";
-import type { ProjectRuntimeConfig, ProjectRuntimeTarget } from "@t3tools/contracts";
+import type {
+  ProjectRuntimeConfig,
+  ProjectRuntimeTarget,
+} from "@t3tools/contracts/projectRuntimes";
 import { RuntimeAgentLaunch } from "@t3tools/provider-core/server/RuntimeAgentLaunch";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import * as Effect from "effect/Effect";
@@ -7,7 +10,8 @@ import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
 import * as Sink from "effect/Sink";
 import * as Stream from "effect/Stream";
-import { ChildProcess, type ChildProcessSpawner } from "effect/process";
+import * as ChildProcess from "effect/process/ChildProcess";
+import type * as ChildProcessSpawner from "effect/process/ChildProcessSpawner";
 import * as CodexErrors from "effect-codex-app-server/errors";
 import type * as CodexClient from "effect-codex-app-server/client";
 import type { spawnClaudeProcessGroup } from "../../orchestration-v2/Adapters/ClaudeAdapter.ts";

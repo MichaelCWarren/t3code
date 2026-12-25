@@ -1,13 +1,12 @@
 import {
+  type AuthEnvironmentScope,
   AuthOrchestrationOperateScope,
   AuthOrchestrationReadScope,
-  ProjectId,
-  RUN_IN_HOST,
-  ThreadId,
-  WS_METHODS,
-  WsRpcGroup,
-} from "@t3tools/contracts";
-import type { AuthEnvironmentScope, OrchestrationV2ThreadShell } from "@t3tools/contracts";
+} from "@t3tools/contracts/auth";
+import type { OrchestrationV2ThreadShell } from "@t3tools/contracts/orchestrationV2";
+import { ProjectId, ThreadId } from "@t3tools/contracts/baseSchemas";
+import { RUN_IN_HOST } from "@t3tools/contracts/projectRuntimes";
+import { WS_METHODS, WsRpcGroup } from "@t3tools/contracts/rpc";
 import { describe, expect, it } from "@effect/vitest";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";

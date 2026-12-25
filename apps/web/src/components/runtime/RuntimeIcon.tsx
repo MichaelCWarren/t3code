@@ -1,4 +1,4 @@
-import type { RuntimeRunState } from "@t3tools/contracts";
+import type { RuntimeRunState } from "@t3tools/contracts/projectRuntimeState";
 import { Box } from "lucide-react";
 import { mSource, msg } from "gt-react";
 

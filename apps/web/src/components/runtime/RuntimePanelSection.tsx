@@ -5,19 +5,17 @@ import {
   isAtomCommandInterrupted,
   squashAtomCommandFailure,
 } from "@t3tools/client-runtime/state/runtime";
+import type { EnvironmentId, ProjectId, ThreadId } from "@t3tools/contracts/baseSchemas";
+import type { RuntimePanelRow, RuntimePanelUpdate } from "@t3tools/contracts/projectRuntimePanels";
 import type {
-  EnvironmentId,
-  ProjectId,
   ProjectRuntimeId,
   ProjectRuntimePanel,
   ProjectRuntimePanelAction,
   ProjectRuntimePathMapEntry,
-  RuntimePanelRow,
-  RuntimePanelUpdate,
-  ThreadId,
-} from "@t3tools/contracts";
-import { Cause } from "effect";
-import { AsyncResult, Atom } from "effect/reactivity";
+} from "@t3tools/contracts/projectRuntimes";
+import * as Cause from "effect/Cause";
+import * as AsyncResult from "effect/reactivity/AsyncResult";
+import * as Atom from "effect/reactivity/Atom";
 import { msg, T, useGT, useMessages } from "gt-react";
 import { useState } from "react";
 

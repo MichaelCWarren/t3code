@@ -1,9 +1,9 @@
+import { invalidProjectRuntimeIds } from "@t3tools/contracts/projectRuntimes";
 import {
-  invalidProjectRuntimeIds,
   ServerSettingsError,
   type ServerSettings,
   type ServerSettingsPatch,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/settings";
 import {
   projectRuntimeExecPlaceholderProblem,
   projectRuntimeHostCommandPlaceholderProblem,

@@ -3,11 +3,11 @@ import * as NodeHttp from "node:http";
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { assert, it } from "@effect/vitest";
+import type { ProjectRuntimeConfig } from "@t3tools/contracts/projectRuntimes";
 import {
   RuntimePathCheckError,
   RuntimeUnavailableError,
-  type ProjectRuntimeConfig,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/projectRuntimeState";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";

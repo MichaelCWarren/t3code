@@ -1,12 +1,10 @@
-import {
-  RUN_IN_HOST,
-  type ContextMenuItem,
-  type KeybindingCommand,
-  type ServerConfig,
-  type ThreadGroup,
-} from "@t3tools/contracts";
-import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/shell";
+import type { ContextMenuItem } from "@t3tools/contracts/ipc";
+import type { KeybindingCommand } from "@t3tools/contracts/keybindings";
+import type { ThreadGroup } from "@t3tools/contracts/orchestrationV2";
+import { RUN_IN_HOST } from "@t3tools/contracts/projectRuntimes";
+import type { ServerConfig } from "@t3tools/contracts/server";
 import type { SnoozePreset } from "@t3tools/client-runtime/state/thread-settled";
+import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/shell";
 import {
   projectRuntimeRoutes,
   projectRuntimeSupportsDriver,

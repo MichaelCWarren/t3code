@@ -1,18 +1,22 @@
+import type { ProjectId } from "@t3tools/contracts/baseSchemas";
+import type {
+  ProjectRuntimeCheckInput,
+  ProjectRuntimeCheckResult,
+  ProjectRuntimeDetectResult,
+} from "@t3tools/contracts/projectRuntimeCheck";
 import {
   RUN_IN_HOST,
+  type ProjectRuntimeCommand,
+  type ProjectRuntimeConfig,
+  type ProjectRuntimeId,
+  type ProjectRuntimeTarget,
+} from "@t3tools/contracts/projectRuntimes";
+import {
   RuntimeCommandError,
   RuntimeNotConfiguredError,
   RuntimePathCheckError,
   RuntimeStartNotApprovedError,
   RuntimeUnavailableError,
-  type ProjectId,
-  type ProjectRuntimeCheckInput,
-  type ProjectRuntimeCheckResult,
-  type ProjectRuntimeCommand,
-  type ProjectRuntimeConfig,
-  type ProjectRuntimeDetectResult,
-  type ProjectRuntimeId,
-  type ProjectRuntimeTarget,
   type RuntimeDropPathResult,
   type RuntimeDropPathsInput,
   type RuntimeError,
@@ -21,8 +25,8 @@ import {
   type RuntimeProjectState,
   type RuntimeRunState,
   type RuntimeStoppedBy,
-  type ServerSettings,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/projectRuntimeState";
+import type { ServerSettings } from "@t3tools/contracts/settings";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import {
   expandProjectRuntimeArgs,
@@ -49,7 +53,7 @@ import * as Semaphore from "effect/Semaphore";
 import * as Stream from "effect/Stream";
 import * as SubscriptionRef from "effect/SubscriptionRef";
 import * as SecureRandom from "effect/crypto/SecureRandom";
-import { HttpServer } from "effect/http";
+import * as HttpServer from "effect/http/HttpServer";
 import * as ServerConfig from "../config.ts";
 import { ServerEnvironment } from "../environment/ServerEnvironment.ts";
 import { mcpHttpEndpoint } from "../mcp/McpSessionRegistry.ts";

@@ -1,6 +1,6 @@
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { assert, describe, it } from "@effect/vitest";
-import type { ProjectRuntimeConfig } from "@t3tools/contracts";
+import type { ProjectRuntimeConfig } from "@t3tools/contracts/projectRuntimes";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import * as NetService from "@t3tools/shared/Net";
 import * as Effect from "effect/Effect";

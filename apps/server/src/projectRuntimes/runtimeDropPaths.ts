@@ -1,9 +1,10 @@
-import { RUNTIME_DROP_COPY_MAX_BYTES, type ProjectRuntimeConfig } from "@t3tools/contracts";
+import type { ProjectRuntimeConfig } from "@t3tools/contracts/projectRuntimes";
+import { RUNTIME_DROP_COPY_MAX_BYTES } from "@t3tools/contracts/projectRuntimeState";
 import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Path from "effect/Path";
-import type { PlatformError } from "effect/PlatformError";
+import type * as PlatformError from "effect/PlatformError";
 import * as SecureRandom from "effect/crypto/SecureRandom";
 import { removeStagedTree } from "../attachmentStore.ts";
 import { ProcessRunner } from "../processRunner.ts";
@@ -98,7 +99,7 @@ export const probeRuntimePaths = Effect.fn("runtimeDropPaths.probe")(
 const sizeWithin = Effect.fn("runtimeDropPaths.size")(function* (
   directory: string,
   budget: number,
-): Effect.fn.Return<number, PlatformError, FileSystem.FileSystem | Path.Path> {
+): Effect.fn.Return<number, PlatformError.PlatformError, FileSystem.FileSystem | Path.Path> {
   const fs = yield* FileSystem.FileSystem;
   const path = yield* Path.Path;
   let total = 0;

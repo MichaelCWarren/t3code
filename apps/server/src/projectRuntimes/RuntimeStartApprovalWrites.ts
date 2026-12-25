@@ -1,11 +1,10 @@
-import {
-  RUN_IN_HOST,
-  type OrchestrationV2Command,
-  type OrchestrationV2ThreadLaunchInput,
-  type ProjectId,
-  type ServerSettings,
-  type ThreadRunIn,
-} from "@t3tools/contracts";
+import type { ProjectId } from "@t3tools/contracts/baseSchemas";
+import type {
+  OrchestrationV2Command,
+  OrchestrationV2ThreadLaunchInput,
+} from "@t3tools/contracts/orchestrationV2";
+import { RUN_IN_HOST, type ThreadRunIn } from "@t3tools/contracts/projectRuntimes";
+import type { ServerSettings } from "@t3tools/contracts/settings";
 import { hasProjectRuntimes } from "@t3tools/shared/projectRuntimes";
 import * as Cause from "effect/Cause";
 import * as Context from "effect/Context";

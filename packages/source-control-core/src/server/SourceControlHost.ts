@@ -1,15 +1,19 @@
 import type {
   GitCommandError,
-  ProjectId,
+  VcsSwitchRefInput,
+  VcsSwitchRefResult,
+} from "@t3tools/contracts/git";
+import type {
   ServerSettings,
   ServerSettingsError,
   ServerSettingsPatch,
+} from "@t3tools/contracts/settings";
+import type {
   VcsError,
   VcsListRemotesResult,
   VcsProcessExitFailureKind,
-  VcsSwitchRefInput,
-  VcsSwitchRefResult,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/vcs";
+import type { ProjectId } from "@t3tools/contracts/baseSchemas";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
 import type * as ChildProcessSpawner from "effect/process/ChildProcessSpawner";

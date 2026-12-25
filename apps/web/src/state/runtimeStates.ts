@@ -1,6 +1,7 @@
-import type { EnvironmentId, RuntimeProjectState } from "@t3tools/contracts";
+import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
+import type { RuntimeProjectState } from "@t3tools/contracts/projectRuntimeState";
 import * as Option from "effect/Option";
-import { Atom } from "effect/reactivity";
+import * as Atom from "effect/reactivity/Atom";
 import { shallow } from "zustand/shallow";
 
 import { environmentServerConfigsAtom } from "./server";

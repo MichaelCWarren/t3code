@@ -1,8 +1,5 @@
-import {
-  OrchestratorMcpFailure,
-  type RuntimeError,
-  type RuntimeProjectState,
-} from "@t3tools/contracts";
+import { OrchestratorMcpFailure } from "@t3tools/contracts/orchestratorMcp";
+import type { RuntimeError, RuntimeProjectState } from "@t3tools/contracts/projectRuntimeState";
 import * as Effect from "effect/Effect";
 import { HostCommands } from "../../../projectRuntimes/HostCommands.ts";
 import { runtimeMissingError } from "../../../projectRuntimes/ProjectRuntimeResolver.ts";

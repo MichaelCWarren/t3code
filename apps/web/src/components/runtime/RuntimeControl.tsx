@@ -1,14 +1,14 @@
 import { useAtomValue } from "@effect/atom-react";
 import { scopeThreadRef } from "@t3tools/client-runtime/environment";
+import type { ThreadId } from "@t3tools/contracts/baseSchemas";
+import type { ScopedProjectRef } from "@t3tools/contracts/environment";
 import {
   ProjectRuntimeId,
   type ProjectRuntimePanel,
-  type RuntimeStoppedBy,
   RUN_IN_HOST,
-  type ScopedProjectRef,
-  type ThreadId,
-} from "@t3tools/contracts";
-import { AsyncResult } from "effect/reactivity";
+} from "@t3tools/contracts/projectRuntimes";
+import type { RuntimeStoppedBy } from "@t3tools/contracts/projectRuntimeState";
+import * as AsyncResult from "effect/reactivity/AsyncResult";
 import { T, useGT, useMessages, Var } from "gt-react";
 import { ChevronDownIcon, LaptopIcon, TriangleAlertIcon } from "lucide-react";
 import { useState } from "react";
