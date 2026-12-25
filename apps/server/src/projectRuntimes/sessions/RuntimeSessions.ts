@@ -1,3 +1,18 @@
+import type {
+  ProjectId,
+  ProviderThreadId,
+  ThreadId,
+  ProviderSessionId,
+} from "@t3tools/contracts/baseSchemas";
+import { PROVIDER_DISPLAY_NAMES } from "@t3tools/contracts/model";
+import type {
+  OrchestrationV2DomainEvent,
+  OrchestrationV2ExecutionNode,
+  OrchestrationV2ProviderThread,
+  OrchestrationV2Run,
+  OrchestrationV2RunAttempt,
+  OrchestrationV2TurnItem,
+} from "@t3tools/contracts/orchestrationV2";
 import {
   PROJECT_RUNTIME_EXEC_FAILED_CODE,
   PROJECT_RUNTIME_MISSING_CODE,
@@ -5,23 +20,11 @@ import {
   PROJECT_RUNTIME_PROVIDER_UNSUPPORTED_CODE,
   PROJECT_RUNTIME_START_FAILED_CODE,
   PROJECT_RUNTIME_START_NOT_APPROVED_CODE,
-  PROVIDER_DISPLAY_NAMES,
-  RuntimeMissingError,
-  type OrchestrationV2DomainEvent,
-  type OrchestrationV2ExecutionNode,
-  type OrchestrationV2ProviderThread,
-  type OrchestrationV2Run,
-  type OrchestrationV2RunAttempt,
-  type OrchestrationV2TurnItem,
-  type ProjectId,
   type ProjectRuntimeConfig,
   type ProjectRuntimeTarget,
-  type ProviderThreadId,
-  type ThreadId,
-  type ProviderDriverKind,
-  type ProviderInstanceId,
-  type ProviderSessionId,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/projectRuntimes";
+import { RuntimeMissingError } from "@t3tools/contracts/projectRuntimeState";
+import type { ProviderDriverKind, ProviderInstanceId } from "@t3tools/contracts/providerInstance";
 import * as IdAllocator from "@t3tools/provider-core/server/IdAllocator";
 import type { ProviderAdapterRuntimePolicy } from "@t3tools/provider-core/server/ProviderAdapter";
 import type { McpProviderSessionConfig } from "@t3tools/provider-core/server/mcpSession";

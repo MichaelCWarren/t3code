@@ -1,15 +1,18 @@
+import { type ProjectId, TurnItemId } from "@t3tools/contracts/baseSchemas";
 import {
   HOST_COMMAND_OUTPUT_TAIL_MAX_BYTES,
-  OrchestratorMcpFailure,
-  type ProjectId,
-  PROJECT_RUNTIME_HOST_COMMAND_DEFAULT_TIMEOUT_SECONDS,
-  RUN_IN_HOST,
-  TurnItemId,
   type OrchestrationV2HostCommandStatus,
   type OrchestrationV2Run,
+} from "@t3tools/contracts/orchestrationV2";
+import {
+  OrchestratorMcpFailure,
   type OrchestratorMcpHostCommandInput,
   type OrchestratorMcpHostCommandResult,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/orchestratorMcp";
+import {
+  PROJECT_RUNTIME_HOST_COMMAND_DEFAULT_TIMEOUT_SECONDS,
+  RUN_IN_HOST,
+} from "@t3tools/contracts/projectRuntimes";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import {
   expandProjectRuntimeArgs,

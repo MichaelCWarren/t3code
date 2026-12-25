@@ -1,9 +1,9 @@
+import type { ProjectRuntimeConfig } from "@t3tools/contracts/projectRuntimes";
 import {
   RuntimeCommandError,
   RuntimeUnavailableError,
-  type ProjectRuntimeConfig,
   type RuntimePathProblem,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/projectRuntimeState";
 import {
   pathMapCovers,
   projectRuntimeExecModes,

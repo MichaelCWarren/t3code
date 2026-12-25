@@ -1,13 +1,8 @@
 import { scopeThreadRef } from "@t3tools/client-runtime/environment";
-import {
-  DEFAULT_CLIENT_SETTINGS,
-  EnvironmentId,
-  ThreadId,
-  type ClientSettings,
-  type DesktopPreviewBridge,
-  type PreviewSessionSnapshot,
-} from "@t3tools/contracts";
-import { PREVIEW_PORT_FORWARD_FAILED_CODE } from "@t3tools/shared/preview";
+import { EnvironmentId, ThreadId } from "@t3tools/contracts/baseSchemas";
+import type { DesktopPreviewBridge } from "@t3tools/contracts/ipc";
+import type { PreviewSessionSnapshot } from "@t3tools/contracts/preview";
+import { DEFAULT_CLIENT_SETTINGS, type ClientSettings } from "@t3tools/contracts/settings";
 import { describe, expect, it, vi } from "vite-plus/test";
 
 import { act, fakeTimers, render } from "../../test/render";
@@ -60,6 +55,7 @@ import {
 import { reconcilePreviewServerSessions, resetPreviewStateForTests } from "~/previewStateStore";
 import { AppAtomRegistryProvider } from "~/rpc/atomRegistry";
 import { ElectronBrowserHost } from "./ElectronBrowserHost";
+import { PREVIEW_PORT_FORWARD_FAILED_CODE } from "@t3tools/shared/preview";
 
 const threadRef = scopeThreadRef(
   EnvironmentId.make("host-webview-order"),

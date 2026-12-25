@@ -2,20 +2,21 @@ import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { assert, it } from "@effect/vitest";
 import {
-  PROJECT_RUNTIME_PRESETS,
   ProjectId,
-  ProviderDriverKind,
-  ProviderInstanceId,
   ProviderSessionId,
   ProviderThreadId,
   ThreadId,
-  RuntimeUnavailableError,
-  type OrchestrationV2DomainEvent,
-  type ProjectRuntimeConfig,
-  type ProjectRuntimeId,
-  type ProjectRuntimeTarget,
-  type ServerSettings,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/baseSchemas";
+import type { OrchestrationV2DomainEvent } from "@t3tools/contracts/orchestrationV2";
+import { PROJECT_RUNTIME_PRESETS } from "@t3tools/contracts/projectRuntimePresets";
+import type {
+  ProjectRuntimeConfig,
+  ProjectRuntimeId,
+  ProjectRuntimeTarget,
+} from "@t3tools/contracts/projectRuntimes";
+import { RuntimeUnavailableError } from "@t3tools/contracts/projectRuntimeState";
+import { ProviderDriverKind, ProviderInstanceId } from "@t3tools/contracts/providerInstance";
+import type { ServerSettings } from "@t3tools/contracts/settings";
 import * as IdAllocator from "@t3tools/provider-core/server/IdAllocator";
 import type { McpProviderSessionConfig } from "@t3tools/provider-core/server/mcpSession";
 import type { DeepPartial } from "@t3tools/shared/Struct";

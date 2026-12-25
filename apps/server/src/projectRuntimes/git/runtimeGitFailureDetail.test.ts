@@ -1,11 +1,13 @@
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { assert, describe, it } from "@effect/vitest";
-import { GitCommandError, ProjectId, RuntimeMissingError } from "@t3tools/contracts";
+import { ProjectId } from "@t3tools/contracts/baseSchemas";
+import { GitCommandError } from "@t3tools/contracts/git";
+import { RuntimeMissingError } from "@t3tools/contracts/projectRuntimeState";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as PlatformError from "effect/PlatformError";
-import { ChildProcessSpawner } from "effect/process";
+import * as ChildProcessSpawner from "effect/process/ChildProcessSpawner";
 import * as ServerConfig from "../../config.ts";
 import { makeGitVcsDriverCore } from "../../vcs/GitVcsDriverCore.ts";
 import { RuntimeGitUnavailableError, runtimeGitFailureDetail } from "./RuntimeGitRouter.ts";

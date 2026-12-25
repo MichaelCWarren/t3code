@@ -1,12 +1,13 @@
+import { ProjectId, ThreadId } from "@t3tools/contracts/baseSchemas";
 import {
-  ProjectId,
   RuntimePanelError,
-  ThreadId,
-  type ProjectRuntimeId,
-  type ProjectRuntimePanelAction,
   type RuntimePanelResult,
   type RuntimePanelRow,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/projectRuntimePanels";
+import type {
+  ProjectRuntimeId,
+  ProjectRuntimePanelAction,
+} from "@t3tools/contracts/projectRuntimes";
 import { describe, expect, it } from "vite-plus/test";
 
 import {

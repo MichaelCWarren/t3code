@@ -2,17 +2,15 @@ import { expect, it } from "@effect/vitest";
 import {
   EnvironmentId,
   MessageId,
-  type OrchestrationV2ThreadProjection,
-  type OrchestrationV2ThreadShell,
   ProjectId,
-  ProviderInstanceId,
   RunId,
   ThreadId,
-} from "@t3tools/contracts";
-import * as Effect from "effect/Effect";
-import * as Layer from "effect/Layer";
-import * as Stream from "effect/Stream";
-import * as SecureRandom from "effect/crypto/SecureRandom";
+} from "@t3tools/contracts/baseSchemas";
+import type {
+  OrchestrationV2ThreadProjection,
+  OrchestrationV2ThreadShell,
+} from "@t3tools/contracts/orchestrationV2";
+import { ProviderInstanceId } from "@t3tools/contracts/providerInstance";
 
 import * as ThreadManagement from "../../../orchestration-v2/ThreadManagementService.ts";
 import * as McpInvocationContext from "../../McpInvocationContext.ts";
@@ -20,6 +18,10 @@ import * as McpToolAccess from "../../McpToolAccess.ts";
 import * as ThreadHandlers from "./handlers.ts";
 import { normalizeAnswerKeys, queueEntry } from "./handlers.ts";
 import { ThreadToolkit } from "./tools.ts";
+import * as Effect from "effect/Effect";
+import * as Layer from "effect/Layer";
+import * as Stream from "effect/Stream";
+import * as SecureRandom from "effect/crypto/SecureRandom";
 
 it("queueEntry cuts queued text at a whole grapheme", () => {
   const runId = RunId.make("run-1");

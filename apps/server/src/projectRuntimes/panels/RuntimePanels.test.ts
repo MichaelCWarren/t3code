@@ -1,14 +1,12 @@
 import { assert, it } from "@effect/vitest";
-import {
-  PROJECT_RUNTIME_PRESETS,
-  ProjectId,
-  ThreadId,
-  type ProjectRuntimeConfig,
-  type ProjectRuntimeId,
-  type RuntimePanelCounts,
-  type RuntimePanelSubscriptionInput,
-  type RuntimePanelUpdate,
-} from "@t3tools/contracts";
+import { ProjectId, ThreadId } from "@t3tools/contracts/baseSchemas";
+import type {
+  RuntimePanelCounts,
+  RuntimePanelSubscriptionInput,
+  RuntimePanelUpdate,
+} from "@t3tools/contracts/projectRuntimePanels";
+import { PROJECT_RUNTIME_PRESETS } from "@t3tools/contracts/projectRuntimePresets";
+import type { ProjectRuntimeConfig, ProjectRuntimeId } from "@t3tools/contracts/projectRuntimes";
 import * as Effect from "effect/Effect";
 import * as Fiber from "effect/Fiber";
 import * as Layer from "effect/Layer";

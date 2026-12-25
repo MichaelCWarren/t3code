@@ -1,13 +1,9 @@
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { expect, it } from "@effect/vitest";
-import {
-  EnvironmentId,
-  ProjectId,
-  type ProjectRuntimeConfig,
-  type RuntimeMode,
-  type RuntimeStoppedBy,
-  ThreadId,
-} from "@t3tools/contracts";
+import { EnvironmentId, ProjectId, ThreadId } from "@t3tools/contracts/baseSchemas";
+import type { ProjectRuntimeConfig } from "@t3tools/contracts/projectRuntimes";
+import type { RuntimeStoppedBy } from "@t3tools/contracts/projectRuntimeState";
+import type { RuntimeMode } from "@t3tools/contracts/providerPolicy";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as ChildProcessSpawner from "effect/process/ChildProcessSpawner";

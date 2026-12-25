@@ -1,8 +1,8 @@
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { it } from "@effect/vitest";
-import { type PreviewEvent, ThreadId } from "@t3tools/contracts";
-import { PREVIEW_PORT_FORWARD_FAILED_CODE } from "@t3tools/shared/preview";
+import { ThreadId } from "@t3tools/contracts/baseSchemas";
+import type { PreviewEvent } from "@t3tools/contracts/preview";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as PubSub from "effect/PubSub";
@@ -11,6 +11,7 @@ import { expect } from "vite-plus/test";
 import * as ServerConfig from "../config.ts";
 import * as PreviewManager from "./Manager.ts";
 import { PreviewPortForward, PreviewPortForwardError } from "./PreviewPortForward.ts";
+import { PREVIEW_PORT_FORWARD_FAILED_CODE } from "@t3tools/shared/preview";
 
 const DRAIN_LIMIT = 100;
 

@@ -1,9 +1,7 @@
 import { Radio as RadioPrimitive } from "@base-ui/react/radio";
-import {
-  PROJECT_RUNTIME_PRESETS,
-  type EnvironmentId,
-  type ProjectRuntimeId,
-} from "@t3tools/contracts";
+import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
+import { PROJECT_RUNTIME_PRESETS } from "@t3tools/contracts/projectRuntimePresets";
+import type { ProjectRuntimeId } from "@t3tools/contracts/projectRuntimes";
 import * as Result from "effect/Result";
 import { CheckIcon } from "lucide-react";
 import { T, useGT, useMessages, Var } from "gt-react";

@@ -1,11 +1,7 @@
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
-import {
-  EventId,
-  ProviderInstanceId,
-  type ProjectId,
-  type ThreadId,
-  type ThreadRunIn,
-} from "@t3tools/contracts";
+import { EventId, type ProjectId, type ThreadId } from "@t3tools/contracts/baseSchemas";
+import type { ThreadRunIn } from "@t3tools/contracts/projectRuntimes";
+import { ProviderInstanceId } from "@t3tools/contracts/providerInstance";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";

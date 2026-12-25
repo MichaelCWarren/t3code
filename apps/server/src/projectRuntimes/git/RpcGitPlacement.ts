@@ -1,10 +1,11 @@
-import { ORCHESTRATION_V2_WS_METHODS, RUN_IN_HOST, WS_METHODS } from "@t3tools/contracts";
-import type {
-  AuthEnvironmentScope,
-  OrchestrationV2ThreadShell,
-  ThreadId,
-  ThreadRunIn,
-} from "@t3tools/contracts";
+import type { AuthEnvironmentScope } from "@t3tools/contracts/auth";
+import type { ThreadId } from "@t3tools/contracts/baseSchemas";
+import {
+  ORCHESTRATION_V2_WS_METHODS,
+  type OrchestrationV2ThreadShell,
+} from "@t3tools/contracts/orchestrationV2";
+import { RUN_IN_HOST, type ThreadRunIn } from "@t3tools/contracts/projectRuntimes";
+import { WS_METHODS } from "@t3tools/contracts/rpc";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as RpcMiddleware from "effect/rpc/RpcMiddleware";

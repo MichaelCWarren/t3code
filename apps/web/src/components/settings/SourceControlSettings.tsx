@@ -5,14 +5,13 @@ import * as Option from "effect/Option";
 import { useState, type ReactNode } from "react";
 import { textDirection } from "../../textDirection";
 import type {
-  EnvironmentId,
-  ProjectId,
   SourceControlDiscoveryResult,
   SourceControlProviderAuth,
   SourceControlProviderDiscoveryItem,
-  VcsDriverKind,
   VcsDiscoveryItem,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/sourceControl";
+import type { VcsDriverKind } from "@t3tools/contracts/vcs";
+import type { EnvironmentId, ProjectId } from "@t3tools/contracts/baseSchemas";
 import { useSettingsScope } from "./SettingsScopeContext";
 import { ProjectDefaultsSettings } from "./ProjectDefaultsSettings";
 import { useLiveRefresh } from "../../hooks/useLiveRefresh";

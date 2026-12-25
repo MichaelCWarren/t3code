@@ -1,6 +1,8 @@
-import { EnvironmentId, RUN_IN_HOST, ThreadId } from "@t3tools/contracts";
+import { EnvironmentId, ThreadId } from "@t3tools/contracts/baseSchemas";
+import { RUN_IN_HOST } from "@t3tools/contracts/projectRuntimes";
 import * as Effect from "effect/Effect";
-import { Atom, AtomRegistry } from "effect/reactivity";
+import * as Atom from "effect/reactivity/Atom";
+import * as AtomRegistry from "effect/reactivity/AtomRegistry";
 import { describe, expect, it, vi } from "vite-plus/test";
 
 import { createVcsStatusRevalidationAtomFamily } from "./vcsStatusRevalidation.ts";

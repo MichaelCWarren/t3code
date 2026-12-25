@@ -1,4 +1,4 @@
-import type { ProjectRuntimeTarget } from "@t3tools/contracts";
+import type { ProjectRuntimeTarget } from "@t3tools/contracts/projectRuntimes";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
 

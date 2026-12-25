@@ -1,10 +1,10 @@
 import { assert, describe, it } from "@effect/vitest";
+import { ProjectId } from "@t3tools/contracts/baseSchemas";
 import {
-  ProjectId,
   ProjectRuntimeId,
   type ProjectRuntimeConfig,
   type ProjectRuntimeTarget,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/projectRuntimes";
 import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
 import * as Exit from "effect/Exit";
@@ -13,7 +13,8 @@ import * as Queue from "effect/Queue";
 import * as Scope from "effect/Scope";
 import * as Sink from "effect/Sink";
 import * as Stream from "effect/Stream";
-import { ChildProcess, ChildProcessSpawner } from "effect/process";
+import * as ChildProcess from "effect/process/ChildProcess";
+import * as ChildProcessSpawner from "effect/process/ChildProcessSpawner";
 import { vi } from "vite-plus/test";
 import type { RuntimeProcessMarker } from "../runtimeExec.ts";
 import { decorate } from "./GitRuntimeSpawner.ts";

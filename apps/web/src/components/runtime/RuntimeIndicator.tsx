@@ -1,4 +1,4 @@
-import type { ScopedProjectRef } from "@t3tools/contracts";
+import type { ScopedProjectRef } from "@t3tools/contracts/environment";
 import { useGT, useMessages } from "gt-react";
 
 import { SharedTooltipTrigger } from "../ui/shared-tooltip";

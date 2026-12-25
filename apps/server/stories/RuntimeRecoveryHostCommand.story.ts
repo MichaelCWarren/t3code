@@ -1,5 +1,5 @@
 import { assert, describe, it } from "@effect/vitest";
-import { type ThreadId, TurnItemId } from "@t3tools/contracts";
+import { type ThreadId, TurnItemId } from "@t3tools/contracts/baseSchemas";
 import * as Effect from "effect/Effect";
 
 import { StepFailed } from "../testkit/story/Report.ts";

@@ -1,8 +1,6 @@
-import {
-  ProjectRuntimeId,
-  type RuntimePathProblem,
-  type ScopedThreadRef,
-} from "@t3tools/contracts";
+import type { ScopedThreadRef } from "@t3tools/contracts/environment";
+import { ProjectRuntimeId } from "@t3tools/contracts/projectRuntimes";
+import type { RuntimePathProblem } from "@t3tools/contracts/projectRuntimeState";
 import { msg, T, useGT, useMessages } from "gt-react";
 import { useState } from "react";
 

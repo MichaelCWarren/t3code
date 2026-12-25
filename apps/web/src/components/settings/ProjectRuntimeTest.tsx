@@ -1,10 +1,7 @@
 import { useAtomValue } from "@effect/atom-react";
-import type {
-  EnvironmentId,
-  ProjectId,
-  ProjectRuntimeCheckResult,
-  ProjectRuntimeId,
-} from "@t3tools/contracts";
+import type { EnvironmentId, ProjectId } from "@t3tools/contracts/baseSchemas";
+import type { ProjectRuntimeCheckResult } from "@t3tools/contracts/projectRuntimeCheck";
+import type { ProjectRuntimeId } from "@t3tools/contracts/projectRuntimes";
 import { CheckIcon, XIcon } from "lucide-react";
 import { T, useGT, useMessages } from "gt-react";
 import { useState } from "react";

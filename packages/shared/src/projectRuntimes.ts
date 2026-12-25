@@ -1,14 +1,14 @@
+import type { OrchestrationV2ProviderFailure } from "@t3tools/contracts/orchestrationV2";
 import {
   PROJECT_RUNTIME_EXEC_FAILED_CODE,
   PROJECT_RUNTIME_PATH_CHECK_FAILED_CODE,
   PROJECT_RUNTIME_START_FAILED_CODE,
   PROJECT_RUNTIME_START_NOT_APPROVED_CODE,
-  type OrchestrationV2ProviderFailure,
   type ProjectRuntimeConfig,
   type ProjectRuntimePanel,
   type ProjectRuntimePathMapEntry,
   type ProjectRuntimeRoutes,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/projectRuntimes";
 import { fileBasename, isPosixAbsolutePath } from "./path.ts";
 
 const PROJECT_RUNTIME_PLACEHOLDERS = [

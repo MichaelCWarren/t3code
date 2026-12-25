@@ -1,11 +1,10 @@
 import {
   CONFIGURED_LOCAL_SERVER_URLS_MAX_ITEMS,
-  PREVIEW_URL_MAX_LENGTH,
-  ProjectId,
-  ThreadId,
   type DiscoveredLocalServer,
-  type ProjectRuntimeId,
-} from "@t3tools/contracts";
+  PREVIEW_URL_MAX_LENGTH,
+} from "@t3tools/contracts/preview";
+import { ProjectId, ThreadId } from "@t3tools/contracts/baseSchemas";
+import type { ProjectRuntimeId } from "@t3tools/contracts/projectRuntimes";
 import { describe, expect, it } from "vite-plus/test";
 
 import {

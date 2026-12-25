@@ -1,8 +1,8 @@
+import type { ProjectRuntimeConfig } from "@t3tools/contracts/projectRuntimes";
 import {
   ProviderInstanceEnvironmentVariableName,
-  type ProjectRuntimeConfig,
   type ResolvedProviderInstanceEnvironment,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/providerInstance";
 import {
   expandProjectRuntimeArgs,
   projectRuntimeExecModes,

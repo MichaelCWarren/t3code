@@ -1,11 +1,7 @@
-import {
-  PROJECT_RUNTIME_PRESETS,
-  ProjectId,
-  ProjectRuntimeId,
-  type ProjectRuntimeTarget,
-  RuntimeStartNotApprovedError,
-  type ThreadId,
-} from "@t3tools/contracts";
+import { ProjectId, type ThreadId } from "@t3tools/contracts/baseSchemas";
+import { PROJECT_RUNTIME_PRESETS } from "@t3tools/contracts/projectRuntimePresets";
+import { ProjectRuntimeId, type ProjectRuntimeTarget } from "@t3tools/contracts/projectRuntimes";
+import { RuntimeStartNotApprovedError } from "@t3tools/contracts/projectRuntimeState";
 import * as Effect from "effect/Effect";
 
 import {

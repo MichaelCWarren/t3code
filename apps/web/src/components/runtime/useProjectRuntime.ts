@@ -1,15 +1,10 @@
 import { useAtomValue } from "@effect/atom-react";
 import { scopeProjectRef } from "@t3tools/client-runtime/environment";
 import type { VcsThread } from "@t3tools/client-runtime/state/vcs";
-import type {
-  EnvironmentId,
-  ProjectRuntimeConfig,
-  RuntimeProjectState,
-  RuntimeStoppedBy,
-  ScopedProjectRef,
-  ScopedThreadRef,
-  ThreadRunIn,
-} from "@t3tools/contracts";
+import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
+import type { ScopedProjectRef, ScopedThreadRef } from "@t3tools/contracts/environment";
+import type { ProjectRuntimeConfig, ThreadRunIn } from "@t3tools/contracts/projectRuntimes";
+import type { RuntimeProjectState, RuntimeStoppedBy } from "@t3tools/contracts/projectRuntimeState";
 
 import { useComposerDraftStore } from "../../composerDraftStore";
 import { useEnvironmentSettings } from "../../hooks/useSettings";

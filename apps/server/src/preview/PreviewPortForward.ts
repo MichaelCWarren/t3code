@@ -1,4 +1,5 @@
-import { RUN_IN_HOST, type ThreadId } from "@t3tools/contracts";
+import type { ThreadId } from "@t3tools/contracts/baseSchemas";
+import { RUN_IN_HOST } from "@t3tools/contracts/projectRuntimes";
 import { isLoopbackHost } from "@t3tools/shared/preview";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";

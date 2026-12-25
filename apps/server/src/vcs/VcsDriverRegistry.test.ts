@@ -5,16 +5,15 @@ import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
 import * as Path from "effect/Path";
-import { ChildProcessSpawner } from "effect/process";
-import { ProjectRuntimeId } from "@t3tools/contracts";
-
-import {
-  GitRuntimeRouterSlot,
-  type GitRuntimeRouter,
-} from "../projectRuntimes/git/RuntimeGitRouter.ts";
+import * as ChildProcessSpawner from "effect/process/ChildProcessSpawner";
 
 import * as VcsProcess from "./VcsProcess.ts";
 import * as VcsDriverRegistry from "./VcsDriverRegistry.ts";
+import { ProjectRuntimeId } from "@t3tools/contracts/projectRuntimes";
+import {
+  type GitRuntimeRouter,
+  GitRuntimeRouterSlot,
+} from "../projectRuntimes/git/RuntimeGitRouter.ts";
 
 const processOutput = (stdout: string): VcsProcess.VcsProcessOutput => ({
   exitCode: ChildProcessSpawner.ExitCode(0),

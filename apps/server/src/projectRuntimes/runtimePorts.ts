@@ -1,4 +1,4 @@
-import { PREVIEW_URL_MAX_LENGTH } from "@t3tools/contracts";
+import { PREVIEW_URL_MAX_LENGTH } from "@t3tools/contracts/preview";
 
 export const MAX_PORTS = 64;
 const BIND_ADDRESSES = new Set(["0.0.0.0", "::", "[::]", "127.0.0.1", "::1", "[::1]", "localhost"]);

@@ -1,24 +1,20 @@
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { assert, it } from "@effect/vitest";
+import { EnvironmentId, ProjectId, ThreadId } from "@t3tools/contracts/baseSchemas";
+import type { OrchestrationV2Command } from "@t3tools/contracts/orchestrationV2";
+import { PROJECT_RUNTIME_PRESETS } from "@t3tools/contracts/projectRuntimePresets";
+import type { ProjectRuntimeConfig, ProjectRuntimeId } from "@t3tools/contracts/projectRuntimes";
 import {
-  EnvironmentId,
-  PROJECT_RUNTIME_PRESETS,
-  ProjectId,
   RUNTIME_DROP_COPY_MAX_BYTES,
   RuntimeCommandError,
   RuntimeMissingError,
   RuntimeStartNotApprovedError,
   RuntimeUnavailableError,
-  ThreadId,
-  type OrchestrationV2Command,
-  type ProjectRuntimeConfig,
-  type ProjectRuntimeId,
   type RuntimeError,
   type RuntimeProjectState,
-  type ServerSettings,
-  type ServerSettingsError,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/projectRuntimeState";
+import type { ServerSettings, ServerSettingsError } from "@t3tools/contracts/settings";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import * as NetService from "@t3tools/shared/Net";
 import * as Deferred from "effect/Deferred";

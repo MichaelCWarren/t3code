@@ -1,4 +1,6 @@
-import { ProjectId, RUN_IN_HOST, ThreadId, WS_METHODS } from "@t3tools/contracts";
+import { ProjectId, ThreadId } from "@t3tools/contracts/baseSchemas";
+import { WS_METHODS } from "@t3tools/contracts/rpc";
+import { RUN_IN_HOST } from "@t3tools/contracts/projectRuntimes";
 import { describe, expect, it } from "@effect/vitest";
 
 import * as Story from "../testkit/story/Story.ts";

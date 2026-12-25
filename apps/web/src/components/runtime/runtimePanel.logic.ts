@@ -1,10 +1,7 @@
+import type { ThreadId } from "@t3tools/contracts/baseSchemas";
+import type { DiscoveredLocalServer } from "@t3tools/contracts/preview";
 import {
   RuntimePanelError,
-  type DiscoveredLocalServer,
-  type ProjectRuntimeConfig,
-  type ProjectRuntimeId,
-  type ProjectRuntimePanelAction,
-  type ProjectRuntimePathMapEntry,
   type RuntimePanelActionInput,
   type RuntimePanelCounts,
   RuntimePanelResult,
@@ -12,15 +9,20 @@ import {
   RuntimePanelState,
   RuntimePanelSubscriptionInput,
   RuntimePanelSummaryItem,
-  type RuntimeProjectState,
-  type ThreadId,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/projectRuntimePanels";
+import type {
+  ProjectRuntimeConfig,
+  ProjectRuntimeId,
+  ProjectRuntimePanelAction,
+  ProjectRuntimePathMapEntry,
+} from "@t3tools/contracts/projectRuntimes";
+import type { RuntimeProjectState } from "@t3tools/contracts/projectRuntimeState";
 import {
   expandProjectRuntimeArgs,
   projectRuntimeById,
   projectRuntimePlaceholderValues,
 } from "@t3tools/shared/projectRuntimes";
-import { Schema } from "effect";
+import * as Schema from "effect/Schema";
 import { mSource, msg } from "gt-react";
 
 import type { MessageResolver } from "../../i18n/messages";

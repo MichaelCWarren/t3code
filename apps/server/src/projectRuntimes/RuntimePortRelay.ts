@@ -1,5 +1,5 @@
 import * as NodeSocketServer from "@effect/platform-node/NodeSocketServer";
-import type { ProjectRuntimeConfig } from "@t3tools/contracts";
+import type { ProjectRuntimeConfig } from "@t3tools/contracts/projectRuntimes";
 import * as NetService from "@t3tools/shared/Net";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";

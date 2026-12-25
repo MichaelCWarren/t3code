@@ -1,11 +1,10 @@
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import {
-  ProjectId,
   SourceControlProviderError,
   SourceControlProviderKind,
-} from "@t3tools/contracts";
-import * as SourceControlHost from "@t3tools/source-control-core/server/SourceControlHost";
+} from "@t3tools/contracts/sourceControl";
+import { ProjectId } from "@t3tools/contracts/baseSchemas";
 import * as TestSourceControlHost from "@t3tools/source-control-testing/TestSourceControlHost";
 import { expect, it } from "@effect/vitest";
 import * as Effect from "effect/Effect";
@@ -20,6 +19,7 @@ import * as SourceControlProviderRegistry from "../sourceControl/SourceControlPr
 import * as VcsDriverRegistry from "../vcs/VcsDriverRegistry.ts";
 import * as VcsProcess from "../vcs/VcsProcess.ts";
 import { resolveThreadTitleLinks } from "./ThreadTitleLinks.ts";
+import * as SourceControlHost from "@t3tools/source-control-core/server/SourceControlHost";
 
 const layerRegistry = (
   resolveLink: SourceControlProviderRegistry.SourceControlProviderRegistry["Service"]["resolveLink"],

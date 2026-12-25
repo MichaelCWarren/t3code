@@ -1,9 +1,9 @@
+import type { ProjectId } from "@t3tools/contracts/baseSchemas";
 import {
   RuntimeNotConfiguredError,
-  type ProjectId,
   type RuntimeProjectState,
   type RuntimeRunState,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/projectRuntimeState";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Stream from "effect/Stream";

@@ -1,7 +1,7 @@
 import {
   PROJECT_RUNTIME_EXEC_FAILED_CODE,
   PROJECT_RUNTIME_PROVIDER_UNSUPPORTED_CODE,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/projectRuntimes";
 import * as Schema from "effect/Schema";
 
 export class RuntimeProviderUnsupportedError extends Schema.TaggedError<RuntimeProviderUnsupportedError>()(

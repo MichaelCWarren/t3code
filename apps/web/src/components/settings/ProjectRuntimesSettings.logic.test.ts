@@ -1,9 +1,9 @@
+import { ProjectId } from "@t3tools/contracts/baseSchemas";
 import {
   PROJECT_RUNTIME_PRESETS,
-  ProjectId,
-  type ProjectRuntimeConfig,
   type ProjectRuntimePreset,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/projectRuntimePresets";
+import type { ProjectRuntimeConfig } from "@t3tools/contracts/projectRuntimes";
 import * as Result from "effect/Result";
 import { describe, expect, it } from "vite-plus/test";
 

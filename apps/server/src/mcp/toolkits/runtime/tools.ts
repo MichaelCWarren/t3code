@@ -1,15 +1,19 @@
+import { ProjectId } from "@t3tools/contracts/baseSchemas";
 import {
   OrchestratorMcpEnvironmentTarget,
   OrchestratorMcpFailure,
   OrchestratorMcpHostCommandInput,
   OrchestratorMcpHostCommandResult,
-  ProjectId,
+} from "@t3tools/contracts/orchestratorMcp";
+import {
   RuntimePathCheckSummary,
   RuntimeRunState,
   RuntimeStoppedBy,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/projectRuntimeState";
 import * as Schema from "effect/Schema";
-import { McpSchema, Tool, Toolkit } from "effect/ai";
+import * as McpSchema from "effect/ai/McpSchema";
+import * as Tool from "effect/ai/Tool";
+import * as Toolkit from "effect/ai/Toolkit";
 import * as McpInvocationContext from "../../McpInvocationContext.ts";
 import * as ThreadManagementService from "../../../orchestration-v2/ThreadManagementService.ts";
 import { HostCommands } from "../../../projectRuntimes/HostCommands.ts";

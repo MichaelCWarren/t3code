@@ -1,15 +1,12 @@
 import { useAtomValue } from "@effect/atom-react";
 import { scopeProjectRef, scopeThreadRef } from "@t3tools/client-runtime/environment";
 import { parseThreadKey, threadKey } from "@t3tools/client-runtime/state/entities";
-import {
-  ProjectRuntimeId,
-  RUN_IN_HOST,
-  type RuntimePanelCounts,
-  type ScopedProjectRef,
-  type ScopedThreadRef,
-  type ThreadId,
-} from "@t3tools/contracts";
-import { AsyncResult, Atom } from "effect/reactivity";
+import type { ThreadId } from "@t3tools/contracts/baseSchemas";
+import type { ScopedProjectRef, ScopedThreadRef } from "@t3tools/contracts/environment";
+import type { RuntimePanelCounts } from "@t3tools/contracts/projectRuntimePanels";
+import { ProjectRuntimeId, RUN_IN_HOST } from "@t3tools/contracts/projectRuntimes";
+import * as AsyncResult from "effect/reactivity/AsyncResult";
+import * as Atom from "effect/reactivity/Atom";
 import { useGT } from "gt-react";
 import { HourglassIcon, PlayIcon } from "lucide-react";
 

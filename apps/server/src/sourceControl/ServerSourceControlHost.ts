@@ -1,4 +1,4 @@
-import type { ServerSettings as ServerSettingsValue } from "@t3tools/contracts";
+import type { ServerSettings as ServerSettingsValue } from "@t3tools/contracts/settings";
 import * as SecretResolver from "@t3tools/secret-provider-core/server/SecretResolver";
 import { mergeProjectSourceControlHosts } from "@t3tools/shared/projectSettings";
 import * as SourceControlHost from "@t3tools/source-control-core/server/SourceControlHost";

@@ -4,7 +4,7 @@ import {
   type RuntimePanelRow,
   type RuntimePanelSection,
   type RuntimePanelSummaryItem,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/projectRuntimePanels";
 import * as Schema from "effect/Schema";
 
 const MAX_SUMMARY_ITEMS = 8;

@@ -4,12 +4,9 @@ import {
   isAtomCommandInterrupted,
   squashAtomCommandFailure,
 } from "@t3tools/client-runtime/state/runtime";
-import {
-  RUN_IN_HOST,
-  type EnvironmentId,
-  type ProjectId,
-  type ScopedThreadRef,
-} from "@t3tools/contracts";
+import type { EnvironmentId, ProjectId } from "@t3tools/contracts/baseSchemas";
+import type { ScopedThreadRef } from "@t3tools/contracts/environment";
+import { RUN_IN_HOST } from "@t3tools/contracts/projectRuntimes";
 import { fileDisplayName } from "@t3tools/shared/path";
 import { getMessages, msg, part, plural, useMessages } from "gt-react";
 

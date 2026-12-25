@@ -2,9 +2,9 @@ import { assert, describe, it } from "@effect/vitest";
 import {
   PROJECT_RUNTIME_PATH_CHECK_FAILED_CODE,
   PROJECT_RUNTIME_START_NOT_APPROVED_CODE,
-  ProviderInstanceId,
-  RuntimePathCheckError,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/projectRuntimes";
+import { RuntimePathCheckError } from "@t3tools/contracts/projectRuntimeState";
+import { ProviderInstanceId } from "@t3tools/contracts/providerInstance";
 import * as IdAllocator from "@t3tools/provider-core/server/IdAllocator";
 
 import { makeRuntime } from "../testkit/story/Runtime.ts";

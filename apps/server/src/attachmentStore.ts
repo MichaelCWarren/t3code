@@ -5,10 +5,10 @@ import * as NodePath from "node:path";
 import * as Effect from "effect/Effect";
 import type * as FileSystem from "effect/FileSystem";
 import * as Option from "effect/Option";
-import type { PlatformError } from "effect/PlatformError";
+import type * as PlatformError from "effect/PlatformError";
 import * as Semaphore from "effect/Semaphore";
 
-import type { ChatAttachment } from "@t3tools/contracts";
+import type { ChatAttachment } from "@t3tools/contracts/chatAttachment";
 import {
   htmlRenderFromToolItem,
   mcpAppFromToolItem,
@@ -246,7 +246,7 @@ export const removeStagedTree = Effect.fn("AttachmentStore.removeStagedTree")(fu
 const addOwnerAccessToFolders = Effect.fn("AttachmentStore.addOwnerAccessToFolders")(function* (
   fileSystem: FileSystem.FileSystem,
   path: string,
-): Effect.fn.Return<void, PlatformError> {
+): Effect.fn.Return<void, PlatformError.PlatformError> {
   const info = yield* fileSystem.lstat(path);
   if (info.type !== "Directory") return;
   yield* fileSystem.chmod(path, info.mode | 0o700);

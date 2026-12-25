@@ -1,11 +1,8 @@
 import * as NodeServices from "@effect/platform-node/NodeServices";
-import {
-  PROJECT_RUNTIME_PRESETS,
-  ProjectId,
-  type ProjectRuntimeConfig,
-  type ProjectRuntimeId,
-  type ServerSettings,
-} from "@t3tools/contracts";
+import { ProjectId } from "@t3tools/contracts/baseSchemas";
+import { PROJECT_RUNTIME_PRESETS } from "@t3tools/contracts/projectRuntimePresets";
+import type { ProjectRuntimeConfig, ProjectRuntimeId } from "@t3tools/contracts/projectRuntimes";
+import type { ServerSettings } from "@t3tools/contracts/settings";
 import { assert, it } from "@effect/vitest";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import { HomeDirectory } from "@t3tools/shared/HostProcess";

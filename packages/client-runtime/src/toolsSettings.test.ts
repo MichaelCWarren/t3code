@@ -1,10 +1,10 @@
 import {
-  ProviderDriverKind,
   suggestMcpServerName,
   type AgentMcpServer,
   type AgentMcpServerSource,
   type McpServerConfig,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/agentTools";
+import { ProviderDriverKind } from "@t3tools/contracts/providerInstance";
 import { describe, expect, it } from "vite-plus/test";
 
 import {

@@ -1,12 +1,10 @@
 import { describe, expect, it } from "vite-plus/test";
 
-import {
-  ProjectId,
-  ProviderInstanceId,
-  RUN_IN_HOST,
-  type ContextMenuItem,
-  type ServerConfig,
-} from "@t3tools/contracts";
+import type { ContextMenuItem } from "@t3tools/contracts/ipc";
+import { ProjectId } from "@t3tools/contracts/baseSchemas";
+import { ProviderInstanceId } from "@t3tools/contracts/providerInstance";
+import { RUN_IN_HOST } from "@t3tools/contracts/projectRuntimes";
+import type { ServerConfig } from "@t3tools/contracts/server";
 
 import {
   buildSidebarThreadMenuItems,

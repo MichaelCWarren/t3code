@@ -1,4 +1,5 @@
-import { RUN_IN_HOST, ThreadId, type ProjectRuntimeConfig } from "@t3tools/contracts";
+import { ThreadId } from "@t3tools/contracts/baseSchemas";
+import { RUN_IN_HOST, type ProjectRuntimeConfig } from "@t3tools/contracts/projectRuntimes";
 import type * as PtyAdapter from "@t3tools/shared/PtyAdapter";
 import { projectRuntimeRoutes, toRuntimePath } from "@t3tools/shared/projectRuntimes";
 import { terminalOutputPlainText } from "@t3tools/shared/terminalOutput";

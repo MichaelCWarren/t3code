@@ -1,15 +1,14 @@
+import { DEFAULT_SERVER_SETTINGS, ServerSettingsError } from "@t3tools/contracts/settings";
 import {
+  type AuthEnvironmentScope,
   AuthProvidersManageScope,
   AuthSettingsWriteScope,
-  EnvironmentId,
-  PROJECT_RUNTIME_PRESETS,
-  ProjectRuntimeId,
-  ServerSettingsError,
-  type AuthEnvironmentScope,
-} from "@t3tools/contracts";
-import { DEFAULT_SERVER_SETTINGS } from "@t3tools/contracts/settings";
+} from "@t3tools/contracts/auth";
+import { EnvironmentId } from "@t3tools/contracts/baseSchemas";
+import { PROJECT_RUNTIME_PRESETS } from "@t3tools/contracts/projectRuntimePresets";
+import { ProjectRuntimeId } from "@t3tools/contracts/projectRuntimes";
 import * as Cause from "effect/Cause";
-import { AsyncResult } from "effect/reactivity";
+import * as AsyncResult from "effect/reactivity/AsyncResult";
 import { expect, it, vi } from "vite-plus/test";
 import { page } from "vite-plus/test/browser";
 
