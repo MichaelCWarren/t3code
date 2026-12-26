@@ -28,11 +28,8 @@ import {
 } from "@t3tools/contracts/orchestrationV2";
 import { ProviderDriverKind, ProviderInstanceId } from "@t3tools/contracts/providerInstance";
 import { WS_METHODS } from "@t3tools/contracts/rpc";
-<<<<<<< HEAD
 import { RUN_IN_HOST } from "@t3tools/contracts/projectRuntimes";
-=======
 import { DEFAULT_CLIENT_SETTINGS } from "@t3tools/contracts/settings";
->>>>>>> refs/upstream-tags/v0.1.19-nightly.20261226.6833^{commit}
 import {
   COMPOSER_CONTEXT_CLIPBOARD_MIME,
   decodeComposerContextFragment,
@@ -252,7 +249,6 @@ it("a first New worktree send reaches launch while Git status is pending", async
   await expect.element(editor).toHaveTextContent("Start without waiting for status");
 });
 
-<<<<<<< HEAD
 it("a first send from a Host draft launches with runIn host", async () => {
   using _environment = installFakeEnvironment([]);
   using launch = holdRpc<OrchestrationV2ThreadLaunchInput>(
@@ -266,7 +262,16 @@ it("a first send from a Host draft launches with runIn host", async () => {
   });
   store.setDraftThreadContext(draftId, { runIn: "host" });
   await using _app = await openApp(`/draft/${draftId}`);
-=======
+  const editor = page.getByTestId("composer-editor");
+  await expect.element(editor).toBeVisible();
+  await expect.element(page.getByText("render", { exact: true }).first()).toBeVisible();
+  await userEvent.click(editor);
+  await insertText("Run this on the host");
+  await userEvent.keyboard("{Enter}");
+  await vi.waitFor(() => expect(launch.calls).toHaveLength(1));
+  expect(launch.calls[0]?.runIn).toBe("host");
+});
+
 it("reports a first send that stopped because the user left, and keeps the draft", async () => {
   using _environment = installFakeEnvironment([]);
   const workspace = Promise.withResolvers<{
@@ -302,17 +307,10 @@ it("reports a first send that stopped because the user left, and keeps the draft
     { envMode: "local", startFromOrigin: false },
     workspace.promise,
   );
->>>>>>> refs/upstream-tags/v0.1.19-nightly.20261226.6833^{commit}
   const editor = page.getByTestId("composer-editor");
   await expect.element(editor).toBeVisible();
   await expect.element(page.getByText("render", { exact: true }).first()).toBeVisible();
   await userEvent.click(editor);
-<<<<<<< HEAD
-  await insertText("Run this on the host");
-  await userEvent.keyboard("{Enter}");
-  await vi.waitFor(() => expect(launch.calls).toHaveLength(1));
-  expect(launch.calls[0]?.runIn).toBe("host");
-=======
   await insertText("send after leaving");
   await userEvent.keyboard("{Enter}");
   await app.router.navigate({ to: `/${ENVIRONMENT_ID}/${other.id}` });
@@ -454,7 +452,6 @@ it("a waiting send follows Auto balance to another machine, but not a project sw
     await expect.element(changedNotice).toBeVisible();
     expect(launchedOn).toEqual([other]);
   }
->>>>>>> refs/upstream-tags/v0.1.19-nightly.20261226.6833^{commit}
 });
 
 it.each(["image only", "text with an image"] as const)(

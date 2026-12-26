@@ -465,36 +465,6 @@ export const layer: Layer.Layer<
       ];
       if (restoreFiles && restoreTargets.length === 0) return yield* invalidTarget();
 
-<<<<<<< HEAD
-      yield* prepareRuntimeSession({
-        runtimeSessions,
-        providerSessions: sessions,
-        policy: resolvedRuntimePolicy,
-        projectId: context.thread.projectId,
-        providerSessionId,
-        threadId: input.threadId,
-        providerThreadId: providerThread.id,
-        throughRunOrdinal: providerThread.lastRunOrdinal ?? 0,
-      });
-      const existingSession =
-        context.providerSession?.id === providerSessionId ? context.providerSession : undefined;
-      const session = yield* sessions.open({
-        threadId: input.threadId,
-        providerSessionId,
-        modelSelection,
-        runtimePolicy: resolvedRuntimePolicy,
-        expectedDriver,
-        ...(existingSession === undefined ? {} : { resumeFromSession: existingSession }),
-        ...(providerThread.nativeThreadRef?.nativeId == null
-          ? {}
-          : { initialNativeThreadId: providerThread.nativeThreadRef.nativeId }),
-        ...(providerThread.nativeMetadata?.itemIdentityVersion === undefined
-          ? {}
-          : {
-              initialProviderItemIdentityVersion: providerThread.nativeMetadata.itemIdentityVersion,
-            }),
-      });
-=======
       // Rolled-back turns remain in audit history but no longer exist in the provider conversation.
       const rolledBackAttemptIds = new Set(context.rolledBackAttemptIds);
       const providerThreadTurns = context.providerTurns.filter(
@@ -507,8 +477,8 @@ export const layer: Layer.Layer<
       const providerNeverStarted =
         providerThread.nativeThreadRef?.nativeId == null && providerThreadTurns.length === 0;
 
-      const modelSelection = context.thread.modelSelection;
-      const existingSession = context.providerSession;
+      const existingSession =
+        context.providerSession?.id === providerSessionId ? context.providerSession : undefined;
       // Non-truncating providers (ACP) discard the native session instead of rewriting it, so
       // rollback never needs to cold-spawn or reload the outgoing process.
       const nonTruncatingProvider =
@@ -517,15 +487,21 @@ export const layer: Layer.Layer<
       let session: ProviderAdapter.ProviderAdapterSessionRuntime | undefined;
       if (nonTruncatingProvider) {
         yield* ensureProviderCanOpen;
-        session = Option.getOrUndefined(yield* sessions.get(providerThread.providerSessionId));
+        session = Option.getOrUndefined(yield* sessions.get(providerSessionId));
       } else {
-        const resolvedRuntimePolicy = yield* runtimePolicy.resolve({
-          thread: context.thread,
-          modelSelection,
+        yield* prepareRuntimeSession({
+          runtimeSessions,
+          providerSessions: sessions,
+          policy: resolvedRuntimePolicy,
+          projectId: context.thread.projectId,
+          providerSessionId,
+          threadId: input.threadId,
+          providerThreadId: providerThread.id,
+          throughRunOrdinal: providerThread.lastRunOrdinal ?? 0,
         });
         session = yield* sessions.open({
           threadId: input.threadId,
-          providerSessionId: providerThread.providerSessionId,
+          providerSessionId,
           modelSelection,
           runtimePolicy: resolvedRuntimePolicy,
           expectedDriver,
@@ -541,7 +517,6 @@ export const layer: Layer.Layer<
               }),
         });
       }
->>>>>>> refs/upstream-tags/v0.1.19-nightly.20261226.6833^{commit}
       if (setAside !== undefined) {
         const { aside } = setAside;
         const recreated = setAside.worktreePath;
@@ -565,7 +540,7 @@ export const layer: Layer.Layer<
           providerThread.nativeMetadata ?? {};
         return {
           providerThread: {
-            ...providerThread,
+            ...sessionProviderThread,
             nativeThreadRef: null,
             nativeConversationHeadRef: null,
             ...(providerThread.nativeMetadata === null ? {} : { nativeMetadata }),
@@ -578,26 +553,16 @@ export const layer: Layer.Layer<
       const endsKeptWork =
         nothingToDiscard && restoreFiles && providerThread.rollbackKeptBackgroundWork === true;
       const snapshot =
-<<<<<<< HEAD
-        runsToRollback.length === 0 || providerNeverStarted
-          ? { providerThread: sessionProviderThread }
-          : yield* session.rollbackThread({
-              providerThread: sessionProviderThread,
-              target: rollbackTarget,
-              providerThreadTurns,
-            });
-=======
         (nothingToDiscard && !endsKeptWork) || providerNeverStarted
-          ? { providerThread }
+          ? { providerThread: sessionProviderThread }
           : session === undefined
             ? clearedNonTruncatingThread()
             : yield* session.rollbackThread({
-                providerThread,
+                providerThread: sessionProviderThread,
                 target: rollbackTarget,
                 providerThreadTurns,
                 restoreFiles,
               });
->>>>>>> refs/upstream-tags/v0.1.19-nightly.20261226.6833^{commit}
       if (restoreFiles) {
         yield* checkpoints.restore({ targets: restoreTargets, scopes: [scope, ...repositories] });
       }

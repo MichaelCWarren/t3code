@@ -44,12 +44,9 @@ const clientLaunchHarness = (input: {
   readonly providers?: readonly ServerProvider[];
   /** Where Settings saves a project's model; the legacy project field stays null. */
   readonly overrideModel?: ModelSelection;
-<<<<<<< HEAD
   readonly overrideScripts?: readonly ProjectScript[];
-=======
   /** The environment's default model, for a project without its own, turned off in the model list. */
   readonly hiddenEnvironmentModel?: ModelSelection;
->>>>>>> refs/upstream-tags/v0.1.19-nightly.20261226.6833^{commit}
   readonly defaultAutoPull?: boolean;
   readonly launched: Array<ThreadLaunch.ThreadLaunchInput>;
   readonly workspaceRoot?: string;

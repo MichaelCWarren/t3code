@@ -21,11 +21,8 @@ import {
 import { userFacingDispatchErrorMessage } from "../orchestration-v2/UserFacingErrors.ts";
 import * as ThreadManagementService from "../orchestration-v2/ThreadManagementService.ts";
 import * as ScheduledTaskService from "../scheduledTasks/ScheduledTaskService.ts";
-<<<<<<< HEAD
 import * as TerminalManager from "../terminal/Manager.ts";
-=======
 import { isUnreachableFolder } from "../workspace/WorkspacePaths.ts";
->>>>>>> refs/upstream-tags/v0.1.19-nightly.20261226.6833^{commit}
 import * as ManagedProjectFolders from "./ManagedProjectFolders.ts";
 import * as ProjectService from "./ProjectService.ts";
 

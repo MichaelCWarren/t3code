@@ -7,11 +7,8 @@ import type {
   VcsStatusSubscriptionInput,
 } from "@t3tools/contracts/git";
 import { WS_METHODS } from "@t3tools/contracts/rpc";
-<<<<<<< HEAD
 import type { ThreadRunIn } from "@t3tools/contracts/projectRuntimes";
-=======
 import type { ServerConfig } from "@t3tools/contracts/server";
->>>>>>> refs/upstream-tags/v0.1.19-nightly.20261226.6833^{commit}
 import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
 import * as Exit from "effect/Exit";

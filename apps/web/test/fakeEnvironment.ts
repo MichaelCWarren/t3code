@@ -630,12 +630,9 @@ export function installFakeEnvironment(
     readonly providers?: ReadonlyArray<unknown>;
     readonly settings?: Record<string, unknown>;
     readonly scratchWorkspaceRoot?: string;
-<<<<<<< HEAD
     readonly capabilities?: Record<string, unknown>;
-=======
     /** Groups the project with its copy on another machine. */
     readonly repositoryIdentity?: OrchestrationProjectShell["repositoryIdentity"];
->>>>>>> refs/upstream-tags/v0.1.19-nightly.20261226.6833^{commit}
   },
 ): Disposable {
   threads = fixtures;

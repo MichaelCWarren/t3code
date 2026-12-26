@@ -7782,28 +7782,13 @@ export const makeGitVcsDriverCore = Effect.fn("makeGitVcsDriverCore")(function* 
           { env },
         ).pipe(scratchGit);
       }
-<<<<<<< HEAD
-      if (!copiedRefreshed) {
-        yield* executeGit(
-          "GitVcsDriver.readUnifiedWorkingTreeReviewDiff.expandSplitIndex",
-          cwd,
-          [...tempIndexConfig, "update-index", "--no-split-index"],
-          { env },
-        ).pipe(scratchGit);
-      }
-=======
->>>>>>> refs/upstream-tags/v0.1.19-nightly.20261226.6833^{commit}
       if (!copiedRefreshed && stamp !== null) {
         // Runs beside the rest of this read for the reads after it, and ends with this read.
         refresh = yield* refreshReviewIndexCopy(cwd, indexPath, stamp).pipe(Effect.forkScoped);
       }
     }
-<<<<<<< HEAD
     const addSparse = yield* gitAtLeast(cwd, 34).pipe(scratchGit);
-=======
-    const addSparse = yield* gitAtLeast(cwd, 34);
     // With core.splitIndex=false this add also writes a standalone index, even from a split copy.
->>>>>>> refs/upstream-tags/v0.1.19-nightly.20261226.6833^{commit}
     const added = yield* executeGit(
       "GitVcsDriver.readUnifiedWorkingTreeReviewDiff.addUntracked",
       cwd,
