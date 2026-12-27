@@ -213,16 +213,12 @@ export const layer: Layer.Layer<
             }),
           ],
           { concurrency: 2 },
-<<<<<<< HEAD
         ).pipe(withThreadGitPlacement(context.thread));
-=======
-        );
       const captured = [
         checkpoint,
         ...repositoryCaptures.flat().map((capture) => capture.checkpoint),
       ];
       const tooLarge = (yield* Effect.forEach(captured, checkpoints.hitSizeLimit)).includes(true);
->>>>>>> refs/upstream-tags/v0.1.19-nightly.20261227.6885^{commit}
       const commandId = CommandId.make(`command:effect:checkpoint.capture:${run.id}`);
       const checkpointEvent = (payload: OrchestrationV2Checkpoint) =>
         Effect.map(ids.allocate.event({ threadId: input.threadId, commandId }), (id) => ({

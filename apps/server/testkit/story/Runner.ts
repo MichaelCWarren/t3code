@@ -507,12 +507,8 @@ const run = Effect.fn("Story.run")(function* (
     if (pending.length > 0) {
       problems.push(`unanswered provider calls: ${pending.map(Calls.describeCall).join(", ")}`);
     }
-<<<<<<< HEAD
-    const failed = (yield* sql<{
-      readonly effect_id: string;
-=======
     const failedEffects = yield* sql<{
->>>>>>> refs/upstream-tags/v0.1.19-nightly.20261227.6885^{commit}
+      readonly effect_id: string;
       readonly effect_type: string;
       readonly status: string;
       readonly attempt_count: number;
@@ -522,12 +518,11 @@ const run = Effect.fn("Story.run")(function* (
       FROM orchestration_v2_effect_outbox
       WHERE status = 'failed'
          OR (status != 'cancelled' AND attempt_count > 0 AND last_error IS NOT NULL)
-<<<<<<< HEAD
-    `.pipe(Effect.orDie)).filter((row) => !acknowledgedEffects.has(row.effect_id));
-=======
     `.pipe(Effect.orDie);
-    const failed = failedEffects.filter((row) => !expectedFailedEffects.includes(row.effect_type));
->>>>>>> refs/upstream-tags/v0.1.19-nightly.20261227.6885^{commit}
+    const failed = failedEffects.filter(
+      (row) =>
+        !expectedFailedEffects.includes(row.effect_type) && !acknowledgedEffects.has(row.effect_id),
+    );
     if (failed.length > 0) {
       problems.push(
         `failed outbox effects: ${failed

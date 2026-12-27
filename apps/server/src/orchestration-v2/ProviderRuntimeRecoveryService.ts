@@ -37,16 +37,12 @@ import {
   restartContinuationRun,
   restartStopRequested,
 } from "./RestartContinuation.ts";
-<<<<<<< HEAD
 import { cancelBlockingItem } from "./blockingTurnItems.ts";
-import { isBufferedProviderNotification, isUnreadSteer } from "./NotificationMailbox.ts";
-=======
 import {
   isBufferedProviderNotification,
   isDelegatedResultItem,
   isUnreadSteer,
 } from "./NotificationMailbox.ts";
->>>>>>> refs/upstream-tags/v0.1.19-nightly.20261227.6885^{commit}
 import { queuedRunsInDeliveryOrder } from "./QueuedRunOrder.ts";
 import {
   endOrphanedNativeSubagent,
