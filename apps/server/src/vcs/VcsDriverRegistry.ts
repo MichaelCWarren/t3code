@@ -195,7 +195,8 @@ const make = Effect.gen(function* () {
       const cached = yield* Cache.get(detectionCache, key);
       if (cached === null) return null;
       if (cached.handle === null) {
-        if (yield* hasNoGitEntry(input.cwd)) return null;
+        // A negative read on the host must not hide a runtime's failure, so only host reads reuse it.
+        if (!(yield* runsGitInRuntime(input.cwd)) && (yield* hasNoGitEntry(input.cwd))) return null;
       } else {
         const disk = yield* readDiskState(input.cwd, cached.handle.repository);
         if (

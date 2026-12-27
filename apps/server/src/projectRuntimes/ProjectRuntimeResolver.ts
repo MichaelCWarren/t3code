@@ -183,11 +183,20 @@ const make = Effect.gen(function* () {
       : ({ kind: "runtime", source: "auto", ...detected } as const);
   });
 
+  // A timed-out read leaves the file unknown; resolving without it is the best answer available.
+  const loadProjectFile = (workspaceRoot: string) =>
+    projectFileLoader
+      .load(workspaceRoot)
+      .pipe(
+        Effect.map(Option.getOrNull),
+        Effect.catchTags({ T3ProjectFileLoadError: () => Effect.succeed(null) }),
+      );
+
   const resolve: ProjectRuntimeResolver["Service"]["resolve"] = Effect.fn(
     "ProjectRuntimeResolver.resolve",
   )(function* (input) {
     const settings = yield* settingsService.getSettings.pipe(Effect.orDie);
-    const projectFile = Option.getOrNull(yield* projectFileLoader.load(input.workspaceRoot));
+    const projectFile = yield* loadProjectFile(input.workspaceRoot);
     return yield* resolveWith(settings, projectFile, input);
   });
 
@@ -201,9 +210,9 @@ const make = Effect.gen(function* () {
     yield* Effect.forEach(
       roots,
       (root) =>
-        projectFileLoader.load(root).pipe(
+        loadProjectFile(root).pipe(
           Effect.map((loaded) => {
-            files.set(root, Option.getOrNull(loaded));
+            files.set(root, loaded);
           }),
         ),
       { concurrency: 4, discard: true },

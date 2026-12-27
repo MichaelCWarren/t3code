@@ -81,7 +81,7 @@ export function useReviewSections(input: {
   );
   const { canReadFiles } = fileAccess;
   const { selectedThreadCwd } = useSelectedThreadWorktree();
-  const { selectedThreadDetailRef, selectedThreadProject } = useThreadSelection();
+  const { selectedThread, selectedThreadDetailRef, selectedThreadProject } = useThreadSelection();
   const checkpointSummaries = useAtomValue(
     selectedThreadDetailRef === null
       ? NO_CHECKPOINT_SUMMARIES_ATOM
@@ -104,7 +104,7 @@ export function useReviewSections(input: {
       ? vcsEnvironment.status({
           environmentId,
           input: { cwd: selectedThreadCwd },
-          thread: selectedThread?.projection.thread,
+          ...(selectedThread === null ? {} : { thread: selectedThread }),
         })
       : null,
   );
