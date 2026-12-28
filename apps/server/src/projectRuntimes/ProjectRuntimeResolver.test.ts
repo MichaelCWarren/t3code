@@ -332,3 +332,49 @@ it.effect("resolveAll loads each project folder's t3.json once", () =>
     Effect.provide(countingLayerFor({ runtimes: { [runtimeId("dev")]: dev } })),
   ),
 );
+
+const timedOutLayerFor = (overrides: DeepPartial<ServerSettings>) =>
+  layer.pipe(
+    Layer.provideMerge(ServerSettingsService.layerTest(overrides)),
+    Layer.provideMerge(
+      Layer.succeed(
+        T3ProjectFileLoaderModule.T3ProjectFileLoader,
+        T3ProjectFileLoaderModule.T3ProjectFileLoader.of({
+          load: (workspaceRoot) =>
+            Effect.fail(
+              new T3ProjectFileLoaderModule.T3ProjectFileLoadError({
+                operation: "read",
+                workspaceRoot,
+                filePath: `${workspaceRoot}/t3.json`,
+                cause: new Error("timed out"),
+              }),
+            ),
+        }),
+      ),
+    ),
+    Layer.provideMerge(NodeServices.layer),
+  );
+
+it.effect("a t3.json read that times out never falls back to the host", () =>
+  Effect.gen(function* () {
+    const { workspaceRoot, home } = yield* setup;
+    const resolution = yield* resolveIn(workspaceRoot, home);
+    assert.equal(resolution.kind, "missing");
+    if (resolution.kind === "missing") assert.equal(resolution.reason, "project-file-timeout");
+  }).pipe(
+    Effect.scoped,
+    Effect.provide(timedOutLayerFor({ runtimes: { [runtimeId("dev")]: dev } })),
+  ),
+);
+
+it.effect("a chosen Run in setting doesn't need t3.json to be readable", () =>
+  Effect.gen(function* () {
+    const { workspaceRoot, home } = yield* setup;
+    assert.equal((yield* resolveIn(workspaceRoot, home)).kind, "runtime");
+  }).pipe(
+    Effect.scoped,
+    Effect.provide(
+      timedOutLayerFor({ runIn: runtimeId("dev"), runtimes: { [runtimeId("dev")]: dev } }),
+    ),
+  ),
+);

@@ -46,7 +46,7 @@ export type ProjectRuntimeResolution =
       readonly kind: "missing";
       readonly runtimeId: string;
       readonly from: "t3.json" | "settings";
-      readonly reason: "not-configured" | "windows-host";
+      readonly reason: "not-configured" | "windows-host" | "project-file-timeout";
     };
 
 export const runtimeMissingError = (
@@ -59,6 +59,8 @@ export const runtimeMissingError = (
     from: resolution.from,
     reason: resolution.reason,
   });
+
+type LoadedProjectFile = T3ProjectFile | "timed-out" | null;
 
 interface ResolveInput {
   readonly projectId: ProjectId | null;
@@ -137,13 +139,24 @@ const make = Effect.gen(function* () {
 
   const resolveWith = Effect.fn("ProjectRuntimeResolver.resolveWith")(function* (
     settings: ServerSettings,
-    projectFile: T3ProjectFile | null,
+    projectFile: LoadedProjectFile,
     { projectId, workspaceRoot }: ResolveInput,
   ) {
+    const setting = resolveProjectSettings(settings, projectId).settings.runIn;
+    const timedOut = projectFile === "timed-out";
+    // The file may name a runtime, so guessing here could run the project on the host.
+    if (timedOut && setting === null && hasProjectRuntimes(settings.runtimes)) {
+      return {
+        kind: "missing",
+        runtimeId: RUN_IN_AUTO,
+        from: "t3.json",
+        reason: "project-file-timeout",
+      } as const;
+    }
     const { value: runIn, source } = resolveProjectFileBackedSetting(
       "runIn",
-      resolveProjectSettings(settings, projectId).settings.runIn,
-      projectFile,
+      setting,
+      timedOut ? null : projectFile,
     );
     const from = source === "t3.json" ? "t3.json" : "settings";
     const runtimes = settings.runtimes ?? {};
@@ -183,11 +196,19 @@ const make = Effect.gen(function* () {
       : ({ kind: "runtime", source: "auto", ...detected } as const);
   });
 
+  const loadProjectFile = (workspaceRoot: string): Effect.Effect<LoadedProjectFile> =>
+    projectFileLoader
+      .load(workspaceRoot)
+      .pipe(
+        Effect.map(Option.getOrNull),
+        Effect.catchTags({ T3ProjectFileLoadError: () => Effect.succeed("timed-out" as const) }),
+      );
+
   const resolve: ProjectRuntimeResolver["Service"]["resolve"] = Effect.fn(
     "ProjectRuntimeResolver.resolve",
   )(function* (input) {
     const settings = yield* settingsService.getSettings.pipe(Effect.orDie);
-    const projectFile = Option.getOrNull(yield* projectFileLoader.load(input.workspaceRoot));
+    const projectFile = yield* loadProjectFile(input.workspaceRoot);
     return yield* resolveWith(settings, projectFile, input);
   });
 
@@ -197,13 +218,13 @@ const make = Effect.gen(function* () {
     if (inputs.length === 0) return [];
     const settings = yield* settingsService.getSettings.pipe(Effect.orDie);
     const roots = [...new Set(inputs.map((input) => input.workspaceRoot))];
-    const files = new Map<string, T3ProjectFile | null>();
+    const files = new Map<string, LoadedProjectFile>();
     yield* Effect.forEach(
       roots,
       (root) =>
-        projectFileLoader.load(root).pipe(
+        loadProjectFile(root).pipe(
           Effect.map((loaded) => {
-            files.set(root, Option.getOrNull(loaded));
+            files.set(root, loaded);
           }),
         ),
       { concurrency: 4, discard: true },
