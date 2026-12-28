@@ -620,7 +620,6 @@ const readHostPlace = Effect.fn("AgentMcpServers.readHostPlace")(function* (
   providerInstances: ProviderInstanceConfigMap,
 ) {
   const home = yield* HostProcess.HomeDirectory;
-<<<<<<< HEAD
   const files: Array<AgentConfigText> = [];
   for (const config of yield* configFiles(providerInstances)) {
     const text = yield* fs.readFileString(config.path).pipe(Effect.option);
@@ -630,7 +629,9 @@ const readHostPlace = Effect.fn("AgentMcpServers.readHostPlace")(function* (
 });
 
 function tilde(home: string, file: string) {
-  return file === home || file.startsWith(`${home}/`) ? `~${file.slice(home.length)}` : file;
+  const relative = workspaceRelativeFilePath(file, home);
+  if (relative === null) return file;
+  return relative === "." ? "~" : `~/${relative}`;
 }
 
 function foundIn(config: AgentConfigText): ReadonlyArray<FoundMcpServer> {
@@ -645,13 +646,6 @@ function foundIn(config: AgentConfigText): ReadonlyArray<FoundMcpServer> {
 export function mergeAgentMcpServers(
   places: ReadonlyArray<AgentConfigPlace>,
 ): ReadonlyArray<AgentMcpServer> {
-=======
-  const tilde = (file: string) => {
-    const relative = workspaceRelativeFilePath(file, home);
-    if (relative === null) return file;
-    return relative === "." ? "~" : `~/${relative}`;
-  };
->>>>>>> refs/upstream-tags/v0.1.19-nightly.20261228.6939^{commit}
   const merged = new Map<
     string,
     {

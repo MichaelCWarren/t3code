@@ -462,6 +462,7 @@ export const makePiRpcConnection = Effect.fnUntraced(function* (options: PiRpcSp
 
   const stderrFiber = yield* child.stderr.pipe(
     Stream.decodeText(),
+    Stream.map((chunk) => (runtime === undefined ? chunk : runtime.readStderr(chunk))),
     Stream.runForEach((chunk) =>
       Effect.suspend(() => {
         stderrDiagnostic.push(chunk);
@@ -472,6 +473,7 @@ export const makePiRpcConnection = Effect.fnUntraced(function* (options: PiRpcSp
       }),
     ),
     Effect.ignore,
+    Effect.ensuring(Deferred.succeed(stderrDone, undefined)),
     Effect.forkIn(scope),
   );
 
@@ -509,34 +511,6 @@ export const makePiRpcConnection = Effect.fnUntraced(function* (options: PiRpcSp
       onSuccess: Effect.fnUntraced(function* () {
         // Claim stdout-close diagnosis before waiting so broken stdin cannot replace the exit error.
         diagnosingStdoutClose = true;
-<<<<<<< HEAD
-        const polled = yield* Deferred.poll(exitDeferred);
-        const maybeExitCode = Option.isSome(polled)
-          ? yield* polled.value.pipe(
-              Effect.asSome,
-              Effect.orElseSucceed(() => Option.none<number>()),
-            )
-          : yield* Deferred.await(exitDeferred).pipe(
-              Effect.timeoutOption(Duration.millis(250)),
-              // Stdout-close waits need wall time; TestClock would strand Stop-with-restart without an exit.
-              Effect.provideService(Clock.Clock, Clock.Clock.defaultValue()),
-              Effect.orElseSucceed(() => Option.none<number>()),
-            );
-        const exitCode = Option.getOrUndefined(maybeExitCode);
-        const runtimeFailure =
-          runtime === undefined
-            ? undefined
-            : yield* Deferred.await(stderrDone).pipe(
-                Effect.timeoutOption(RUNTIME_STDERR_DRAIN),
-                Effect.provideService(Clock.Clock, Clock.Clock.defaultValue()),
-                Effect.andThen(runtime.exitFailure(exitCode ?? null)),
-              );
-        return yield* failTransport(
-          new PiRpcError({
-            operation: "read",
-            detail: runtimeFailure?.message ?? describePiStdoutClosure(exitCode),
-            ...(runtimeFailure === undefined ? {} : { cause: runtimeFailure }),
-=======
         // An extension can inherit stderr. Share the wall-clock deadline with the
         // exit wait and keep the exit code even if the pipe never closes.
         let exitCode: number | undefined;
@@ -549,12 +523,20 @@ export const makePiRpcConnection = Effect.fnUntraced(function* (options: PiRpcSp
           Effect.timeoutOption(STDOUT_CLOSE_DIAGNOSIS_TIMEOUT),
           Effect.provideService(Clock.Clock, Clock.Clock.defaultValue()),
         );
+        const runtimeFailure =
+          runtime === undefined
+            ? undefined
+            : yield* Deferred.await(stderrDone).pipe(
+                Effect.timeoutOption(RUNTIME_STDERR_DRAIN),
+                Effect.provideService(Clock.Clock, Clock.Clock.defaultValue()),
+                Effect.andThen(runtime.exitFailure(exitCode ?? null)),
+              );
         return yield* failTransport(
           new PiRpcError({
             operation: "read",
-            detail: describePiStdoutClosure(exitCode),
+            detail: runtimeFailure?.message ?? describePiStdoutClosure(exitCode),
             exitHint: exitCode ? stderrDiagnostic.finish() : undefined,
->>>>>>> refs/upstream-tags/v0.1.19-nightly.20261228.6939^{commit}
+            ...(runtimeFailure === undefined ? {} : { cause: runtimeFailure }),
           }),
         );
       }),
@@ -562,23 +544,6 @@ export const makePiRpcConnection = Effect.fnUntraced(function* (options: PiRpcSp
     Effect.forkIn(scope),
   );
 
-<<<<<<< HEAD
-  yield* child.stderr.pipe(
-    Stream.decodeText(),
-    Stream.map((chunk) => (runtime === undefined ? chunk : runtime.readStderr(chunk))),
-    Stream.runForEach((chunk) =>
-      chunk.trim().length === 0
-        ? Effect.void
-        : // Log stderr length only; unbounded text may contain credentials or prompts.
-          Effect.logDebug("pi stderr", { stderrLength: chunk.length }),
-    ),
-    Effect.ignore,
-    Effect.ensuring(Deferred.succeed(stderrDone, undefined)),
-    Effect.forkIn(scope),
-  );
-
-=======
->>>>>>> refs/upstream-tags/v0.1.19-nightly.20261228.6939^{commit}
   // Start the reader first so stdout-close diagnosis can win over broken-pipe stdin.
   yield* Stream.fromQueue(outgoing).pipe(
     Stream.run(child.stdin),
