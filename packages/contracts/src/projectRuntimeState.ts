@@ -79,7 +79,9 @@ export class RuntimeMissingError extends Schema.TaggedError<RuntimeMissingError>
     projectId: ProjectId,
     runtimeId: Schema.String,
     from: Schema.optional(Schema.Literals(["t3.json", "settings"])),
-    reason: Schema.optional(Schema.Literals(["not-configured", "windows-host"])),
+    reason: Schema.optional(
+      Schema.Literals(["not-configured", "windows-host", "project-file-timeout"]),
+    ),
   },
 ) {
   /** A getter, not a field, so the wire shape is unchanged. */
@@ -91,6 +93,9 @@ export class RuntimeMissingError extends Schema.TaggedError<RuntimeMissingError>
     const fromFile = this.from === "t3.json";
     if (this.reason === "windows-host") {
       return `This project is set to run in "${this.runtimeId}"${fromFile ? " by its t3.json" : ""}, but runtimes don't work when the T3 Code server runs on Windows. Set Run in to Host.`;
+    }
+    if (this.reason === "project-file-timeout") {
+      return "T3 Code couldn't read this project's t3.json in time, so it doesn't know where this project runs. Try again, or choose Run in for this project in Settings.";
     }
     const subject = fromFile
       ? `This project's t3.json sets Run in to "${this.runtimeId}"`
