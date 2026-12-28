@@ -22,6 +22,7 @@ import {
 import { expandHomeVariable } from "@t3tools/provider-core/server/pathExpansion";
 import { isRuntimeOnlyAgentMcpServer } from "@t3tools/shared/agentTools";
 import * as HostProcess from "@t3tools/shared/HostProcess";
+import { workspaceRelativeFilePath } from "@t3tools/shared/path";
 import * as Context from "effect/Context";
 import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
@@ -628,7 +629,9 @@ const readHostPlace = Effect.fn("AgentMcpServers.readHostPlace")(function* (
 });
 
 function tilde(home: string, file: string) {
-  return file === home || file.startsWith(`${home}/`) ? `~${file.slice(home.length)}` : file;
+  const relative = workspaceRelativeFilePath(file, home);
+  if (relative === null) return file;
+  return relative === "." ? "~" : `~/${relative}`;
 }
 
 function foundIn(config: AgentConfigText): ReadonlyArray<FoundMcpServer> {
