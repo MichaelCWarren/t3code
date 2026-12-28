@@ -2,6 +2,8 @@
 
 import * as NodeRuntime from "@effect/platform-node/NodeRuntime";
 import * as NodeServices from "@effect/platform-node/NodeServices";
+import * as Config from "effect/Config";
+import * as Console from "effect/Console";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Schema from "effect/Schema";
@@ -9,10 +11,6 @@ import * as String from "effect/String";
 import * as Command from "effect/cli/Command";
 import * as Flag from "effect/cli/Flag";
 
-import {
-  resolveNightlyReleaseMetadata,
-  writeNightlyReleaseOutput,
-} from "../resolve-nightly-release.ts";
 import { isNewer, newestNightlyTag, type NightlyParts } from "./select-upstream-tag.ts";
 
 const ShaSchema = Schema.String.check(Schema.isPattern(/^[0-9a-f]{40}$/i));
@@ -27,6 +25,18 @@ export class NoUpstreamNightlyTagError extends Schema.TaggedError<NoUpstreamNigh
     return `No upstream nightly tag is an ancestor of ${this.sha}.`;
   }
 }
+
+const forkReleaseMetadata = (baseVersion: string, date: string, run: number, sha: string) => {
+  const shortSha = sha.slice(0, 12);
+  const version = `${baseVersion}-nightly.${date}.${run}`;
+  return {
+    baseVersion,
+    version,
+    tag: `v${version}`,
+    name: `T3 Code Nightly ${version} (${shortSha})`,
+    shortSha,
+  };
+};
 
 const withRun = ([major, minor, patch, date]: NightlyParts, run: number): NightlyParts => [
   major,
@@ -53,13 +63,32 @@ export const resolveForkVersion = Effect.fn("resolveForkVersion")(function* (inp
   const [major, minor, patch, date, run] =
     bumped && isNewer(bumped, fromUpstream) ? bumped : fromUpstream;
 
-  return resolveNightlyReleaseMetadata(`${major}.${minor}.${patch}`, `${date}`, run, input.sha);
+  return forkReleaseMetadata(`${major}.${minor}.${patch}`, `${date}`, run, input.sha);
 });
 
 const readTagFile = Effect.fn("readTagFile")(function* (path: string) {
   const fs = yield* FileSystem.FileSystem;
   const contents = yield* fs.readFileString(path);
   return contents.split(/\r?\n/).map(String.trim);
+});
+
+const writeReleaseOutput = Effect.fn("writeReleaseOutput")(function* (
+  metadata: ReturnType<typeof forkReleaseMetadata>,
+  githubOutput: boolean,
+) {
+  const lines = [
+    `base_version=${metadata.baseVersion}`,
+    `version=${metadata.version}`,
+    `tag=${metadata.tag}`,
+    `name=${metadata.name}`,
+    `short_sha=${metadata.shortSha}`,
+  ].join("\n");
+  if (!githubOutput) {
+    return yield* Console.log(lines);
+  }
+  const fs = yield* FileSystem.FileSystem;
+  const outputPath = yield* Config.NonEmptyString("GITHUB_OUTPUT");
+  yield* fs.writeFileString(outputPath, `${lines}\n`, { flag: "a" });
 });
 
 const command = Command.make(
@@ -85,7 +114,7 @@ const command = Command.make(
       const upstreamTags = yield* readTagFile(upstreamTagsFile);
       const forkTags = yield* readTagFile(forkTagsFile);
       const metadata = yield* resolveForkVersion({ upstreamTags, forkTags, sha });
-      yield* writeNightlyReleaseOutput(metadata, githubOutput);
+      yield* writeReleaseOutput(metadata, githubOutput);
     }),
 ).pipe(Command.withDescription("Resolve the version for a fork nightly release."));
 
