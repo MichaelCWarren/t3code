@@ -22,6 +22,7 @@ import {
 import { expandHomeVariable } from "@t3tools/provider-core/server/pathExpansion";
 import { isRuntimeOnlyAgentMcpServer } from "@t3tools/shared/agentTools";
 import * as HostProcess from "@t3tools/shared/HostProcess";
+import { workspaceRelativeFilePath } from "@t3tools/shared/path";
 import * as Context from "effect/Context";
 import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
@@ -619,6 +620,7 @@ const readHostPlace = Effect.fn("AgentMcpServers.readHostPlace")(function* (
   providerInstances: ProviderInstanceConfigMap,
 ) {
   const home = yield* HostProcess.HomeDirectory;
+<<<<<<< HEAD
   const files: Array<AgentConfigText> = [];
   for (const config of yield* configFiles(providerInstances)) {
     const text = yield* fs.readFileString(config.path).pipe(Effect.option);
@@ -643,6 +645,13 @@ function foundIn(config: AgentConfigText): ReadonlyArray<FoundMcpServer> {
 export function mergeAgentMcpServers(
   places: ReadonlyArray<AgentConfigPlace>,
 ): ReadonlyArray<AgentMcpServer> {
+=======
+  const tilde = (file: string) => {
+    const relative = workspaceRelativeFilePath(file, home);
+    if (relative === null) return file;
+    return relative === "." ? "~" : `~/${relative}`;
+  };
+>>>>>>> refs/upstream-tags/v0.1.19-nightly.20261228.6939^{commit}
   const merged = new Map<
     string,
     {
