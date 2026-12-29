@@ -258,11 +258,13 @@ export const make = Effect.gen(function* () {
     });
     // A watcher follows the original directory when another one takes its place at the same path.
     for (const variant of WorkspaceSearchIndex.WORKSPACE_SEARCH_INDEX_VARIANTS) {
-      const key = WorkspaceSearchIndex.workspaceSearchIndexKey(root, variant);
-      const previous = searches.get(key);
-      if (previous && previous.identity !== identity) {
-        searches.delete(key);
-        yield* workspaceSearchIndexes.invalidate(key);
+      for (const placedOnHost of [false, true]) {
+        const key = WorkspaceSearchIndex.workspaceSearchIndexKey(root, variant, placedOnHost);
+        const previous = searches.get(key);
+        if (previous && previous.identity !== identity) {
+          searches.delete(key);
+          yield* workspaceSearchIndexes.invalidate(key);
+        }
       }
     }
     if (searching) {
@@ -271,7 +273,8 @@ export const make = Effect.gen(function* () {
       for (const [key, search] of searches) {
         if (now - search.at >= 2 * indexIdleMillis) searches.delete(key);
       }
-      searches.set(WorkspaceSearchIndex.workspaceSearchIndexKey(root, searching), {
+      const onHost = yield* GitOnHost;
+      searches.set(WorkspaceSearchIndex.workspaceSearchIndexKey(root, searching, onHost), {
         at: now,
         identity,
       });
@@ -419,12 +422,7 @@ export const make = Effect.gen(function* () {
     function* (input) {
       const normalizedCwd = yield* normalizeWorkspaceRoot(input.cwd, "paths");
       const normalizedQuery = input.query.trim().replace(PATH_QUERY_PREFIX_PATTERN, "");
-<<<<<<< HEAD
       const indexKey = yield* placedIndexKey(normalizedCwd, "paths");
-      markSearched(indexKey, yield* Clock.currentTimeMillis);
-=======
-      const indexKey = WorkspaceSearchIndex.workspaceSearchIndexKey(normalizedCwd, "paths");
->>>>>>> refs/upstream-tags/v0.1.19-nightly.20261229.6978^{commit}
       const result = yield* Effect.gen(function* () {
         const searchIndex = yield* WorkspaceSearchIndex.WorkspaceSearchIndex;
         return yield* searchIndex.search(normalizedQuery, input.limit, input.kind, input.imageOnly);
@@ -543,14 +541,8 @@ export const make = Effect.gen(function* () {
   const searchContents: WorkspaceEntries["Service"]["searchContents"] = Effect.fn(
     "WorkspaceEntries.searchContents",
   )(function* (input) {
-<<<<<<< HEAD
-    const normalizedCwd = yield* normalizeWorkspaceRoot(input.cwd);
-    const indexKey = yield* placedIndexKey(normalizedCwd, "content");
-    markSearched(indexKey, yield* Clock.currentTimeMillis);
-=======
     const normalizedCwd = yield* normalizeWorkspaceRoot(input.cwd, "content");
-    const indexKey = WorkspaceSearchIndex.workspaceSearchIndexKey(normalizedCwd, "content");
->>>>>>> refs/upstream-tags/v0.1.19-nightly.20261229.6978^{commit}
+    const indexKey = yield* placedIndexKey(normalizedCwd, "content");
     return yield* Effect.gen(function* () {
       const searchIndex = yield* WorkspaceSearchIndex.WorkspaceSearchIndex;
       return yield* searchIndex.searchContents(input);
@@ -844,12 +836,7 @@ export const make = Effect.gen(function* () {
           truncated: false,
         };
       }
-<<<<<<< HEAD
       const indexKey = yield* placedIndexKey(normalizedCwd, "paths");
-      markSearched(indexKey, yield* Clock.currentTimeMillis);
-=======
-      const indexKey = WorkspaceSearchIndex.workspaceSearchIndexKey(normalizedCwd, "paths");
->>>>>>> refs/upstream-tags/v0.1.19-nightly.20261229.6978^{commit}
       return yield* Effect.gen(function* () {
         const searchIndex = yield* WorkspaceSearchIndex.WorkspaceSearchIndex;
         return yield* searchIndex.list();

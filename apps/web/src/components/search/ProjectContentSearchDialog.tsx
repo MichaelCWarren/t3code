@@ -21,11 +21,8 @@ import { readEnvironmentScope } from "~/state/session";
 
 import { PierreEntryIcon } from "../chat/PierreEntryIcon";
 import { CommandPaletteContent } from "../CommandPaletteContent";
-<<<<<<< HEAD
 import { useListingThread } from "../runtime/useProjectRuntime";
-=======
 import { Input } from "../ui/input";
->>>>>>> refs/upstream-tags/v0.1.19-nightly.20261229.6978^{commit}
 import { ScrollArea } from "../ui/scroll-area";
 import { Toggle } from "../ui/toggle";
 import { HighlightedSearchLine } from "./HighlightedSearchLine";

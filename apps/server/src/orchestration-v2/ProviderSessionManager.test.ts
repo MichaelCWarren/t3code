@@ -3448,7 +3448,6 @@ it.effect(
 );
 
 it.effect(
-<<<<<<< HEAD
   "ProviderSessionManagerV2 defers idle release while the thread's project has a listening runtime server, and releases once it stops",
   () =>
     Effect.gen(function* () {
@@ -3461,21 +3460,12 @@ it.effect(
           Effect.tap((active) => Queue.offer(probes, active.size > 0)),
         ),
       });
-=======
-  "ProviderSessionManagerV2 defers idle release while a delegated task will still wake the thread",
-  () =>
-    Effect.gen(function* () {
-      const state = yield* Ref.make(emptyState);
-      const probes = yield* Queue.unbounded<void>();
-      const eventStreamsEnded = yield* Queue.unbounded<ProviderSessionId>();
->>>>>>> refs/upstream-tags/v0.1.19-nightly.20261229.6978^{commit}
 
       yield* Effect.gen(function* () {
         const eventSink = yield* EventSink.EventSinkV2;
         const idAllocator = yield* IdAllocator.IdAllocatorV2;
         const manager = yield* ProviderSessionManager.ProviderSessionManagerV2;
         const now = yield* DateTime.now;
-<<<<<<< HEAD
         const projectId = yield* idAllocator.allocate.project({
           fixtureName: "provider-session-manager-runtime-server-pin",
         });
@@ -3483,14 +3473,10 @@ it.effect(
           fixtureName: "provider-session-manager-runtime-server-pin",
           projectId,
         });
-=======
-        const threadId = ThreadId.make("thread-provider-session-manager-delegate-pin");
->>>>>>> refs/upstream-tags/v0.1.19-nightly.20261229.6978^{commit}
         const providerSessionId = yield* idAllocator.allocate.providerSession({
           providerInstanceId: modelSelection.instanceId,
           threadId,
         });
-<<<<<<< HEAD
         yield* eventSink.write({
           events: [yield* makeThreadCreatedEvent({ idAllocator, threadId, now, projectId })],
         });
@@ -3498,7 +3484,60 @@ it.effect(
         yield* manager.open({ threadId, providerSessionId, modelSelection, runtimePolicy });
 
         const nextIdleCheck = TestClock.adjust("1 minute").pipe(
-=======
+          Effect.andThen(
+            Effect.raceFirst(
+              Queue.take(probes).pipe(Effect.as("probed" as const)),
+              Queue.take(eventStreamsEnded).pipe(Effect.as("released" as const)),
+            ),
+          ),
+        );
+
+        for (let minute = 0; minute < 5; minute += 1) {
+          assert.equal(yield* nextIdleCheck, "probed");
+        }
+        assert.isTrue(yield* manager.isLive(providerSessionId));
+        assert.equal((yield* Ref.get(state)).closeCount, 0);
+
+        yield* Ref.set(runtimeProjects, new Set());
+        assert.equal(yield* nextIdleCheck, "probed");
+        assert.equal(yield* Queue.take(eventStreamsEnded), providerSessionId);
+        assert.isFalse(yield* manager.isLive(providerSessionId));
+        assert.equal((yield* Ref.get(state)).closeCount, 1);
+      }).pipe(
+        Effect.provide(
+          layerTest({
+            state,
+            capabilities: ExclusiveCapabilities,
+            idleTimeoutMs: 60_000,
+            maxIdlePinMs: 2 * 60_000,
+            backgroundTasksEndWithProcess: false,
+            eventStreamsEnded,
+            portDiscoveryLayer,
+          }),
+        ),
+        Effect.scoped,
+      );
+    }),
+);
+
+it.effect(
+  "ProviderSessionManagerV2 defers idle release while a delegated task will still wake the thread",
+  () =>
+    Effect.gen(function* () {
+      const state = yield* Ref.make(emptyState);
+      const probes = yield* Queue.unbounded<void>();
+      const eventStreamsEnded = yield* Queue.unbounded<ProviderSessionId>();
+
+      yield* Effect.gen(function* () {
+        const eventSink = yield* EventSink.EventSinkV2;
+        const idAllocator = yield* IdAllocator.IdAllocatorV2;
+        const manager = yield* ProviderSessionManager.ProviderSessionManagerV2;
+        const now = yield* DateTime.now;
+        const threadId = ThreadId.make("thread-provider-session-manager-delegate-pin");
+        const providerSessionId = yield* idAllocator.allocate.providerSession({
+          providerInstanceId: modelSelection.instanceId,
+          threadId,
+        });
         const runId = idAllocator.derive.run({ threadId, ordinal: 1 });
         const nodeId = idAllocator.derive.rootNode({ runId });
         const writeTask = Effect.fnUntraced(function* (status: "running" | "completed") {
@@ -3559,7 +3598,6 @@ it.effect(
         yield* manager.open({ threadId, providerSessionId, modelSelection, runtimePolicy });
 
         const nextIdleCheck = TestClock.adjust("30 minutes").pipe(
->>>>>>> refs/upstream-tags/v0.1.19-nightly.20261229.6978^{commit}
           Effect.andThen(
             Effect.raceFirst(
               Queue.take(probes).pipe(Effect.as("probed" as const)),
@@ -3567,20 +3605,6 @@ it.effect(
             ),
           ),
         );
-<<<<<<< HEAD
-
-        for (let minute = 0; minute < 5; minute += 1) {
-          assert.equal(yield* nextIdleCheck, "probed");
-        }
-        assert.isTrue(yield* manager.isLive(providerSessionId));
-        assert.equal((yield* Ref.get(state)).closeCount, 0);
-
-        yield* Ref.set(runtimeProjects, new Set());
-        assert.equal(yield* nextIdleCheck, "probed");
-        assert.equal(yield* Queue.take(eventStreamsEnded), providerSessionId);
-        assert.isFalse(yield* manager.isLive(providerSessionId));
-        assert.equal((yield* Ref.get(state)).closeCount, 1);
-=======
         assert.equal(yield* nextIdleCheck, "probed");
         assert.equal(yield* nextIdleCheck, "probed");
         assert.isTrue(yield* manager.isLive(providerSessionId));
@@ -3589,25 +3613,16 @@ it.effect(
         assert.equal(yield* nextIdleCheck, "probed");
         assert.equal(yield* Queue.take(eventStreamsEnded), providerSessionId);
         assert.isFalse(yield* manager.isLive(providerSessionId));
->>>>>>> refs/upstream-tags/v0.1.19-nightly.20261229.6978^{commit}
       }).pipe(
         Effect.provide(
           layerTest({
             state,
             capabilities: ExclusiveCapabilities,
-<<<<<<< HEAD
-            idleTimeoutMs: 60_000,
-            maxIdlePinMs: 2 * 60_000,
-            backgroundTasksEndWithProcess: false,
-            eventStreamsEnded,
-            portDiscoveryLayer,
-=======
             canResumeAfterRestart: true,
             runtimeIdleTimeoutMs: 30 * 60_000,
             backgroundTasksEndWithProcess: false,
             hasPendingBackgroundWork: Queue.offer(probes, undefined).pipe(Effect.as(false)),
             eventStreamsEnded,
->>>>>>> refs/upstream-tags/v0.1.19-nightly.20261229.6978^{commit}
           }),
         ),
         Effect.scoped,

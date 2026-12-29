@@ -25,11 +25,8 @@ import * as GitWorkflowService from "../git/GitWorkflowService.ts";
 import type * as ServerConfig from "../config.ts";
 import type * as ServerSettings from "../serverSettings.ts";
 import { makeIsManagedWorktreePath } from "../worktreesDirectory.ts";
-<<<<<<< HEAD
 import { withThreadGitPlacement } from "../projectRuntimes/git/RuntimeGitRouter.ts";
-=======
 import { addSavedCheckout } from "../workspace/restoreMissingWorktree.ts";
->>>>>>> refs/upstream-tags/v0.1.19-nightly.20261229.6978^{commit}
 import * as TaskFolders from "../workspace/TaskFolders.ts";
 import {
   withCheckpointRestoreReservation,
