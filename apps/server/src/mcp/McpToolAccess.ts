@@ -477,6 +477,7 @@ const THREAD_ONLY = new Set<unknown>([
   McpInvocationContext.hiddenFromOutsideClients,
   McpInvocationContext.hiddenWithoutBackgroundWait,
   McpInvocationContext.hiddenUnlessRuntimeThread,
+  McpInvocationContext.hiddenUnlessTopLevelThread,
 ]);
 
 /**

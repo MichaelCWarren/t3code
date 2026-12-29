@@ -72,6 +72,7 @@ import * as PreviewBrowser from "../preview/PreviewBrowser.ts";
 import * as PreviewPortForward from "../preview/PreviewPortForward.ts";
 import * as ServerBrowser from "../preview/ServerBrowser.ts";
 import * as ProcessRunner from "../processRunner.ts";
+import * as ProjectActions from "../project/ProjectActions.ts";
 import * as ProjectCloneTracker from "../project/ProjectCloneTracker.ts";
 import * as ProjectEnrichmentService from "../project/ProjectEnrichmentService.ts";
 import * as ProjectFaviconResolver from "../project/ProjectFaviconResolver.ts";
@@ -304,7 +305,7 @@ const layerRuntime = RuntimeLayer.layerProduction.pipe(Layer.provideMerge(layerV
 const layerPeerCore = Layer.mergeAll(
   PeerLinks.layer,
   HandoffGit.layer,
-  HostCommands.layer.pipe(
+  Layer.merge(HostCommands.layer, ProjectActions.layer).pipe(
     Layer.provide(Layer.mergeAll(ProjectRuntimeResolver.layer, RuntimeStartApprovals.layer)),
   ),
 ).pipe(Layer.provideMerge(layerRuntime));

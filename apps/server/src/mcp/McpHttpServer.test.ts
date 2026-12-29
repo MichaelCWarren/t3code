@@ -77,6 +77,7 @@ import * as OrchestratorMcpService from "./OrchestratorMcpService.ts";
 import * as PreviewAutomationBroker from "./PreviewAutomationBroker.ts";
 import * as FeedbackHandlers from "./toolkits/feedback/handlers.ts";
 import { FeedbackToolkit } from "./toolkits/feedback/tools.ts";
+import * as ProjectActions from "../project/ProjectActions.ts";
 import * as HostCommands from "../projectRuntimes/HostCommands.ts";
 import * as RuntimeServiceTestkit from "../projectRuntimes/RuntimeService.testkit.ts";
 import * as RuntimeHandlers from "./toolkits/runtime/handlers.ts";
@@ -1521,6 +1522,12 @@ it.effect("lists runtime tools only while a runtime is configured", () =>
             HostCommands.HostCommands.of({ run: () => Effect.die("unused host command") }),
           ),
         ),
+        Layer.provide(
+          Layer.succeed(
+            ProjectActions.ProjectActions,
+            ProjectActions.ProjectActions.of({ perform: () => Effect.die("unused action") }),
+          ),
+        ),
         Layer.provide(Layer.succeedContext(registryContext)),
         Layer.provide(
           Layer.succeed(McpHttpServer.McpClientAuthenticator)({
@@ -1561,7 +1568,7 @@ it.effect("lists runtime tools only while a runtime is configured", () =>
         return body.result.tools.map((tool) => tool.name).toSorted();
       });
 
-      expect(yield* listed).toEqual([]);
+      expect(yield* listed).toEqual(["t3_project_action"]);
 
       yield* settings.updateSettings({
         runtimes: {
@@ -1570,7 +1577,12 @@ it.effect("lists runtime tools only while a runtime is configured", () =>
           )!.runtime,
         },
       });
-      expect(yield* listed).toEqual(["t3_host_command", "t3_runtime_control", "t3_runtime_read"]);
+      expect(yield* listed).toEqual([
+        "t3_host_command",
+        "t3_project_action",
+        "t3_runtime_control",
+        "t3_runtime_read",
+      ]);
     }),
   ).pipe(Effect.provide(NodeHttpServer.layerTest)),
 );

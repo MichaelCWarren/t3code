@@ -7573,6 +7573,12 @@
   "412eca39246e29ed": "실행 중인 작업과 대기 중인 작업",
   "27497315b7634b2b": [["count", "plural", { "other": ["호스트 명령 ", ["count"], "개를 실행함"] }]],
   "89998382e3e2e264": [["count", "plural", { "other": ["호스트 명령 ", ["count"], "개 실행 시도함"] }]],
+  "c921c28f92d0a5ea": [["count", "plural", { "other": ["프로젝트 작업 ", ["count"], "개를 실행함"] }]],
+  "0d9f202ef3503cb6": [["count", "plural", { "other": ["프로젝트 작업 ", ["count"], "개 실행 시도함"] }]],
+  "521c33995080f6bd": [["count", "plural", { "other": ["프로젝트 작업 ", ["count"], "개를 읽음"] }]],
+  "101a597b47d8cec2": [["count", "plural", { "other": ["프로젝트 작업 ", ["count"], "개 읽기 시도함"] }]],
+  "cc31168cef328ab5": [["count", "plural", { "other": ["프로젝트 작업 ", ["count"], "개를 중지함"] }]],
+  "605d7e1c50abc83e": [["count", "plural", { "other": ["프로젝트 작업 ", ["count"], "개 중지 시도함"] }]],
   "b0bd287961feaded": [["name"], "(호스트)"],
   "17630a85cda3089e": "호스트에서 실행됩니다. 웹 또는 데스크톱 앱에서 시작하세요."
 }

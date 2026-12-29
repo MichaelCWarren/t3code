@@ -267,15 +267,13 @@ export const hiddenWithoutBackgroundWait = (): boolean => {
   );
 };
 
-/** `hiddenFromOutsideClients` and `hiddenFromSubagents`, and hidden where this environment has no runtime. */
-export const hiddenUnlessRuntimeThread = (): boolean => {
-  const fiber = Fiber.getCurrent();
-  const scope = fiber && Context.getOrUndefined(fiber.context, McpInvocationContext);
-  return (
-    scope === undefined ||
-    (scope.thread !== undefined && scope.thread.subagent !== true && scope.runtimes !== false)
-  );
-};
+/** `hiddenFromOutsideClients` and `hiddenFromSubagents`. */
+export const hiddenUnlessTopLevelThread = (): boolean =>
+  hiddenFromOutsideClients() && hiddenFromSubagents();
+
+/** `hiddenUnlessTopLevelThread`, and hidden where this environment has no runtime. */
+export const hiddenUnlessRuntimeThread = (): boolean =>
+  hiddenUnlessTopLevelThread() && hiddenWithoutRuntimes();
 
 /** `McpSchema.EnabledWhen` for tools only a client outside a thread drives, such as the CLI. */
 export const hiddenFromThreads = (): boolean => {

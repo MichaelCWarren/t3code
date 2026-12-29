@@ -41,6 +41,7 @@ import * as ThreadImportService from "../../../orchestration-v2/ThreadImportServ
 import * as ThreadLaunch from "../../../orchestration-v2/ThreadLaunchService.ts";
 import * as ThreadManagement from "../../../orchestration-v2/ThreadManagementService.ts";
 import * as SqlitePersistence from "../../../persistence/Sqlite.ts";
+import { GitOnHost } from "../../../projectRuntimes/git/RuntimeGitRouter.ts";
 import * as ManagedProjectFolders from "../../../project/ManagedProjectFolders.ts";
 import * as Project from "../../../project/ProjectService.ts";
 import * as DocumentText from "../../../provider/DocumentText.ts";
@@ -595,13 +596,22 @@ it.effect("a worker launched by a thread starts with that thread's tool override
   ),
 );
 
-it.effect("a worker launched by a host thread is a host thread only in that thread's project", () =>
+it.effect("a launch follows its caller's placement in one project unless it names one", () =>
   Effect.gen(function* () {
-    const launchFrom = Effect.fn("test.launchFromHostThread")(function* (callerProject: string) {
+    const launchFrom = Effect.fn("test.launchFromThread")(function* (
+      callerProject: string,
+      callerRunIn?: "host",
+      runIn?: "host" | "project",
+    ) {
       const launched: Array<ThreadLaunch.ThreadLaunchInput> = [];
+      let checkedOnHost: boolean | undefined;
       const { projectId, modelSelection, call } = yield* clientLaunchHarness({
         runtimeModeCeiling: "full-access",
         launched,
+        checkWorktreeBase: () =>
+          Effect.map(GitOnHost, (onHost) => {
+            checkedOnHost = onHost;
+          }),
         callerThread: {
           ...liveThreadShell(ThreadId.make("thread:host-bot"), {
             runtimeMode: "full-access",
@@ -614,15 +624,26 @@ it.effect("a worker launched by a host thread is a host thread only in that thre
             instanceId: ProviderInstanceId.make("claudeAgent"),
             model: "claude-opus",
           },
-          runIn: "host",
+          ...(callerRunIn === undefined ? {} : { runIn: callerRunIn }),
         },
       });
-      yield* call("t3_thread_launch", { projectId, title: "Worker", modelSelection });
+      yield* call("t3_thread_launch", {
+        projectId,
+        title: "Worker",
+        modelSelection,
+        workspaceStrategy: { type: "worktree", baseRef: "main", startFromOrigin: false },
+        ...(runIn === undefined ? {} : { runIn }),
+      });
+      expect(checkedOnHost).toBe(launched[0]?.runIn === "host");
       return launched[0];
     });
 
-    expect((yield* launchFrom("project:client-target"))?.runIn).toBe("host");
-    expect((yield* launchFrom("project:other"))?.runIn).toBeUndefined();
+    expect((yield* launchFrom("project:client-target", "host"))?.runIn).toBe("host");
+    expect((yield* launchFrom("project:other", "host"))?.runIn).toBeUndefined();
+    expect((yield* launchFrom("project:client-target"))?.runIn).toBeUndefined();
+    expect((yield* launchFrom("project:client-target", undefined, "host"))?.runIn).toBe("host");
+    expect((yield* launchFrom("project:other", undefined, "host"))?.runIn).toBe("host");
+    expect((yield* launchFrom("project:client-target", "host", "project"))?.runIn).toBeUndefined();
   }).pipe(Effect.scoped),
 );
 

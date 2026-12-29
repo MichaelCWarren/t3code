@@ -1276,6 +1276,33 @@ export const OrchestratorMcpHostCommandResult = Schema.Union([
 ]);
 export type OrchestratorMcpHostCommandResult = typeof OrchestratorMcpHostCommandResult.Type;
 
+const PROJECT_ACTION_MAX_WAIT_MS = 45_000;
+export const PROJECT_ACTION_DEFAULT_WAIT_MS = 30_000;
+
+export const OrchestratorMcpProjectActionInput = Schema.Struct({
+  action: Schema.Literals(["run", "read", "stop"]),
+  id: TrimmedNonEmptyString.annotate({
+    description: "A `scripts` id from `t3_project_read`. A wrong id returns the list.",
+  }),
+  timeoutMs: Schema.optional(clampedPositiveInt(PROJECT_ACTION_MAX_WAIT_MS)).annotate({
+    description: "How long to wait for it to end. Default 30000.",
+  }),
+});
+export type OrchestratorMcpProjectActionInput = typeof OrchestratorMcpProjectActionInput.Type;
+
+export const OrchestratorMcpProjectActionResult = Schema.Struct({
+  status: Schema.Literals(["running", "completed", "failed", "stopped"]).annotate({
+    description:
+      "completed: exit 0. failed: a non-zero exit, or its terminal broke. stopped: it was interrupted or its terminal closed, so there is no exit code.",
+  }),
+  exitCode: Schema.NullOr(Schema.Int),
+  outputTail: Schema.String,
+  outputTruncated: Schema.Boolean,
+  terminalId: Schema.String,
+  note: Schema.optional(Schema.String),
+});
+export type OrchestratorMcpProjectActionResult = typeof OrchestratorMcpProjectActionResult.Type;
+
 export const OrchestratorMcpEnvironmentLinkInput = Schema.Struct({
   environmentId: Schema.optional(EnvironmentId).annotate({
     description:

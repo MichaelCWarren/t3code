@@ -638,6 +638,75 @@ export function summarizeT3ToolCalls(
           );
       break;
     }
+    case "project-action": {
+      const count = countEntities(entityIds("id"));
+      label = done
+        ? resolve(
+            msg`${plural(
+              { count },
+              {
+                one: part`Ran ${{ count }} project action`,
+                other: part`Ran ${{ count }} project actions`,
+              },
+            )}`,
+          )
+        : resolve(
+            msg`${plural(
+              { count },
+              {
+                one: part`Tried to run ${{ count }} project action`,
+                other: part`Tried to run ${{ count }} project actions`,
+              },
+            )}`,
+          );
+      break;
+    }
+    case "project-action-read": {
+      const count = countEntities(entityIds("id"));
+      label = done
+        ? resolve(
+            msg`${plural(
+              { count },
+              {
+                one: part`Read ${{ count }} project action`,
+                other: part`Read ${{ count }} project actions`,
+              },
+            )}`,
+          )
+        : resolve(
+            msg`${plural(
+              { count },
+              {
+                one: part`Tried to read ${{ count }} project action`,
+                other: part`Tried to read ${{ count }} project actions`,
+              },
+            )}`,
+          );
+      break;
+    }
+    case "project-action-stop": {
+      const count = countEntities(entityIds("id"));
+      label = done
+        ? resolve(
+            msg`${plural(
+              { count },
+              {
+                one: part`Stopped ${{ count }} project action`,
+                other: part`Stopped ${{ count }} project actions`,
+              },
+            )}`,
+          )
+        : resolve(
+            msg`${plural(
+              { count },
+              {
+                one: part`Tried to stop ${{ count }} project action`,
+                other: part`Tried to stop ${{ count }} project actions`,
+              },
+            )}`,
+          );
+      break;
+    }
     case "worktree-handoff": {
       const count = countEntities(entityIds("worktreePath"));
       label = done
