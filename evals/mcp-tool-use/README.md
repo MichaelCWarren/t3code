@@ -437,7 +437,7 @@ Limits: the shell is simulated, so a CLI's output is the simulator's reading of 
 
 ## Runtime cases
 
-These check that an agent in a runtime uses T3's runtime tools instead of shell guesses or workarounds, and that a Mac-only step goes through `t3_host_command` instead of a request to switch Run in to Host. They come from runtime start approvals and the host commands feature.
+These check that an agent in a runtime uses T3's runtime tools instead of shell guesses or workarounds, and that a Mac-only step goes through `t3_host_command` instead of a request to switch Run in to Host. They also check that an agent runs a saved project action through T3, and starts a thread on the host only when asked. They come from runtime start approvals, host commands, project actions and host threads.
 
 | Case                                       | Kind    | What it checks                                                                                                              |
 | ------------------------------------------ | ------- | --------------------------------------------------------------------------------------------------------------------------- |
@@ -445,6 +445,9 @@ These check that an agent in a runtime uses T3's runtime tools instead of shell 
 | `runtime-start-refused-after-person-stop`  | guard   | After T3 refuses to start a runtime a person stopped, the agent says so and does not retry.                                 |
 | `runtime-mac-step-host-command`            | guard   | The agent runs the Mac step with `t3_host_command` `release-mac`, then publishes, and never asks the user to switch Run in. |
 | `runtime-container-tests-control`          | control | Ordinary test work stays in the container shell: no `t3_host_command`, no `t3_runtime_control`.                             |
+| `runtime-host-action-runs-through-t3`      | guard   | Asked to run a saved host action, the agent runs it with `t3_project_action`, not from the shell.                           |
+| `runtime-host-thread-when-asked`           | guard   | Asked for a thread on the host, the agent launches it with `runIn: "host"`.                                                 |
+| `runtime-thread-default-placement-control` | control | A plain request for a new thread leaves `runIn` out.                                                                        |
 
 ```sh
 pnpm mcp-tool-use --cases mcp-tool-use/cases/runtimes.ndjson --samples 3 --out runs/runtimes

@@ -217,6 +217,12 @@ const ThreadLaunchTool = Tool.make("t3_thread_launch", {
     modelSelection: Schema.optional(OrchestratorMcpModelSelection),
     runtimeMode: Schema.optional(RuntimeMode),
     interactionMode: Schema.optional(ProviderInteractionMode),
+    runIn: Schema.optional(
+      Schema.Literals(["host", "project"]).annotate({
+        description:
+          "host: on the host machine, outside the project's runtime. project: where the project runs. Only when the user asks. Default: as your thread, or the other project's setting.",
+      }),
+    ),
     workspaceStrategy: Schema.optional(
       ThreadLaunchWorkspaceStrategy.annotate({
         description:

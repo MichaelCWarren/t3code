@@ -7405,6 +7405,12 @@
   "412eca39246e29ed": "运行中和排队中的任务",
   "27497315b7634b2b": [["count", "plural", { "other": ["已运行 ", ["count"], " 个主机命令"] }]],
   "89998382e3e2e264": [["count", "plural", { "other": ["尝试运行 ", ["count"], " 个主机命令"] }]],
+  "c921c28f92d0a5ea": [["count", "plural", { "other": ["已运行 ", ["count"], " 个项目操作"] }]],
+  "0d9f202ef3503cb6": [["count", "plural", { "other": ["尝试运行 ", ["count"], " 个项目操作"] }]],
+  "521c33995080f6bd": [["count", "plural", { "other": ["已读取 ", ["count"], " 个项目操作"] }]],
+  "101a597b47d8cec2": [["count", "plural", { "other": ["尝试读取 ", ["count"], " 个项目操作"] }]],
+  "cc31168cef328ab5": [["count", "plural", { "other": ["已停止 ", ["count"], " 个项目操作"] }]],
+  "605d7e1c50abc83e": [["count", "plural", { "other": ["尝试停止 ", ["count"], " 个项目操作"] }]],
   "b0bd287961feaded": [["name"], "（主机）"],
   "17630a85cda3089e": "在主机上运行。请从网页版或桌面应用启动。"
 }

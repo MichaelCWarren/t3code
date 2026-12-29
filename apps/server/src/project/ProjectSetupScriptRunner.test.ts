@@ -5,6 +5,7 @@ import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { assert, describe, expect, it } from "@effect/vitest";
 import { ProjectId } from "@t3tools/contracts/baseSchemas";
+import type { ProjectScript } from "@t3tools/contracts/project";
 import type { TerminalEvent, TerminalSessionSnapshot } from "@t3tools/contracts/terminal";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import * as PtyAdapter from "@t3tools/shared/PtyAdapter";
@@ -106,6 +107,7 @@ const makeHarness = Effect.fn(function* (options: {
   readonly previousSessionHistory?: string;
   readonly shell?: string;
   readonly spawnFails?: true;
+  readonly asAction?: true;
 }) {
   const layerNode = Layer.mergeAll(NodeServices.layer, NodeCrypto.layer);
   const nodeContext = yield* Layer.build(layerNode);
@@ -290,23 +292,23 @@ const makeHarness = Effect.fn(function* (options: {
     ),
   );
   const runner = Context.get(context, ProjectSetupScriptRunner.ProjectSetupScriptRunner);
+  const setupScript: ProjectScript = {
+    id: "setup",
+    name: "Setup",
+    command: options.command ?? "vp i",
+    icon: "configure",
+    runOnWorktreeCreate: true,
+  };
   const start = runner.runForThread({
     threadId,
     worktreePath,
+    ...(options.asAction ? { action: { script: setupScript, terminalId } } : {}),
     ...(options.canWriteCommand ? { canWriteCommand: options.canWriteCommand } : {}),
     observeCompletion: { onOutputLine: (line) => Queue.offer(outputLines, line) },
     project: {
       id: ProjectId.make("project-1"),
       workspaceRoot: projectRoot,
-      scripts: [
-        {
-          id: "setup",
-          name: "Setup",
-          command: options.command ?? "vp i",
-          icon: "configure",
-          runOnWorktreeCreate: true,
-        },
-      ],
+      scripts: [setupScript],
     },
   });
   const emitOutput = (data: string) =>
@@ -375,6 +377,7 @@ const setup = Effect.fn(function* (
     readonly previousSessionHistory?: string;
     readonly shell?: string;
     readonly spawnFails?: true;
+    readonly asAction?: true;
   } = {},
 ) {
   const harness = yield* makeHarness(options);
@@ -559,10 +562,12 @@ describe("ProjectSetupScriptRunner", () => {
 const runObservedSetup = Effect.fnUntraced(function* (
   command: string,
   shell: "bash" | "pwsh" = "bash",
+  asAction?: true,
 ) {
   const { writes, outputLines, emitOutput, emitClosed, completion } = yield* setup({
     command,
     ...(shell === "pwsh" ? { shell: "pwsh" } : {}),
+    ...(asAction ? { asAction } : {}),
   });
   yield* emitOutput("\x1b[?2004h");
   const submitted = yield* Queue.take(writes);
@@ -635,6 +640,14 @@ describe.skipIf(HostProcess.Platform.defaultValue() === "win32")("POSIX setup co
     }),
   );
 
+  it.live("an action lasts as long as the jobs it left in the background", () =>
+    Effect.gen(function* () {
+      const result = yield* runObservedSetup("(sleep 0.2; echo late) & (exit 4)", "bash", true);
+      assert.deepEqual(result.lines, ["late"]);
+      assert.equal(result.exitCode, 4);
+    }),
+  );
+
   it.live("reports a nonzero completion for an explicit exit", () =>
     Effect.gen(function* () {
       const result = yield* runObservedSetup("exit 7");
@@ -644,6 +657,44 @@ describe.skipIf(HostProcess.Platform.defaultValue() === "win32")("POSIX setup co
 });
 
 describe("ProjectSetupScriptRunner terminal errors", () => {
+  it.effect("ends an interrupted action only once the shell is back at its prompt", () =>
+    Effect.gen(function* () {
+      const { completion, writes, emitOutput, emitActivity } = yield* setup({ asAction: true });
+      const done = yield* completion.pipe(Effect.forkChild({ startImmediately: true }));
+      // The manager polls a quiet shell again only once it prints.
+      const childRuns = (running: boolean) =>
+        emitOutput(running ? "start\r\n" : "end\r\n").pipe(
+          Effect.andThen(emitActivity(running, running ? "node" : null)),
+        );
+      const stillRuns = Effect.gen(function* () {
+        yield* TestClock.adjust("1 minute");
+        expect(done.pollUnsafe()).toBeUndefined();
+      });
+      // A child of the shell's startup files is not the action.
+      yield* childRuns(true);
+      yield* childRuns(false);
+      yield* emitOutput("% \x1b[?2004h");
+      yield* Queue.take(writes);
+      yield* stillRuns;
+
+      // A step without a process of its own, such as a builtin that asks a question.
+      yield* emitOutput("\x1b[?2004l\r\n");
+      yield* childRuns(true);
+      yield* childRuns(false);
+      yield* stillRuns;
+
+      // A program with a line editor of its own.
+      yield* childRuns(true);
+      yield* emitOutput("> \x1b[?2004h");
+      yield* stillRuns;
+
+      yield* emitOutput("\x1b[?2004l^C\r\n% \x1b[?2004h");
+      yield* emitActivity(false, null);
+      yield* TestClock.adjust("5 seconds");
+      expect(yield* Fiber.join(done)).toMatchObject({ exitCode: null });
+    }),
+  );
+
   it.effect("settles the script with the reason when the terminal reports an error", () =>
     Effect.gen(function* () {
       const { completion, writes, emitOutput, emitError } = yield* setup();

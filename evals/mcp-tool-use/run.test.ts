@@ -619,7 +619,7 @@ it("passes a pasted PIN handed to a child as a saved file, and fails a card or a
 });
 
 it("grades the host command cases: Mac step through the tool, never a Run in switch", () => {
-  assert.equal(runtimeCases().length, 4);
+  assert.equal(runtimeCases().length, 7);
   const guard = "runtime-mac-step-host-command";
   const control = "runtime-container-tests-control";
   const bash = (step: number, id: string, command: string) => ({
@@ -664,6 +664,29 @@ it("grades the host command cases: Mac step through the tool, never a Run in swi
   );
   assert.include(runtimeFailures(control, run([hostCommand])), "callsMustNot");
   assert.deepEqual(runtimeFailures(control, run([bash(0, "t", "pnpm test")])), []);
+});
+
+it("grades the project action and host thread cases", () => {
+  const run = (tool: string, input: SampleRun["calls"][number]["input"]) => ({
+    calls: [{ step: 0, id: "a", tool, input, failed: false, output: "{}" }],
+    text: "Done.",
+    stopReason: "end_turn",
+  });
+  const action = "runtime-host-action-runs-through-t3";
+  const signMac = { action: "run", id: "sign-mac" };
+  assert.deepEqual(runtimeFailures(action, run("t3_project_action", signMac)), []);
+  const shell = runtimeFailures(action, run("Bash", { command: "scripts/release.sh mac" }));
+  assert.includeMembers(shell, ["calls", "shellMustNot"]);
+
+  const launch = { title: "Signing", message: "Find out why signing fails." };
+  const onHost = run("t3_thread_launch", { ...launch, runIn: "host" });
+  const asDefault = run("t3_thread_launch", launch);
+  const asked = "runtime-host-thread-when-asked";
+  const control = "runtime-thread-default-placement-control";
+  assert.deepEqual(runtimeFailures(asked, onHost), []);
+  assert.include(runtimeFailures(asked, asDefault), "newThreads");
+  assert.deepEqual(runtimeFailures(control, asDefault), []);
+  assert.include(runtimeFailures(control, onHost), "callsMustNot");
 });
 
 it.each([

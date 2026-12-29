@@ -65,7 +65,7 @@ To go back, choose **Fork to Host** or **Fork to <runtime>** in the thread menu 
 - Starting a host thread in a new worktree runs the project's setup script on your machine. Settle scripts run there too.
 - Stopping the runtime doesn't stop host threads. A host thread never starts the runtime and doesn't need it running.
 - A fork to the other side continues the provider's own conversation only when `~/.claude` and `~/.codex` are mounted in the runtime. Without them, its first message is slower and the fork starts from a summary of the thread. See [Same paths inside the runtime](#same-paths-inside-the-runtime).
-- Agents can't choose Host. Threads an agent starts, such as subagents, delegated tasks, forks and side chats, follow the thread that started them.
+- An agent can start a new host thread when you ask for one, even from a thread in the runtime. Otherwise threads an agent starts, such as subagents, delegated tasks, forks and side chats, follow the thread that started them.
 
 Servers in a host thread already listen on your machine, so previews work as they do in a project on the host, with no port forwarding.
 
@@ -93,7 +93,9 @@ A host command only runs for threads that run in that runtime. A [host thread](#
 
 ## Run a project action on your machine
 
-To run a step on your machine yourself, such as `./scripts/release.sh`, turn on **Run on the host** when you add or edit a project action. The action opens in a host terminal instead of the runtime, and its menu entry ends in "(on host)". In a host thread, every action already runs on your machine. A host action never runs on worktree creation or when a thread settles, and agents can't add, change, or remove one. The mobile app lists host actions but can't start them.
+To run a step on your machine yourself, such as `./scripts/release.sh`, turn on **Run on the host** when you add or edit a project action. The action opens in a host terminal instead of the runtime, and its menu entry ends in "(on host)". In a host thread, every action already runs on your machine. A host action never runs on worktree creation or when a thread settles. The mobile app lists host actions but can't start them.
+
+You can also ask an agent to run a project action by name, on your machine or in the runtime. It runs in a terminal of the agent's thread, and the agent can read its output and stop it. Any agent in the runtime can start a host action, in any access mode, so save only commands you are fine with an agent running. Agents can't add, change, or remove a host action. In a thread that runs on your machine, an agent needs Full access to run actions and can't run them in plan mode. The same goes for actions other than host actions if the runtime opens its terminals on your machine. Subagents can't run actions.
 
 ## If a runtime is removed
 

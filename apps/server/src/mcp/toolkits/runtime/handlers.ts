@@ -1,6 +1,7 @@
 import { OrchestratorMcpFailure } from "@t3tools/contracts/orchestratorMcp";
 import type { RuntimeError, RuntimeProjectState } from "@t3tools/contracts/projectRuntimeState";
 import * as Effect from "effect/Effect";
+import { ProjectActions } from "../../../project/ProjectActions.ts";
 import { HostCommands } from "../../../projectRuntimes/HostCommands.ts";
 import { runtimeMissingError } from "../../../projectRuntimes/ProjectRuntimeResolver.ts";
 import * as RuntimeService from "../../../projectRuntimes/RuntimeService.ts";
@@ -47,6 +48,13 @@ export const layer = McpToolAccess.toLayer(RuntimeToolkit, {
       const scope = yield* McpInvocationContext.McpInvocationContext;
       const hostCommands = yield* HostCommands;
       return yield* hostCommands.run(scope, input);
+    }),
+  ),
+  t3_project_action: McpToolAccess.actsAsCaller((input) =>
+    Effect.gen(function* () {
+      const scope = yield* McpInvocationContext.McpInvocationContext;
+      const actions = yield* ProjectActions;
+      return yield* actions.perform(scope, input);
     }),
   ),
   // The path check runs the runtime's status command and writes check files into its folders.

@@ -14,7 +14,8 @@ import {
   type ThreadRunIn,
 } from "@t3tools/contracts/projectRuntimes";
 import { ProviderDriverKind, ProviderInstanceId } from "@t3tools/contracts/providerInstance";
-import type { RuntimeMode } from "@t3tools/contracts/providerPolicy";
+import type { OrchestrationV2LinkOrigin } from "@t3tools/contracts/orchestrationV2";
+import type { ProviderInteractionMode, RuntimeMode } from "@t3tools/contracts/providerPolicy";
 import type { ServerSettings } from "@t3tools/contracts/settings";
 import type * as ProviderAdapter from "@t3tools/provider-core/server/ProviderAdapter";
 import * as HostProcess from "@t3tools/shared/HostProcess";
@@ -204,7 +205,9 @@ export const createThread = (input: {
   readonly projectId: ProjectId;
   readonly worktreePath?: string | null;
   readonly runtimeMode?: RuntimeMode;
+  readonly interactionMode?: ProviderInteractionMode;
   readonly runIn?: ThreadRunIn;
+  readonly linkOrigin?: OrchestrationV2LinkOrigin;
 }) =>
   Effect.flatMap(Orchestrator.OrchestratorV2, (orchestrator) =>
     orchestrator.dispatch({
@@ -215,10 +218,11 @@ export const createThread = (input: {
       title: "Runtime thread",
       modelSelection: { instanceId: providerInstanceId, model: "gpt-5" },
       runtimeMode: input.runtimeMode ?? "full-access",
-      interactionMode: "default",
+      interactionMode: input.interactionMode ?? "default",
       branch: null,
       worktreePath: input.worktreePath ?? null,
       ...(input.runIn === undefined ? {} : { runIn: input.runIn }),
+      ...(input.linkOrigin === undefined ? {} : { linkOrigin: input.linkOrigin }),
       createdBy: "user",
       creationSource: "web",
     }),

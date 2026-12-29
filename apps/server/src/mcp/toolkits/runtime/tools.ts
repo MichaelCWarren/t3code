@@ -4,6 +4,8 @@ import {
   OrchestratorMcpFailure,
   OrchestratorMcpHostCommandInput,
   OrchestratorMcpHostCommandResult,
+  OrchestratorMcpProjectActionInput,
+  OrchestratorMcpProjectActionResult,
 } from "@t3tools/contracts/orchestratorMcp";
 import {
   RuntimePathCheckSummary,
@@ -16,6 +18,7 @@ import * as Tool from "effect/ai/Tool";
 import * as Toolkit from "effect/ai/Toolkit";
 import * as McpInvocationContext from "../../McpInvocationContext.ts";
 import * as ThreadManagementService from "../../../orchestration-v2/ThreadManagementService.ts";
+import { ProjectActions } from "../../../project/ProjectActions.ts";
 import { HostCommands } from "../../../projectRuntimes/HostCommands.ts";
 import * as RuntimeService from "../../../projectRuntimes/RuntimeService.ts";
 
@@ -90,4 +93,27 @@ const HostCommandTool = Tool.make("t3_host_command", {
   .annotate(Tool.OpenWorld, true)
   .annotate(McpSchema.EnabledWhen, McpInvocationContext.hiddenUnlessRuntimeThread);
 
-export const RuntimeToolkit = Toolkit.make(RuntimeReadTool, RuntimeControlTool, HostCommandTool);
+const ProjectActionTool = Tool.make("t3_project_action", {
+  failure: OrchestratorMcpFailure,
+  failureMode: "return" as const,
+  dependencies: [
+    McpInvocationContext.McpInvocationContext,
+    ThreadManagementService.ThreadManagementService,
+    ProjectActions,
+  ],
+  description:
+    "Run one of this project's saved actions (the user's Run menu, e.g. Dev or Test) in a terminal of this thread. Actions the user set to run on the host run there, outside the container. Returns when it ends or at `timeoutMs`. If still `running`, `read` it later, and `stop` it when no longer needed.",
+  parameters: OrchestratorMcpProjectActionInput,
+  success: OrchestratorMcpProjectActionResult,
+})
+  .annotate(Tool.Title, "Run a project action")
+  .annotate(Tool.Destructive, true)
+  .annotate(Tool.OpenWorld, true)
+  .annotate(McpSchema.EnabledWhen, McpInvocationContext.hiddenUnlessTopLevelThread);
+
+export const RuntimeToolkit = Toolkit.make(
+  RuntimeReadTool,
+  RuntimeControlTool,
+  HostCommandTool,
+  ProjectActionTool,
+);

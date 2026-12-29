@@ -93,6 +93,31 @@ const finishedResult = (
   outputTruncated: result.outputTruncated ?? false,
 });
 
+/**
+ * A repo can put itself in a runtime (a detected definition or t3.json runIn), so what a person
+ * saved to run on the host runs only for a runtime they chose in settings or approved.
+ */
+export const requireTrustedRuntime = Effect.fn("HostCommands.requireTrustedRuntime")(function* (
+  startApprovals: RuntimeStartApprovals["Service"],
+  projectId: ProjectId,
+  workspaceRoot: string,
+  resolution: Extract<ProjectRuntimeResolution, { kind: "runtime" }>,
+) {
+  if (resolution.source === "chosen" && resolution.from === "settings") return;
+  const approval = yield* startApprovals.approval({
+    projectId,
+    runtimeId: resolution.runtimeId,
+    runtime: resolution.runtime,
+    projectRoot: workspaceRoot,
+    detectPath: resolution.detectPath,
+  });
+  if (approval === "approved") return;
+  return yield* failure(
+    "capability_denied",
+    `${resolution.runtime.displayName} was picked up from this project's files and no person has approved it, or its definition changed since. Ask the user to start it or send a message in this project, or to choose it as "Run in" in the project's settings, then try again.`,
+  );
+});
+
 const make = Effect.gen(function* () {
   const threadManagement = yield* ThreadManagementService.ThreadManagementService;
   const projects = yield* ProjectStoreV2;
@@ -102,27 +127,6 @@ const make = Effect.gen(function* () {
   const random = yield* SecureRandom.SecureRandom;
   const startApprovals = yield* RuntimeStartApprovals;
   const inFlight = new Set<TurnItemId>();
-
-  /**
-   * A repo can put itself in a runtime (a detected definition or t3.json runIn), so its
-   * configured host commands run only for a runtime the person chose in settings or approved.
-   */
-  const isTrusted = (
-    projectId: ProjectId,
-    workspaceRoot: string,
-    resolution: Extract<ProjectRuntimeResolution, { kind: "runtime" }>,
-  ) =>
-    resolution.source === "chosen" && resolution.from === "settings"
-      ? Effect.succeed(true)
-      : startApprovals
-          .approval({
-            projectId,
-            runtimeId: resolution.runtimeId,
-            runtime: resolution.runtime,
-            projectRoot: workspaceRoot,
-            detectPath: resolution.detectPath,
-          })
-          .pipe(Effect.map((approval) => approval === "approved"));
 
   const readState = (
     threadId: Parameters<typeof threadManagement.getThreadRecords>[0],
@@ -209,12 +213,7 @@ const make = Effect.gen(function* () {
     if (resolution.kind === "missing") {
       return yield* failure("invalid_request", runtimeMissingError(projectId, resolution).message);
     }
-    if (!(yield* isTrusted(projectId, workspaceRoot, resolution))) {
-      return yield* failure(
-        "capability_denied",
-        `${resolution.runtime.displayName} was picked up from this project's files and no person has approved it, or its definition changed since. Ask the user to start it or send a message in this project, or to choose it as "Run in" in the project's settings, then try again.`,
-      );
-    }
+    yield* requireTrustedRuntime(startApprovals, projectId, workspaceRoot, resolution);
     const configured = resolution.runtime.hostCommands ?? {};
     const entry = Object.hasOwn(configured, input.name) ? configured[input.name] : undefined;
     if (entry === undefined) {

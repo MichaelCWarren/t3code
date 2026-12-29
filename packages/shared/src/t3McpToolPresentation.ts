@@ -42,6 +42,9 @@ export type T3McpToolSummaryAction =
   | "question-respond"
   | "secret-request"
   | "host-command"
+  | "project-action"
+  | "project-action-read"
+  | "project-action-stop"
   | "worktree-handoff"
   | "worktree-list"
   | "worktree-status"
@@ -249,6 +252,15 @@ const T3_MCP_TOOL_DEFINITIONS = {
   ),
   request_secret: tool(["Ask for", "Asking for", "Asked for", "a secret"], "secret-request"),
   t3_host_command: tool(["Run", "Running", "Ran", "a host command"], "host-command"),
+  t3_project_action: tool(["Run", "Running", "Ran", "a project action"], "project-action"),
+  t3_project_action_read: tool(
+    ["Read", "Reading", "Read", "a project action"],
+    "project-action-read",
+  ),
+  t3_project_action_stop: tool(
+    ["Stop", "Stopping", "Stopped", "a project action"],
+    "project-action-stop",
+  ),
   create_threads: tool(["Create", "Creating", "Created", "T3 threads"], "thread-create"),
   t3_thread_start: tool(["Start", "Starting", "Started", "a T3 thread"], "thread-create"),
   t3_thread_list: tool(["List", "Listing", "Listed", "T3 threads"], "thread-list"),
@@ -569,6 +581,7 @@ const asSummaryInput = (input: unknown): SummaryInput | undefined =>
 /** Action tools present each call as the single-purpose tool its action replaced. */
 const ACTION_TOOLS: Readonly<Record<string, (action: string) => string | undefined>> = {
   preview_act: (action) => `preview_${action}`,
+  t3_project_action: (action) => `t3_project_action_${action}`,
   t3_queue: (action) => `t3_queue_${action}`,
   t3_pending_request: (action) => `t3_pending_request_${action}`,
   t3_thread_transfer: (action) =>

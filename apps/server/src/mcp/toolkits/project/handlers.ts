@@ -25,6 +25,7 @@ import { outputRequestProblem } from "../../../orchestration-v2/runOutput.ts";
 import * as ThreadImportService from "../../../orchestration-v2/ThreadImportService.ts";
 import * as ThreadLaunch from "../../../orchestration-v2/ThreadLaunchService.ts";
 import * as HandoffImport from "../../../peer/handoff/HandoffImport.ts";
+import { withThreadGitPlacement } from "../../../projectRuntimes/git/RuntimeGitRouter.ts";
 import { resolveTarget } from "../../../pullRequest/pullRequestTarget.ts";
 import * as ThreadMessageIntake from "../../../orchestration-v2/ThreadMessageIntake.ts";
 import * as Claims from "../../../orchestration-v2/AttachmentClaims.ts";
@@ -366,6 +367,14 @@ const launchesThread = McpToolAccess.startsThreads(
               ),
             )).projectId
           : yield* resolveProjectId(context, input.projectId);
+      // Unless named, placement is the caller's own; another project has its own Run in.
+      const runIn =
+        input.runIn === "host" ||
+        (input.runIn === undefined && caller?.runIn === "host" && caller.projectId === projectId)
+          ? ("host" as const)
+          : undefined;
+      // Git for the new thread runs where the thread will, not where its caller does.
+      const placed = withThreadGitPlacement({ runIn });
       // A retry of an accepted launch replays it: it keeps the model it started
       // with and skips the checks only a new launch needs, which the project
       // may no longer pass, such as a base branch deleted since.
@@ -407,7 +416,7 @@ const launchesThread = McpToolAccess.startsThreads(
           worktreePath: yield* projectWorktreePath(
             project.workspaceRoot,
             input.workspaceStrategy.worktreePath,
-          ),
+          ).pipe(placed),
         };
       } else if (input.workspaceStrategy?.type === "worktree") {
         if (input.workspaceStrategy.baseRef !== undefined) {
@@ -433,12 +442,13 @@ const launchesThread = McpToolAccess.startsThreads(
                 ),
             ),
             Effect.orElseSucceed(() => null),
+            placed,
           );
           let baseRef: typeof GitRefName.Type;
           if (remoteDefault !== null) {
             baseRef = remoteDefault;
           } else {
-            const fallback = yield* defaultWorktreeStrategy(project.workspaceRoot);
+            const fallback = yield* defaultWorktreeStrategy(project.workspaceRoot).pipe(placed);
             baseRef = fallback?.type === "worktree" ? fallback.baseRef : GitRefName.make("HEAD");
           }
           workspaceStrategy = {
@@ -535,7 +545,7 @@ const launchesThread = McpToolAccess.startsThreads(
         projectSettings !== undefined &&
         (projectSettings.defaultThreadEnvMode ??
           (yield* projectFileThreadEnvMode(project.workspaceRoot))) === "worktree"
-          ? yield* defaultWorktreeStrategy(project.workspaceRoot)
+          ? yield* defaultWorktreeStrategy(project.workspaceRoot).pipe(placed)
           : workspaceStrategy;
       // An omitted startFromOrigin follows the new-worktree setting, as the composer and
       // t3_worktree_handoff do. Otherwise a stale local branch silently becomes the base.
@@ -561,6 +571,7 @@ const launchesThread = McpToolAccess.startsThreads(
                 message: `${error.message} No thread was created. ${worktreeCheckHint(error, strategy)}`,
               }),
           ),
+          placed,
         );
       // A caller outside a thread has nothing to inherit, so it starts with the
       // project's effective defaults, as the composer does. Its mode stays
@@ -640,10 +651,7 @@ const launchesThread = McpToolAccess.startsThreads(
         interactionMode,
         // A worker gets its caller's tools as they are now; later changes stay with the caller.
         ...(caller?.toolOverrides === undefined ? {} : { toolOverrides: caller.toolOverrides }),
-        // Placement is the caller's own; another project has its own Run in.
-        ...(caller?.runIn === undefined || caller.projectId !== projectId
-          ? {}
-          : { runIn: caller.runIn }),
+        ...(runIn === undefined ? {} : { runIn }),
         workspaceStrategy: strategy ?? { type: "root" },
         // A blank message is no message: clients that fill every optional field send "".
         ...(!input.message?.trim() && attachments.length === 0

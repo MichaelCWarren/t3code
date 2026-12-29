@@ -54,7 +54,7 @@ export function projectScriptRuntimeEnv(
   return env;
 }
 
-// Host scripts run only when a person starts one, never from a worktree or settle hook.
+// Host scripts run only when a person or an agent starts one, never from a worktree or settle hook.
 export function setupProjectScript(scripts: readonly ProjectScript[]): ProjectScript | null {
   return scripts.find((script) => script.runOnWorktreeCreate && !script.runOnHost) ?? null;
 }

@@ -11,6 +11,7 @@ import * as Stream from "effect/Stream";
 
 import * as ThreadCommandExecutor from "../../../orchestration-v2/ThreadCommandExecutor.ts";
 import { ProcessRunner } from "../../../processRunner.ts";
+import * as ProjectActions from "../../../project/ProjectActions.ts";
 import * as HostCommands from "../../../projectRuntimes/HostCommands.ts";
 import * as Kit from "../../../projectRuntimes/ProjectRuntimes.testkit.ts";
 import * as RuntimeService from "../../../projectRuntimes/RuntimeService.ts";
@@ -126,6 +127,10 @@ const withRuntimeTools = <A, E, R>(
         Layer.mergeAll(
           recordedRuntimes,
           recordedHostCommands,
+          Layer.succeed(
+            ProjectActions.ProjectActions,
+            ProjectActions.ProjectActions.of({ perform: () => Effect.die("unused action") }),
+          ),
           ThreadCommandExecutor.layer,
           Layer.succeed(McpInvocationContext.McpInvocationContext, {
             environmentId,
