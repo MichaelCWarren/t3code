@@ -846,7 +846,7 @@ function headBranchProbe(
 }
 
 function appendUnique(values: string[], next: string | null | undefined): void {
-  const trimmed = next?.trim() ?? "";
+  const trimmed = trimAsciiWhitespace(next ?? "");
   if (trimmed.length === 0 || values.includes(trimmed)) {
     return;
   }
@@ -879,7 +879,10 @@ function toStatusPr(pr: PullRequestInfo): {
 }
 
 function normalizePullRequestReference(reference: string): string {
-  const trimmed = reference.trim();
+  const url = reference.trim();
+  // Git forbids ":" in branch names, so only a URL can match and lose its Unicode padding.
+  if (/^https?:\/\//i.test(url)) return url;
+  const trimmed = trimAsciiWhitespace(reference);
   const hashNumber = /^#(\d+)$/.exec(trimmed);
   return hashNumber?.[1] ?? trimmed;
 }
@@ -1872,6 +1875,7 @@ export const make = Effect.gen(function* () {
       };
       return withActivePrLookupGitReads(
         cwd,
+<<<<<<< HEAD
         withProjectAccount(
           Effect.gen(function* () {
             const { headContext, lookup } = yield* resolveLookupHeadContext(cwd, details);
@@ -1899,6 +1903,28 @@ export const make = Effect.gen(function* () {
           }),
           { cwd },
         ),
+=======
+        Effect.gen(function* () {
+          const { headContext, lookup } = yield* resolveLookupHeadContext(cwd, details);
+          if (!lookup) {
+            return { latest: null, headContext };
+          }
+          if (
+            details.localBranchExists &&
+            (details.upstreamRef === null || headContext.remoteName === null) &&
+            (yield* isUnpublishedBranch(cwd, headContext))
+          ) {
+            return { latest: null, headContext };
+          }
+          const shared = yield* prLookupGitReads;
+          if (isActivePrLookupGitReads(shared, cwd)) {
+            shared.queriedProvider = true;
+          }
+          const latest = yield* findLatestPrForHeadContext(cwd, headContext, details.defaultBranch);
+          if (latest !== null) yield* noteLookupState(latest);
+          return { latest, headContext };
+        }).pipe(Effect.provideService(SourceControlProvider.BranchLookup, {})),
+>>>>>>> refs/upstream-tags/v0.1.19-nightly.20261230.7032^{commit}
       );
     },
     {
@@ -2778,7 +2804,12 @@ export const make = Effect.gen(function* () {
     );
   const withBackgroundPermit = <A, E, R>(read: Effect.Effect<A, E, R>) =>
     Effect.flatMap(GitVcsDriver.BackgroundGitWork, (background) =>
-      background ? branchPrLookups.withPermit(read) : read,
+      // Remotes can change while this waits, so the read must not take over earlier ones.
+      background
+        ? branchPrLookups.withPermit(
+            Effect.provideService(read, SourceControlProvider.BranchLookup, null),
+          )
+        : read,
     );
   const findLatestPrForHeadContext = Effect.fn("findLatestPrForHeadContext")(function* (
     cwd: string,

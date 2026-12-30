@@ -1,3 +1,4 @@
+<<<<<<< fork-sync: upstream deleted or moved this file, and the fork had changed it
 import type { SourceControlProviderAuth } from "@t3tools/contracts/sourceControl";
 import {
   type AccountRuleLabels,
