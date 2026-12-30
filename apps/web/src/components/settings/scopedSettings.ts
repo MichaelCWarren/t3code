@@ -12,7 +12,6 @@ import {
   type ServerSettingsPatch,
 } from "@t3tools/contracts/settings";
 import type { T3ProjectFile } from "@t3tools/contracts/t3ProjectFile";
-import { isSecretReference } from "@t3tools/contracts/settingsSecretValue";
 import type { EnvironmentConnectionPhase } from "@t3tools/client-runtime/connection";
 import { patchProjectOverrides } from "@t3tools/client-runtime/scoped-settings";
 import {
@@ -288,38 +287,6 @@ function projectOverrideWrites(
   return [...writes.values()];
 }
 
-/**
- * A project's own source control settings with a sparse patch applied, so each project keeps its
- * own saved-secret markers. Per-host maps merge per host; null removes a field or a host.
- */
-function patchProjectSourceControlHosts(
-  current: ProjectSettingsOverrides["sourceControlHosts"],
-  patch: Readonly<Record<string, Readonly<Record<string, unknown>>>>,
-): ProjectSettingsOverrides["sourceControlHosts"] {
-  const kinds: Record<string, Record<string, unknown>> = { ...current };
-  for (const [kind, fields] of Object.entries(patch)) {
-    const next: Record<string, unknown> = { ...kinds[kind] };
-    for (const [field, value] of Object.entries(fields)) {
-      if (value === null) {
-        delete next[field];
-      } else if (isPlainObject(value) && !isSecretReference(value)) {
-        const byHost: Record<string, unknown> = { ...(next[field] as object | undefined) };
-        for (const [host, entry] of Object.entries(value)) {
-          if (entry === null) delete byHost[host];
-          else byHost[host] = entry;
-        }
-        if (Object.keys(byHost).length === 0) delete next[field];
-        else next[field] = byHost;
-      } else {
-        next[field] = value;
-      }
-    }
-    if (Object.keys(next).length === 0) delete kinds[kind];
-    else kinds[kind] = next;
-  }
-  return Object.keys(kinds).length === 0 ? undefined : kinds;
-}
-
 /** Puts an idle compaction mode in the form each destination server reads. */
 function forDestination(previous: ServerSettings, patch: ServerSettingsPatch): ServerSettingsPatch {
   if (patch.idleCompaction === undefined) return patch;
@@ -364,76 +331,11 @@ export function planScopedSettingsPatch(
       : isProjectScope
         ? unscopableKeys.length > 0
           ? []
-<<<<<<< HEAD
-          : projectOverrideWrites(scope, environments, (current, settings, projectId) => {
-              // Override entries store whole objects; complete partial patches from each target's effective
-              // value.
-              const effective = resolveProjectSettings(settings, projectId).settings;
-              const next: Record<string, unknown> = { ...current };
-              for (const [key, value] of Object.entries<unknown>(serverPatch)) {
-                if (key === "worktreeCleanup" && serverPatch.worktreeCleanup != null) {
-                  next[key] = projectWorktreeCleanupOverride(
-                    settings,
-                    projectId,
-                    serverPatch.worktreeCleanup,
-                  );
-                  continue;
-                }
-                // Inherit sends null; remove overrides whose keys cannot store null.
-                if (
-                  value === null &&
-                  !isNullableProjectSettingsOverride(key as ProjectScopedServerSettingKey)
-                ) {
-                  delete next[key];
-                  continue;
-                }
-                if (key === "sourceControlAccounts") {
-                  const edited = new Set([options?.accountHost ?? []].flat());
-                  const accounts = {
-                    ...Object.fromEntries(
-                      Object.entries(current.sourceControlAccounts ?? {}).filter(
-                        ([host]) => !edited.has(host),
-                      ),
-                    ),
-                    ...serverPatch.sourceControlAccounts,
-                  };
-                  if (Object.keys(accounts).length === 0) delete next[key];
-                  else next[key] = accounts;
-                  continue;
-                }
-                if (key === "sourceControlHosts") {
-                  const hosts = patchProjectSourceControlHosts(
-                    current.sourceControlHosts,
-                    serverPatch.sourceControlHosts ?? {},
-                  );
-                  if (hosts === undefined) delete next[key];
-                  else next[key] = hosts;
-                  continue;
-                }
-                const base: unknown = effective[key as keyof ServerSettings];
-                // A new model must not inherit the previous model's options.
-                if (
-                  isPlainObject(value) &&
-                  isPlainObject(base) &&
-                  (key === "defaultModelSelection" ||
-                    key === "sourceControlWriterModelSelection" ||
-                    key === "reviewGuideModelSelection" ||
-                    key === "textGenerationModelSelection") &&
-                  (value.instanceId !== undefined || value.model !== undefined)
-                ) {
-                  next[key] = { instanceId: base.instanceId, model: base.model, ...value };
-                  continue;
-                }
-                next[key] =
-                  isPlainObject(value) && isPlainObject(base) ? { ...base, ...value } : value;
-              }
-              return next as ProjectSettingsOverrides;
-            })
-=======
           : projectOverrideWrites(scope, environments, (settings, projectId) =>
-              patchProjectOverrides(settings, projectId, serverPatch),
+              patchProjectOverrides(settings, projectId, serverPatch, {
+                accountHost: options?.accountHost,
+              }),
             )
->>>>>>> refs/upstream-tags/v0.1.19-nightly.20261230.7032^{commit}
         : scope.kind === "all" || scope.kind === "environment"
           ? connectedEnvironments.flatMap((environment) => {
               const previous = environment.serverConfig?.settings;

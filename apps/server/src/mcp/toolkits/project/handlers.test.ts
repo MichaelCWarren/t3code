@@ -65,11 +65,8 @@ const clientLaunchHarness = (input: {
   readonly providers?: readonly ServerProvider[];
   /** Where Settings saves a project's model; the legacy project field stays null. */
   readonly overrideModel?: ModelSelection;
-<<<<<<< HEAD
   readonly overrideScripts?: readonly ProjectScript[];
-=======
   readonly overrideThreadEnvMode?: "local" | "worktree";
->>>>>>> refs/upstream-tags/v0.1.19-nightly.20261230.7032^{commit}
   /** The environment's default model, for a project without its own, turned off in the model list. */
   readonly hiddenEnvironmentModel?: ModelSelection;
   readonly defaultAutoPull?: boolean;
@@ -135,19 +132,15 @@ const clientLaunchHarness = (input: {
             projectSettingsFolded: true,
             projectSettingsOverrides: {
               [projectId]: {
-<<<<<<< HEAD
-                defaultModelSelection: input.overrideModel,
-                ...(input.overrideScripts === undefined
-                  ? {}
-                  : { defaultProjectScripts: input.overrideScripts }),
-=======
                 ...(input.overrideModel === undefined
                   ? {}
                   : { defaultModelSelection: input.overrideModel }),
                 ...(input.overrideThreadEnvMode === undefined
                   ? {}
                   : { defaultThreadEnvMode: input.overrideThreadEnvMode }),
->>>>>>> refs/upstream-tags/v0.1.19-nightly.20261230.7032^{commit}
+                ...(input.overrideScripts === undefined
+                  ? {}
+                  : { defaultProjectScripts: input.overrideScripts }),
               },
             },
           }),
@@ -1375,7 +1368,6 @@ it.effect("an agent cannot delete the built-in scratch project, even with force"
   ),
 );
 
-<<<<<<< HEAD
 it.effect("an agent cannot add, edit or drop a script that runs on the host", () =>
   Effect.gen(function* () {
     const release = {
@@ -1423,10 +1415,7 @@ it.effect("an agent cannot add, edit or drop a script that runs on the host", ()
   }).pipe(Effect.scoped),
 );
 
-it.effect("a project read reports the automatic pull that Settings applies", () =>
-=======
 it.effect("a project read reports the workspace and automatic pull saved in Settings", () =>
->>>>>>> refs/upstream-tags/v0.1.19-nightly.20261230.7032^{commit}
   Effect.scoped(
     Effect.gen(function* () {
       const { projectId, call } = yield* clientLaunchHarness({

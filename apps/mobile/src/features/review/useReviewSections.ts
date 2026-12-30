@@ -95,15 +95,12 @@ export function useReviewSections(input: {
     canReadFiles && enabled && environmentId !== undefined && selectedThreadCwd !== null
       ? reviewEnvironment.diffPreview({
           environmentId,
-<<<<<<< HEAD
           input: {
             cwd: selectedThreadCwd,
             sourceKind,
             ...(threadId === undefined ? {} : { threadId }),
+            ...whitespaceInput,
           },
-=======
-          input: { cwd: selectedThreadCwd, sourceKind, ...whitespaceInput },
->>>>>>> refs/upstream-tags/v0.1.19-nightly.20261230.7032^{commit}
         })
       : null;
   const gitStatus = useEnvironmentQuery(
@@ -231,15 +228,12 @@ export function useReviewSections(input: {
       for (const sourceKind of refreshedKinds) {
         reviewEnvironment.markDiffPreviewUserRefresh(atomRegistry, {
           environmentId,
-<<<<<<< HEAD
           input: {
             cwd: selectedThreadCwd,
             sourceKind,
             ...(threadId === undefined ? {} : { threadId }),
+            ...whitespaceInput,
           },
-=======
-          input: { cwd: selectedThreadCwd, sourceKind, ...whitespaceInput },
->>>>>>> refs/upstream-tags/v0.1.19-nightly.20261230.7032^{commit}
         });
       }
     }

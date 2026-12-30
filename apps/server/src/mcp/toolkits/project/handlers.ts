@@ -11,16 +11,11 @@ import {
   linkOriginIsFenced,
   type OrchestrationV2ThreadLaunchWorkspaceStrategy,
 } from "@t3tools/contracts/orchestrationV2";
-<<<<<<< HEAD
-import { OrchestratorMcpFailure } from "@t3tools/contracts/orchestratorMcp";
-import type { Project as ProjectRecord, ProjectScript } from "@t3tools/contracts/project";
-=======
 import {
   OrchestratorMcpFailure,
   orchestratorMcpOutsideLaunchNext,
 } from "@t3tools/contracts/orchestratorMcp";
-import type { Project as ProjectRecord } from "@t3tools/contracts/project";
->>>>>>> refs/upstream-tags/v0.1.19-nightly.20261230.7032^{commit}
+import type { Project as ProjectRecord, ProjectScript } from "@t3tools/contracts/project";
 import type { ServerProvider } from "@t3tools/contracts/server";
 import { T3_PROJECT_FILE_NAME } from "@t3tools/contracts/t3ProjectFile";
 import type { TaskFolderError } from "@t3tools/contracts/workspaceFolders";

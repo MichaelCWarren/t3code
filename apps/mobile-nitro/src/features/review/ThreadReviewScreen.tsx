@@ -100,14 +100,10 @@ function useGitPreview(
     cwd === null
       ? null
       : revisionedQuery(
-<<<<<<< HEAD
-          reviewEnvironment.diffPreview({ environmentId, input: { cwd, threadId, sourceKind } }),
-=======
           reviewEnvironment.diffPreview({
             environmentId,
-            input: { cwd, sourceKind, ...(ignoreWhitespace ? { ignoreWhitespace } : {}) },
+            input: { cwd, threadId, sourceKind, ...(ignoreWhitespace ? { ignoreWhitespace } : {}) },
           }),
->>>>>>> refs/upstream-tags/v0.1.19-nightly.20261230.7032^{commit}
           null,
           detail === undefined ? {} : { detail },
         );
@@ -156,20 +152,23 @@ export function ThreadReviewScreen(props?: { readonly inspector?: ThreadReviewIn
         }),
   );
   const status = statusResult === null ? null : AsyncResult.getOrElse(statusResult, () => null);
-<<<<<<< HEAD
-  const workingTree = useGitPreview(environmentId, gitCwd, threadId, "working-tree", status);
-  const branch = useGitPreview(environmentId, gitCwd, threadId, "branch-range", status);
-=======
   const ignoreWhitespace = useAtomValue(preferencesAtom, (p) => p.diffIgnoreWhitespace);
   const workingTree = useGitPreview(
     environmentId,
     gitCwd,
+    threadId,
     "working-tree",
     status,
     ignoreWhitespace,
   );
-  const branch = useGitPreview(environmentId, gitCwd, "branch-range", status, ignoreWhitespace);
->>>>>>> refs/upstream-tags/v0.1.19-nightly.20261230.7032^{commit}
+  const branch = useGitPreview(
+    environmentId,
+    gitCwd,
+    threadId,
+    "branch-range",
+    status,
+    ignoreWhitespace,
+  );
   const previewFor = (kind: ReviewGitSectionKind) =>
     kind === "working-tree" ? workingTree : branch;
   const gitSections = [workingTree, branch].flatMap(

@@ -649,7 +649,6 @@ export const layerWithOptions = (
       const internetAddress = yield* HostProcess.InternetAddress;
       const networkInterfaces = yield* HostProcess.NetworkInterfaces;
       const portDiscovery = yield* Effect.serviceOption(PortScanner.PortDiscovery);
-<<<<<<< HEAD
       const hasListeningRuntimeServerFor = (threadIds: ReadonlySet<ThreadId>) =>
         Option.isNone(portDiscovery)
           ? Effect.succeed(false)
@@ -669,19 +668,6 @@ export const layerWithOptions = (
               ),
               Effect.catchCause(() => Effect.succeed(false)),
             );
-      const hasListeningAgentServerFor = (threadIds: ReadonlySet<ThreadId>) =>
-        Option.isNone(portDiscovery) || threadIds.size === 0
-          ? Effect.succeed(false)
-          : Effect.all(
-              [
-                Effect.suspend(() => portDiscovery.value.hasAgentServerForThreads(threadIds)).pipe(
-                  Effect.catchCause(() => Effect.succeed(false)),
-                ),
-                hasListeningRuntimeServerFor(threadIds),
-              ],
-              { concurrency: "unbounded" },
-            ).pipe(Effect.map(([agent, runtime]) => agent || runtime));
-=======
       const hasListeningAgentServerFor = (
         threadIds: ReadonlySet<ThreadId>,
         sessionId: ProviderSessionId,
@@ -689,10 +675,15 @@ export const layerWithOptions = (
       ) =>
         Option.isNone(portDiscovery) || threadIds.size === 0
           ? Effect.succeed(false)
-          : portDiscovery.value
-              .hasAgentServerForThreads(threadIds, { sessionId, loadId })
-              .pipe(Effect.catchCause(() => Effect.succeed(false)));
->>>>>>> refs/upstream-tags/v0.1.19-nightly.20261230.7032^{commit}
+          : Effect.all(
+              [
+                Effect.suspend(() =>
+                  portDiscovery.value.hasAgentServerForThreads(threadIds, { sessionId, loadId }),
+                ).pipe(Effect.catchCause(() => Effect.succeed(false))),
+                hasListeningRuntimeServerFor(threadIds),
+              ],
+              { concurrency: "unbounded" },
+            ).pipe(Effect.map(([agent, runtime]) => agent || runtime));
       const installationGate = yield* ProviderInstallationGate.ProviderInstallationGate;
       // Read live: Codex per turn (its shared session outlives a toggle), Claude per query.
       // Unreadable settings keep it off.

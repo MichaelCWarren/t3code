@@ -193,11 +193,7 @@ export function useReviewDiffData(input: {
     [sectionDiff, repositoryFolder, repositoryFolders],
   );
   const registry = useContext(RegistryContext);
-<<<<<<< HEAD
   const { environmentId, cwd, threadId } = input;
-  const scope = JSON.stringify([environmentId, cwd, lazySource?.kind, source?.baseRef]);
-=======
-  const { environmentId, cwd } = input;
   const ignoreWhitespace = useAtomValue(diffIgnoreWhitespaceAtom);
   const scope = JSON.stringify([
     environmentId,
@@ -206,7 +202,6 @@ export function useReviewDiffData(input: {
     source?.baseRef,
     ignoreWhitespace,
   ]);
->>>>>>> refs/upstream-tags/v0.1.19-nightly.20261230.7032^{commit}
   const readsGroups =
     useEnvironmentServerConfig(environmentId ?? null)?.environment.capabilities.reviewFileGroups ===
     true;
@@ -236,31 +231,22 @@ export function useReviewDiffData(input: {
             input: {
               cacheKey: scope,
               // Newer preview revisions refresh patches read under an older one.
-<<<<<<< HEAD
-              preview: { cwd, threadId, sourceKind: lazySource.kind },
-              request: {
-                cwd,
-                threadId,
-=======
               preview: {
                 cwd,
+                threadId,
                 sourceKind: lazySource.kind,
                 ...(ignoreWhitespace ? { ignoreWhitespace } : {}),
               },
               request: {
                 cwd,
+                threadId,
                 ...(ignoreWhitespace ? { ignoreWhitespace } : {}),
->>>>>>> refs/upstream-tags/v0.1.19-nightly.20261230.7032^{commit}
                 ...(lazySource.baseRef ? { baseRef: lazySource.baseRef } : {}),
                 ...(lazySource.mergeBase ? { mergeBase: lazySource.mergeBase } : {}),
               },
             },
           }),
-<<<<<<< HEAD
-    [environmentId, cwd, threadId, lazySource, scope],
-=======
-    [environmentId, cwd, ignoreWhitespace, lazySource, scope],
->>>>>>> refs/upstream-tags/v0.1.19-nightly.20261230.7032^{commit}
+    [environmentId, cwd, threadId, ignoreWhitespace, lazySource, scope],
   );
   const queries = useMemo(
     () =>

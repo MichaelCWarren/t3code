@@ -8,11 +8,8 @@ import {
   type DiscoveredLocalServer,
   type PreviewStopLocalServerInput,
 } from "@t3tools/contracts/preview";
-<<<<<<< HEAD
 import type { ProjectRuntimeId } from "@t3tools/contracts/projectRuntimes";
-=======
 import { LISTENER_OWNER_ENV, listenerOwner } from "@t3tools/provider-core/server/listenerOwner";
->>>>>>> refs/upstream-tags/v0.1.19-nightly.20261230.7032^{commit}
 import { signalProcessGroup } from "@t3tools/provider-core/server/processGroup";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import { windowsSystem32Path } from "@t3tools/shared/windowsSystem";
@@ -97,8 +94,10 @@ export class PortDiscovery extends Context.Service<
     /**
      * Whether any of `threadIds` owns a listening local server started by an agent (not a terminal).
      */
-<<<<<<< HEAD
-    readonly hasAgentServerForThreads: (threadIds: ReadonlySet<ThreadId>) => Effect.Effect<boolean>;
+    readonly hasAgentServerForThreads: (
+      threadIds: ReadonlySet<ThreadId>,
+      scope?: ListenerScope,
+    ) => Effect.Effect<boolean>;
     /**
      * Adds a source of ports that project runtimes publish. Those that answer as a web page are
      * listed, and keep the project's agent sessions loaded.
@@ -116,12 +115,6 @@ export class PortDiscovery extends Context.Service<
     ) => Effect.Effect<void, never, Scope.Scope>;
     /** The projects with a published runtime port that answers as a web page. */
     readonly runtimeServerProjects: Effect.Effect<ReadonlySet<ProjectId>>;
-=======
-    readonly hasAgentServerForThreads: (
-      threadIds: ReadonlySet<ThreadId>,
-      scope?: ListenerScope,
-    ) => Effect.Effect<boolean>;
->>>>>>> refs/upstream-tags/v0.1.19-nightly.20261230.7032^{commit}
   }
 >()("t3/preview/PortScanner/PortDiscovery") {}
 

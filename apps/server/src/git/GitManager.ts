@@ -1875,7 +1875,6 @@ export const make = Effect.gen(function* () {
       };
       return withActivePrLookupGitReads(
         cwd,
-<<<<<<< HEAD
         withProjectAccount(
           Effect.gen(function* () {
             const { headContext, lookup } = yield* resolveLookupHeadContext(cwd, details);
@@ -1900,31 +1899,9 @@ export const make = Effect.gen(function* () {
             );
             if (latest !== null) yield* noteLookupState(latest);
             return { latest, headContext };
-          }),
+          }).pipe(Effect.provideService(SourceControlProvider.BranchLookup, {})),
           { cwd },
         ),
-=======
-        Effect.gen(function* () {
-          const { headContext, lookup } = yield* resolveLookupHeadContext(cwd, details);
-          if (!lookup) {
-            return { latest: null, headContext };
-          }
-          if (
-            details.localBranchExists &&
-            (details.upstreamRef === null || headContext.remoteName === null) &&
-            (yield* isUnpublishedBranch(cwd, headContext))
-          ) {
-            return { latest: null, headContext };
-          }
-          const shared = yield* prLookupGitReads;
-          if (isActivePrLookupGitReads(shared, cwd)) {
-            shared.queriedProvider = true;
-          }
-          const latest = yield* findLatestPrForHeadContext(cwd, headContext, details.defaultBranch);
-          if (latest !== null) yield* noteLookupState(latest);
-          return { latest, headContext };
-        }).pipe(Effect.provideService(SourceControlProvider.BranchLookup, {})),
->>>>>>> refs/upstream-tags/v0.1.19-nightly.20261230.7032^{commit}
       );
     },
     {

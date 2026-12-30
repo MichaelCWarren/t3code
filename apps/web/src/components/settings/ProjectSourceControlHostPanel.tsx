@@ -21,7 +21,7 @@ import {
   projectHostAccountRows,
   projectSourceControlAccounts,
   type ProjectHostAccountRow,
-} from "./SourceControlAccountSettings.logic";
+} from "@t3tools/client-runtime/source-control-accounts";
 import { SourceControlHostSettingsForm } from "./SourceControlHostSettings";
 import { SourceControlTokenForm } from "./SourceControlTokenSettings";
 import { useSettingsScope } from "./SettingsScopeContext";

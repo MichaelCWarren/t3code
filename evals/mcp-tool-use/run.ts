@@ -670,13 +670,10 @@ export const savesPastedSecrets = t3Tools.some(
 const pastedSecret = (name: string, input: Readonly<Record<string, unknown>>) =>
   savesPastedSecrets && name === "request_secret" && typeof input.value === "string";
 // T3 does not offer these to a delegated child, so its harness never lists them.
-<<<<<<< HEAD
 const hiddenFromSubagents = new Set([
   ...enabledWhen(McpInvocationContext.hiddenFromSubagents),
   ...enabledWhen(McpInvocationContext.hiddenUnlessTopLevelThread),
 ]);
-=======
-const hiddenFromSubagents = enabledWhen(McpInvocationContext.hiddenFromSubagents);
 // T3 does not offer these to a client outside a thread.
 const hiddenFromOutsideClients = new Set(
   [
@@ -685,7 +682,6 @@ const hiddenFromOutsideClients = new Set(
     McpInvocationContext.linkedCallersOnly,
   ].flatMap((predicate) => [...enabledWhen(predicate)]),
 );
->>>>>>> refs/upstream-tags/v0.1.19-nightly.20261230.7032^{commit}
 const defaultAgentFeedback = DEFAULT_SERVER_SETTINGS.agentFeedback.mode;
 const hiddenWhileFeedbackOff = enabledWhen(McpInvocationContext.hiddenWhileFeedbackOff);
 // T3 lists PR and CI tools only to a thread whose project is on a forge it reads.
@@ -720,13 +716,9 @@ const visibleT3Tools = (options: {
       ((options.agentFeedback ?? defaultAgentFeedback) !== "off" ||
         !hiddenWhileFeedbackOff.has(tool.name)) &&
       (options.forge !== false || !hiddenWithoutForge.has(tool.name)) &&
-<<<<<<< HEAD
       (options.runtimes === true || !hiddenWithoutRuntimes.has(tool.name)) &&
-      !(options.subagent === true && hiddenFromSubagents.has(tool.name)),
-=======
       !(options.subagent === true && hiddenFromSubagents.has(tool.name)) &&
       !(options.outsideClient === true && hiddenFromOutsideClients.has(tool.name)),
->>>>>>> refs/upstream-tags/v0.1.19-nightly.20261230.7032^{commit}
   );
 
 /**

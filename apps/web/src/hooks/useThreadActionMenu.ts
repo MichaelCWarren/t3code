@@ -92,6 +92,7 @@ export async function newThreadOnBranch(
       worktreePath: thread.worktreePath,
       envMode: thread.worktreePath ? "worktree" : "local",
       startFromOrigin: false,
+      runIn: thread.runIn ?? null,
       environmentSelection: "manual",
     }),
   );
@@ -301,26 +302,8 @@ export function useThreadActionMenu(input: {
           });
           return;
         }
-<<<<<<< HEAD
-        case "new-thread-on-branch": {
-          const result = await settlePromise(() =>
-            handleNewThread(scopeProjectRef(threadRef.environmentId, thread.projectId), {
-              branch: thread.branch,
-              worktreePath: thread.worktreePath,
-              envMode: thread.worktreePath ? "worktree" : "local",
-              startFromOrigin: false,
-              runIn: thread.runIn ?? null,
-            }),
-          );
-          if (result._tag === "Failure") {
-            failureToast(m(msg("Could not create thread")), squashAtomCommandFailure(result), m);
-          }
-          return;
-        }
-=======
         case "new-thread-on-branch":
           return newThreadOnBranch(thread, handleNewThread, m);
->>>>>>> refs/upstream-tags/v0.1.19-nightly.20261230.7032^{commit}
         case "settle":
           if (settleAndAdvance(threadRef)) return;
           await reportFailure(m(msg("Failed to settle thread")), () => settleThread(threadRef));
