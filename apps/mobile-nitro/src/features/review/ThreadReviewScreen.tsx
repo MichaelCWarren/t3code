@@ -144,20 +144,7 @@ export function ThreadReviewScreen(props?: { readonly inspector?: ThreadReviewIn
     environmentId,
     threadId,
   }));
-<<<<<<< HEAD
-  const { thread, shell, cwd, projectName } = useThreadWorkspace(threadRef);
-  const access = useFilesystemReadAccess(environmentId);
-  const gitCwd = access.canReadFiles ? cwd : null;
-  const statusResult = useOptionalAtomValue(
-    gitCwd === null
-      ? null
-      : vcsEnvironment.status({
-          environmentId,
-          input: { cwd: gitCwd },
-          thread: { id: threadId, runIn: shell?.runIn },
-        }),
-=======
-  const { thread, cwd, projectName, project, worktreePath } = useThreadWorkspace(threadRef);
+  const { thread, shell, cwd, projectName, project, worktreePath } = useThreadWorkspace(threadRef);
   const access = useFilesystemReadAccess(environmentId);
   const [repositoryPath, setRepositoryPath] = useState<string | null>(null);
   const taskFolderAtom =
@@ -173,9 +160,12 @@ export function ThreadReviewScreen(props?: { readonly inspector?: ThreadReviewIn
   const discovery = taskFolder ?? folders;
   const rootStatus = useOptionalAtomValue(
     access.canReadFiles && cwd !== null
-      ? vcsEnvironment.status({ environmentId, input: { cwd, includeRemote: false } })
+      ? vcsEnvironment.status({
+          environmentId,
+          input: { cwd, includeRemote: false },
+          thread: { id: threadId, runIn: shell?.runIn },
+        })
       : null,
->>>>>>> refs/upstream-tags/v0.1.19-nightly.20261231.7071^{commit}
   );
   const checkout = resolveThreadGitCheckout({
     projection: thread?.projection ?? null,
@@ -196,7 +186,11 @@ export function ThreadReviewScreen(props?: { readonly inspector?: ThreadReviewIn
   const gitCwd = access.canReadFiles ? checkout.gitCwd : null;
   const repositoryStatus = useOptionalAtomValue(
     gitCwd !== null && checkout.gitRepository !== null
-      ? vcsEnvironment.status({ environmentId, input: { cwd: gitCwd, includeRemote: false } })
+      ? vcsEnvironment.status({
+          environmentId,
+          input: { cwd: gitCwd, includeRemote: false },
+          thread: { id: threadId, runIn: shell?.runIn },
+        })
       : null,
   );
   const statusResult = checkout.gitRepository === null ? rootStatus : repositoryStatus;

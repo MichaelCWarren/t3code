@@ -865,31 +865,11 @@ function SubagentRowItem(props: {
   );
 }
 
-<<<<<<< HEAD
 export function ThreadSubagentsPanel(props: {
   readonly threadRef: ScopedThreadRef;
   readonly visible: boolean;
 }) {
-  const { threadRef } = props;
-  const configs = useServerConfigs();
-  if (configs.get(threadRef.environmentId) === undefined) return null;
-  return (
-    <EnabledThreadSubagentsPanel
-      key={`${threadRef.environmentId}:${threadRef.threadId}`}
-      threadRef={threadRef}
-      visible={props.visible}
-    />
-  );
-}
-
-function EnabledThreadSubagentsPanel(props: {
-  readonly threadRef: ScopedThreadRef;
-  readonly visible: boolean;
-}) {
   const { threadRef, visible } = props;
-=======
-export function ThreadSubagentsPanel({ threadRef }: { readonly threadRef: ScopedThreadRef }) {
->>>>>>> refs/upstream-tags/v0.1.19-nightly.20261231.7071^{commit}
   const gt = useGT();
   const m = useMessages();
   const navigate = useNavigate();

@@ -8907,37 +8907,6 @@ describe("CodexAdapter file-change approval paths", () => {
       }).pipe(Effect.scoped, Effect.provide(layerAdapterTest)),
   );
 
-<<<<<<< HEAD
-  const runtimePathPolicy = {
-    cwd: "/workspace",
-    runtime: {
-      projectId: ProjectId.make("runtime-project"),
-      runtimeId: ProjectRuntimeId.make("dev"),
-      projectRoot: "/host/w",
-      runtime: {
-        ...PROJECT_RUNTIME_PRESETS[0]!.runtime,
-        pathMap: [{ hostPath: "/host/w", runtimePath: "/w" }],
-      },
-    },
-  };
-
-  it.effect("shows host paths in the approval prompt of a turn that runs in a runtime", () =>
-    Effect.gen(function* () {
-      const { harness, thread } = yield* openCodexHarness({
-        scenario: "file-approval-runtime-paths",
-        runtimePolicy: runtimePathPolicy,
-        client: {
-          onTurnStart: ({ threadId, turnId, controller }) =>
-            Effect.gen(function* () {
-              yield* emitFileChange(controller, "started", threadId, turnId, "patch-a", [
-                renameC,
-                deleteE,
-                addA,
-              ]);
-              yield* emitFileChange(controller, "started", threadId, turnId, "patch-b", [updateB]);
-              for (const itemId of ["patch-b", "patch-a"]) {
-                yield* controller.sendServerRequest("item/fileChange/requestApproval", {
-=======
   it.effect("marks only tools that Stop caught before their approval as never run", () =>
     Effect.gen(function* () {
       const scope = yield* Effect.scope;
@@ -8962,34 +8931,10 @@ describe("CodexAdapter file-change approval paths", () => {
               }
               yield* controller
                 .sendServerRequest(`item/${kind}/requestApproval`, {
->>>>>>> refs/upstream-tags/v0.1.19-nightly.20261231.7071^{commit}
                   threadId,
                   turnId,
                   itemId,
                   startedAtMs: 2,
-<<<<<<< HEAD
-                  reason: null,
-                  grantRoot: null,
-                });
-              }
-              yield* controller.completeTurn({ threadId, turnId, status: "completed" });
-            }),
-        },
-      });
-      const turn = yield* thread.startTurn("Edit files.");
-      const seen: Array<OrchestrationV2RuntimeRequest> = [];
-      for (let i = 0; i < 2; i++) {
-        const req = yield* turn.awaitRequest((r) => !seen.some((s) => s.id === r.id));
-        seen.push(req);
-        yield* turn.respond({ requestId: req.id, decision: "accept" });
-      }
-      yield* turn.awaitTerminal();
-      assert.deepEqual(
-        seen.map((req) => approvalItem(harness, req)?.prompt),
-        [
-          "update /host/w/b.ts",
-          "add /host/w/a.ts\nupdate /host/w/c.ts -> /host/w/d.ts\ndelete /host/w/e.ts",
-=======
                   ...(kind === "commandExecution" ? { command: "pnpm install", cwd: "/w" } : {}),
                 })
                 .pipe(Effect.forkIn(scope));
@@ -9026,12 +8971,69 @@ describe("CodexAdapter file-change approval paths", () => {
           ["file_change", TOOL_STOPPED_AWAITING_APPROVAL],
           ["command_execution", TOOL_STOPPED_AWAITING_APPROVAL],
           ["file_change", undefined],
->>>>>>> refs/upstream-tags/v0.1.19-nightly.20261231.7071^{commit}
         ],
       );
     }).pipe(Effect.scoped, Effect.provide(layerAdapterTest)),
   );
-<<<<<<< HEAD
+
+  const runtimePathPolicy = {
+    cwd: "/workspace",
+    runtime: {
+      projectId: ProjectId.make("runtime-project"),
+      runtimeId: ProjectRuntimeId.make("dev"),
+      projectRoot: "/host/w",
+      runtime: {
+        ...PROJECT_RUNTIME_PRESETS[0]!.runtime,
+        pathMap: [{ hostPath: "/host/w", runtimePath: "/w" }],
+      },
+    },
+  };
+
+  it.effect("shows host paths in the approval prompt of a turn that runs in a runtime", () =>
+    Effect.gen(function* () {
+      const { harness, thread } = yield* openCodexHarness({
+        scenario: "file-approval-runtime-paths",
+        runtimePolicy: runtimePathPolicy,
+        client: {
+          onTurnStart: ({ threadId, turnId, controller }) =>
+            Effect.gen(function* () {
+              yield* emitFileChange(controller, "started", threadId, turnId, "patch-a", [
+                renameC,
+                deleteE,
+                addA,
+              ]);
+              yield* emitFileChange(controller, "started", threadId, turnId, "patch-b", [updateB]);
+              for (const itemId of ["patch-b", "patch-a"]) {
+                yield* controller.sendServerRequest("item/fileChange/requestApproval", {
+                  threadId,
+                  turnId,
+                  itemId,
+                  startedAtMs: 2,
+                  reason: null,
+                  grantRoot: null,
+                });
+              }
+              yield* controller.completeTurn({ threadId, turnId, status: "completed" });
+            }),
+        },
+      });
+      const turn = yield* thread.startTurn("Edit files.");
+      const seen: Array<OrchestrationV2RuntimeRequest> = [];
+      for (let i = 0; i < 2; i++) {
+        const req = yield* turn.awaitRequest((r) => !seen.some((s) => s.id === r.id));
+        seen.push(req);
+        yield* turn.respond({ requestId: req.id, decision: "accept" });
+      }
+      yield* turn.awaitTerminal();
+      assert.deepEqual(
+        seen.map((req) => approvalItem(harness, req)?.prompt),
+        [
+          "update /host/w/b.ts",
+          "add /host/w/a.ts\nupdate /host/w/c.ts -> /host/w/d.ts\ndelete /host/w/e.ts",
+        ],
+      );
+    }).pipe(Effect.scoped, Effect.provide(layerAdapterTest)),
+  );
 
   it.effect("reports host paths for a completed patch of a turn that runs in a runtime", () =>
     Effect.gen(function* () {
@@ -9069,6 +9071,4 @@ describe("CodexAdapter file-change approval paths", () => {
       assert.notInclude(diff, '"a//w/');
     }).pipe(Effect.scoped, Effect.provide(layerAdapterTest)),
   );
-=======
->>>>>>> refs/upstream-tags/v0.1.19-nightly.20261231.7071^{commit}
 });

@@ -1099,12 +1099,8 @@ function CheckoutGitActionsControl({
     activeEnvironmentId !== null && gitCwd !== null
       ? vcsEnvironment.status({
           environmentId: activeEnvironmentId,
-<<<<<<< HEAD
-          input: { cwd: gitCwd },
-          thread: ownerThread,
-=======
           input: { cwd: gitCwd, includeRemote: showActions },
->>>>>>> refs/upstream-tags/v0.1.19-nightly.20261231.7071^{commit}
+          thread: ownerThread,
         })
       : null,
   );
@@ -2304,25 +2300,15 @@ export default function ThreadGitActionsControl({
   const activeServerThread =
     activeServerThreadShell ?? activeServerThreadProjection?.projection.thread ?? null;
   const isLocalDraftThread = activeDraftThread !== null && activeServerThread === null;
-<<<<<<< HEAD
   const vcsThread = activeServerThread ?? activeDraftThread;
-  const changesBaseRef = useDiffPanelStore((state) =>
-    selectThreadBranchBaseRef(state, activeThreadRef),
-  );
-=======
->>>>>>> refs/upstream-tags/v0.1.19-nightly.20261231.7071^{commit}
   const sourceControlScope = { environmentId: activeEnvironmentId, cwd: gitCwd };
   // The same subscription the control below holds, so this adds no read of its own.
   const { data: gitStatus } = useEnvironmentQuery(
     activeEnvironmentId !== null && gitCwd !== null
       ? vcsEnvironment.status({
           environmentId: activeEnvironmentId,
-<<<<<<< HEAD
-          input: { cwd: gitCwd },
-          thread: vcsThread,
-=======
           input: { cwd: gitCwd, includeRemote: view.showActions !== false },
->>>>>>> refs/upstream-tags/v0.1.19-nightly.20261231.7071^{commit}
+          thread: vcsThread,
         })
       : null,
   );

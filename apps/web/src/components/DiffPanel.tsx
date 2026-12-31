@@ -370,12 +370,8 @@ export default function DiffPanel({
     visible && activeThread !== null && activeThread !== undefined && activeCwd != null
       ? vcsEnvironment.status({
           environmentId: activeThread.environmentId,
-<<<<<<< HEAD
-          input: { cwd: activeCwd },
-          thread: vcsThread,
-=======
           input: { cwd: activeCwd, includeRemote: false },
->>>>>>> refs/upstream-tags/v0.1.19-nightly.20261231.7071^{commit}
+          thread: vcsThread,
         })
       : null,
   );
@@ -647,12 +643,8 @@ export default function DiffPanel({
     branchDiffPreviewInput && selectedCommitSha === null && activeThread && gitCwd
       ? vcsEnvironment.status({
           environmentId: activeThread.environmentId,
-<<<<<<< HEAD
-          input: { cwd: gitCwd },
-          thread: vcsThread,
-=======
           input: { cwd: gitCwd, includeRemote: false },
->>>>>>> refs/upstream-tags/v0.1.19-nightly.20261231.7071^{commit}
+          thread: vcsThread,
         })
       : null,
   );

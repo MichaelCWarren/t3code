@@ -5,7 +5,7 @@
 Drag, paste or pick up to 100 files. Mobile also accepts shares from other apps. Uploads start immediately on the thread's machine. Wait for them to finish before sending or reloading.
 
 - Images allow 10 MiB each and 80 MiB total. Other files allow 50 MiB each, up to 2 GiB on web and desktop for local or direct LAN/Tailscale connections. Provider limits still apply. Most agents get a video path. [Antigravity](./providers-antigravity.md#skills-and-attachments) can send video to Gemini.
-- On local desktop, **Folder…** gives the agent a path without uploading.
+- On local desktop, **Folder…** gives the agent a path without uploading. When the thread runs in a [runtime](./runtimes.md#same-paths-inside-the-runtime), a folder or large file the runtime can't see is copied in, and the agent works on the copy.
 - When answering an agent's **question**, choose **Attach files**, paste an image or tap the mobile attachment button. Only custom answers support files. The 100-file limit covers the entire set of answers. The agent gets saved paths.
 - Messages allow 120,000 characters. Pastes of 32 KiB or more become files. `Cmd/Ctrl+Shift+V` pastes inline and **skips [secret detection](./secrets.md)**.
 
@@ -13,19 +13,9 @@ Open a file chip to preview. **Unlock** uses the password on your device. Save a
 
 ## Reference work
 
-<<<<<<< HEAD
-In the desktop app, when the thread's environment runs on this computer, drag a
-folder onto the composer or choose **Folder…** from the attach button to add its
-path. Nothing is uploaded, so there is no size limit; the agent reads the folder
-in place. When the thread runs in a [runtime](./runtimes.md#same-paths-inside-the-runtime),
-a folder or large file the runtime can't see is copied in, and the agent works on the copy.
-
-See [images and videos](#images-and-videos-in-messages) for previewing and saving media.
-=======
 - Select reply or plan text and choose **Cite**. Select the quote to add a comment. Change live formatting in **Settings → Chat → Rich text composer**.
 - Type `@` for a thread, project path or model. A mention leaves the workspace and model unchanged. Agents read referenced threads on demand. Dragging a thread from an unlinked environment attaches a transcript instead.
 - On web and desktop, type `#` and a PR number or search term.
->>>>>>> refs/upstream-tags/v0.1.19-nightly.20261231.7071^{commit}
 
 ## Send while the agent is working
 

@@ -99,11 +99,7 @@ class DetailRead implements Equal.Equal {
 
 /** One issue as one tracker account, or one project's login on a git host, sees it. */
 function detailCacheKey(project: ProjectTrackerBinding, key: string, brief: boolean): string {
-<<<<<<< HEAD
-  return [project.tracker, project.host, accountLabel(project) ?? "", project.scope, key]
-=======
-  return [project.tracker, project.requestHost, project.accountId ?? "", project.scope, key]
->>>>>>> refs/upstream-tags/v0.1.19-nightly.20261231.7071^{commit}
+  return [project.tracker, project.requestHost, accountLabel(project) ?? "", project.scope, key]
     .map((part) => part.toLowerCase())
     .concat(brief ? "brief" : [])
     .join(" ");
@@ -187,38 +183,27 @@ function findStandaloneIssueUrl(trackers: ReadonlyArray<StandaloneIssueTrackerAp
   return null;
 }
 
-<<<<<<< HEAD
 /** Who reads the scope: a standalone account, or the project's login on a git host. */
 function accountLabel(project: ProjectTrackerBinding): string | null {
   return project.accountId ?? project.login;
-=======
+}
+
 function bindingQualifier(project: ProjectTrackerBinding): ReadonlyArray<string> {
+  const account = accountLabel(project);
   return [
     ...(project.requestHost === project.host ? [] : [project.requestHost]),
-    ...(project.accountId === null ? [] : [project.accountId]),
+    ...(account === null ? [] : [account]),
   ];
->>>>>>> refs/upstream-tags/v0.1.19-nightly.20261231.7071^{commit}
 }
 
 /** Lower case, so a scope keeps its cursor whichever project's spelling is read. Clients group by the leading host. */
 function listCursorKey(project: ProjectTrackerBinding): string {
-<<<<<<< HEAD
-  const scope = project.scope.toLowerCase();
-  const account = accountLabel(project);
-  return account === null ? `${project.host} ${scope}` : `${project.host} ${account}/${scope}`;
-}
-
-function viewerKey(project: ProjectTrackerBinding): string {
-  const account = accountLabel(project);
-  return account === null ? project.host : `${project.host} ${account}`;
-=======
   return `${project.host} ${[...bindingQualifier(project), project.scope.toLowerCase()].join("/")}`;
 }
 
 function viewerKey(project: ProjectTrackerBinding): string {
   const qualifier = bindingQualifier(project).join("/");
   return qualifier.length === 0 ? project.host : `${project.host} ${qualifier}`;
->>>>>>> refs/upstream-tags/v0.1.19-nightly.20261231.7071^{commit}
 }
 
 function isTrackerUnusable(error: IssueTrackerError): boolean {

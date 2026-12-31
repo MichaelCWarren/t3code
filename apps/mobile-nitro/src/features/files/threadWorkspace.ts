@@ -32,12 +32,9 @@ export function useThreadWorkspace(threadRef: ScopedThreadRef) {
   const m = useMessages();
   return {
     thread,
-<<<<<<< HEAD
     shell,
-=======
     project,
     worktreePath,
->>>>>>> refs/upstream-tags/v0.1.19-nightly.20261231.7071^{commit}
     cwd: worktreePath ?? project?.workspaceRoot ?? null,
     projectName: project?.title ?? m(msg("Files")),
   };

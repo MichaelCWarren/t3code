@@ -284,13 +284,9 @@ function itemSummary({
 function DiscoveryItemRow({
   item,
   offered,
-<<<<<<< HEAD
   badge,
   note,
-  children,
-=======
   renderDetails,
->>>>>>> refs/upstream-tags/v0.1.19-nightly.20261231.7071^{commit}
 }: {
   readonly item: VcsDiscoveryItem | SourceControlProviderDiscoveryItem;
   readonly badge?: ReactNode;
@@ -756,7 +752,6 @@ export function SourceControlSettingsPanel() {
                               },
                             }),
                         },
-<<<<<<< HEAD
                       }
                     : sourceControlClients.find(item.kind)?.settings
                       ? {
@@ -769,15 +764,8 @@ export function SourceControlSettingsPanel() {
                           ),
                         }
                       : { note: <SharedLoginNote item={item} /> })}
-                >
-                  {hostSettingsPanel(item)}
-                </DiscoveryItemRow>
-=======
-                      }),
-                  }}
                   renderDetails={(accountReveal) => hostSettingsPanel(item, accountReveal)}
                 />
->>>>>>> refs/upstream-tags/v0.1.19-nightly.20261231.7071^{commit}
               ))}
             </SettingsSection>
           ) : null}

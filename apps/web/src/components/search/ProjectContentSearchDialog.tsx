@@ -341,12 +341,8 @@ function OpenContentSearchDialog(props: {
   const [wholeWord, setWholeWord] = useState(false);
   const [useRegex, setUseRegex] = useState(false);
 
-<<<<<<< HEAD
-  const [visibleCount, setVisibleCount] = useState(VISIBLE_MATCH_WINDOW);
   const listingThread = useListingThread(target.threadRef);
 
-=======
->>>>>>> refs/upstream-tags/v0.1.19-nightly.20261231.7071^{commit}
   const search = useProjectContentSearch(
     {
       environmentId: target.environmentId,

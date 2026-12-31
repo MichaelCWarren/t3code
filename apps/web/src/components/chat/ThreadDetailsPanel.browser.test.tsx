@@ -26,11 +26,8 @@ const state = vi.hoisted(() => ({
   configLoaded: true,
   configAtom: null as unknown,
   hasServerThread: true,
-<<<<<<< HEAD
   runIn: undefined as "host" | undefined,
-=======
   trackedFolders: [] as string[],
->>>>>>> refs/upstream-tags/v0.1.19-nightly.20261231.7071^{commit}
   statusAtom: null as unknown,
   refsAtom: null as unknown,
   commitHook: Promise.withResolvers<{ createdBranch?: string }>(),

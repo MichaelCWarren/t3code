@@ -360,7 +360,6 @@ it.layer(layerProjectionStoreTest)("CheckpointCaptureServiceV2", (it) => {
       }),
   );
 
-<<<<<<< HEAD
   it.effect("captures a host thread with git on the host", () =>
     Effect.gen(function* () {
       const now = yield* DateTime.now;
@@ -424,14 +423,9 @@ it.layer(layerProjectionStoreTest)("CheckpointCaptureServiceV2", (it) => {
     }).pipe(Effect.provide(IdAllocator.layer)),
   );
 
-  // Stop can be accepted while the provider's successful terminal is being written: the run is
-  // then `waiting` with a stored request and no result, and capture is what settles it.
-  it.effect("ends a waiting run as interrupted when Stop was accepted before capture", () =>
-=======
   // Stop can be accepted while the provider's terminal is being written: the run then has a
   // stored request and no result, and capture settles it without moving an end already stored.
   it.effect.each(["waiting", "cancelled"] as const)("interrupts a stopped %s run", (status) =>
->>>>>>> refs/upstream-tags/v0.1.19-nightly.20261231.7071^{commit}
     Effect.gen(function* () {
       const projectionStore = yield* ProjectionStore.ProjectionStoreV2;
       const ids = yield* IdAllocator.IdAllocatorV2;

@@ -596,12 +596,8 @@ export function ReviewSheet(props: ReviewSheetProps) {
   } = useReviewDiffData({
     threadKey: reviewCache.threadKey,
     environmentId,
-<<<<<<< HEAD
-    cwd: selectedThreadCwd,
-    threadId,
-=======
     cwd: gitCwd,
->>>>>>> refs/upstream-tags/v0.1.19-nightly.20261231.7071^{commit}
+    threadId,
     selectedSection,
     draftMessage,
     draftContext,

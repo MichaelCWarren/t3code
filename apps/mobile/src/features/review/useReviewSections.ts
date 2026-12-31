@@ -90,13 +90,9 @@ export function useReviewSections(input: {
   const { canReadFiles } = fileAccess;
   const ignoreWhitespace = useAtomValue(diffIgnoreWhitespaceAtom);
   const whitespaceInput = ignoreWhitespace ? { ignoreWhitespace } : {};
-<<<<<<< HEAD
-  const { selectedThreadCwd } = useSelectedThreadWorktree();
-  const { selectedThread, selectedThreadDetailRef, selectedThreadProject } = useThreadSelection();
-=======
   const { selectedThreadCwd: threadCwd, selectedThreadWorktreePath: worktreePath } =
     useSelectedThreadWorktree();
-  const { selectedThreadDetailRef, selectedThreadProject } = useThreadSelection();
+  const { selectedThread, selectedThreadDetailRef, selectedThreadProject } = useThreadSelection();
   const thread = useThreadOutline(selectedThreadDetailRef);
   const readFolders = enabled && canReadFiles && environmentId !== undefined;
   const taskFolder = useEnvironmentQuery(
@@ -114,7 +110,11 @@ export function useReviewSections(input: {
   );
   const rootStatus = useEnvironmentQuery(
     enabled && environmentId !== undefined && threadCwd !== null
-      ? vcsEnvironment.status({ environmentId, input: { cwd: threadCwd, includeRemote: false } })
+      ? vcsEnvironment.status({
+          environmentId,
+          input: { cwd: threadCwd, includeRemote: false },
+          ...(selectedThread === null ? {} : { thread: selectedThread }),
+        })
       : null,
   );
   const checkout = resolveThreadGitCheckout({
@@ -134,7 +134,6 @@ export function useReviewSections(input: {
     checkout,
     selectedThreadProject?.title ?? messages(msg("Project")),
   );
->>>>>>> refs/upstream-tags/v0.1.19-nightly.20261231.7071^{commit}
   const checkpointSummaries = useAtomValue(
     selectedThreadDetailRef === null
       ? NO_CHECKPOINT_SUMMARIES_ATOM
@@ -145,30 +144,21 @@ export function useReviewSections(input: {
     canReadFiles && enabled && environmentId !== undefined && gitCwd !== null
       ? reviewEnvironment.diffPreview({
           environmentId,
-<<<<<<< HEAD
           input: {
-            cwd: selectedThreadCwd,
+            cwd: gitCwd,
             sourceKind,
             ...(threadId === undefined ? {} : { threadId }),
             ...whitespaceInput,
           },
         })
       : null;
-  const gitStatus = useEnvironmentQuery(
-    enabled && environmentId !== undefined && selectedThreadCwd !== null
-      ? vcsEnvironment.status({
-          environmentId,
-          input: { cwd: selectedThreadCwd },
-          ...(selectedThread === null ? {} : { thread: selectedThread }),
-        })
-=======
-          input: { cwd: gitCwd, sourceKind, ...whitespaceInput },
-        })
-      : null;
   const repositoryStatus = useEnvironmentQuery(
     enabled && environmentId !== undefined && gitRepository !== null && gitCwd !== null
-      ? vcsEnvironment.status({ environmentId, input: { cwd: gitCwd, includeRemote: false } })
->>>>>>> refs/upstream-tags/v0.1.19-nightly.20261231.7071^{commit}
+      ? vcsEnvironment.status({
+          environmentId,
+          input: { cwd: gitCwd, includeRemote: false },
+          ...(selectedThread === null ? {} : { thread: selectedThread }),
+        })
       : null,
   );
   const gitStatus = gitRepository === null ? rootStatus : repositoryStatus;
@@ -298,16 +288,12 @@ export function useReviewSections(input: {
       for (const sourceKind of refreshedKinds) {
         reviewEnvironment.markDiffPreviewUserRefresh(atomRegistry, {
           environmentId,
-<<<<<<< HEAD
           input: {
-            cwd: selectedThreadCwd,
+            cwd: gitCwd,
             sourceKind,
             ...(threadId === undefined ? {} : { threadId }),
             ...whitespaceInput,
           },
-=======
-          input: { cwd: gitCwd, sourceKind, ...whitespaceInput },
->>>>>>> refs/upstream-tags/v0.1.19-nightly.20261231.7071^{commit}
         });
       }
     }
