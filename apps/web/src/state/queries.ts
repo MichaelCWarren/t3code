@@ -33,16 +33,11 @@ import {
 import { messageSearchTokens } from "@t3tools/shared/paletteSearch";
 import { normalizeThreadSearchQuery } from "@t3tools/shared/String";
 import {
-<<<<<<< HEAD
-  mergeBranchRefPages,
+  appendBranchPageCursor,
+  summarizeBranchRefPages,
   vcsPlacementInput,
   type VcsRefTarget,
   type VcsThread,
-=======
-  appendBranchPageCursor,
-  summarizeBranchRefPages,
-  type VcsRefTarget,
->>>>>>> refs/upstream-tags/v0.1.19-nightly.20261231.7085^{commit}
 } from "@t3tools/client-runtime/state/vcs";
 import * as Cause from "effect/Cause";
 import * as Schema from "effect/Schema";

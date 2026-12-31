@@ -12,16 +12,11 @@ import { resolveFilesystemReadAccess } from "@t3tools/client-runtime/state/files
 import { environmentSession } from "./session";
 import { useEnvironmentConnection } from "./presentation";
 import {
-<<<<<<< HEAD
-  mergeBranchRefPages,
+  appendBranchPageCursor,
+  summarizeBranchRefPages,
   vcsPlacementInput,
   type VcsRefTarget,
   type VcsThread,
-=======
-  appendBranchPageCursor,
-  summarizeBranchRefPages,
-  type VcsRefTarget,
->>>>>>> refs/upstream-tags/v0.1.19-nightly.20261231.7085^{commit}
 } from "@t3tools/client-runtime/state/vcs";
 import {
   type EnvironmentId,

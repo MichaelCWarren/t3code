@@ -61,42 +61,26 @@ export function GitBranchesScreen() {
     );
   }, [cwd, threadRef.environmentId, threadRef.threadId]);
 
-<<<<<<< HEAD
-  const [cursors, setCursors] = useState<ReadonlyArray<number | undefined>>([undefined]);
   const shellId = git.shell?.id;
   const shellRunIn = git.shell?.runIn;
-=======
-  const targetKey = cwd === null ? null : JSON.stringify([threadRef.environmentId, cwd]);
+  const targetKey =
+    cwd === null ? null : JSON.stringify([threadRef.environmentId, cwd, shellId, shellRunIn]);
   const [pagination, setPagination] = useState<{
     readonly targetKey: string | null;
     readonly cursors: ReadonlyArray<number | undefined>;
   }>({ targetKey, cursors: FIRST_PAGE });
   const cursors = pagination.targetKey === targetKey ? pagination.cursors : FIRST_PAGE;
->>>>>>> refs/upstream-tags/v0.1.19-nightly.20261231.7085^{commit}
   const pagesAtom = useMemo(
     () =>
       cwd === null
         ? NO_PAGES
         : Atom.make((get) =>
-<<<<<<< HEAD
-            cursors.map((cursor) =>
-              get(
-                vcsEnvironment.listRefs({
-                  environmentId: threadRef.environmentId,
-                  thread: shellId === undefined ? null : { id: shellId, runIn: shellRunIn },
-                  input: {
-                    cwd,
-                    refKind: "local",
-                    limit: PAGE_SIZE,
-                    ...(cursor === undefined ? {} : { cursor }),
-                  },
-                }),
-=======
             summarizeBranchRefPages(
               cursors.map((cursor) =>
                 get(
                   vcsEnvironment.listRefs({
                     environmentId: threadRef.environmentId,
+                    thread: shellId === undefined ? null : { id: shellId, runIn: shellRunIn },
                     input: {
                       cwd,
                       refKind: "local",
@@ -105,7 +89,6 @@ export function GitBranchesScreen() {
                     },
                   }),
                 ),
->>>>>>> refs/upstream-tags/v0.1.19-nightly.20261231.7085^{commit}
               ),
             ),
           ),
