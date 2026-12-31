@@ -3158,7 +3158,9 @@ const make = Effect.gen(function* () {
   };
 
   const runOperation = async (
-    request: PreviewAutomationRequest,
+    request: PreviewAutomationRequest & {
+      readonly [PreviewAutomationBroker.onEvaluationTarget]?: (tabId: string) => void;
+    },
     deadlineMs: number,
     signal: AbortSignal,
   ): Promise<unknown> => {
@@ -3396,6 +3398,7 @@ const make = Effect.gen(function* () {
     } finally {
       startsFindingTab.delete(start);
     }
+    request[PreviewAutomationBroker.onEvaluationTarget]?.(tab.tabId);
     // Closing must unblock an action waiting on a dialog, without queueing behind it.
     if (request.operation === "close") {
       if (tab.control.agentId === null)
