@@ -208,6 +208,7 @@ interface FilePreviewPanelProps {
   threadRef: ScopedThreadRef;
   /** Shown over the chat to read one file: Markdown opens rendered and the explorer closed. */
   dialog?: boolean;
+  savePosition?: RefObject<(() => void) | null>;
   composerDraftTarget: ScopedThreadRef | DraftId;
   keybindings: ResolvedKeybindingsConfig;
   availableEditors: ReadonlyArray<EditorId>;
@@ -796,6 +797,7 @@ interface FileRevealState {
   cancelRestore: (() => void) | null;
   /** Where the view settled on the revealed line, while it is still there. */
   revealedScrollTop: number | null;
+  savedBeforeClose: boolean;
 }
 
 const codeScrollPositions = createPositionMemory<{
@@ -808,6 +810,7 @@ function useFileLineReveal(
   positionKey: string | null,
   revealLine: number | null,
   revealRequestId: number,
+  savePosition: FilePreviewPanelProps["savePosition"],
 ): (scroller: "virtualizer" | "codeView", complete?: boolean) => FilePostRender {
   const [revealStatesByPath] = useState(() => new Map<string, FileRevealState>());
 
@@ -816,7 +819,10 @@ function useFileLineReveal(
 
     const stateKey = positionKey ?? relativePath;
     const existingState = revealStatesByPath.get(stateKey);
-    const saved = existingState ? undefined : codeScrollPositions.get(positionKey);
+    const saved =
+      existingState?.latestRequestId === revealRequestId
+        ? undefined
+        : codeScrollPositions.get(positionKey);
     const state: FileRevealState = existingState ?? {
       frameId: null,
       cancelGuard: null,
@@ -826,6 +832,7 @@ function useFileLineReveal(
       scrollContainer: null,
       cancelRestore: null,
       revealedScrollTop: null,
+      savedBeforeClose: false,
     };
     if (!existingState) revealStatesByPath.set(stateKey, state);
 
@@ -842,6 +849,7 @@ function useFileLineReveal(
     const scrollContainer = fileContainer.closest<HTMLElement>(".file-preview-virtualizer");
 
     if (phase === "unmount") {
+      if (savePosition) savePosition.current = null;
       // A view torn down before its restore finished never showed the saved position, so keep it.
       const restorePending = state.cancelRestore !== null;
       cancelPendingReveal();
@@ -856,10 +864,14 @@ function useFileLineReveal(
       ) {
         state.handledRequestId = null;
       }
-      codeScrollPositions.set(positionKey, {
-        position: state.position,
-        handledRequestId: state.handledRequestId,
-      });
+      // Closing the dialog can reset its scroll before this runs; keep what was saved on the way out.
+      if (!state.savedBeforeClose) {
+        codeScrollPositions.set(positionKey, {
+          position: state.position,
+          handledRequestId: state.handledRequestId,
+        });
+      }
+      state.savedBeforeClose = false;
       state.revealedScrollTop = null;
       state.scrollContainer = null;
       return;
@@ -871,10 +883,30 @@ function useFileLineReveal(
 
     if (!(instance instanceof VirtualizedFile)) return;
 
+    if (savePosition && scrollContainer) {
+      savePosition.current = () => {
+        if (state.cancelRestore || state.revealedScrollTop === scrollContainer.scrollTop) return;
+        if (revealLine !== null && state.handledRequestId !== revealRequestId) return;
+        state.savedBeforeClose = true;
+        codeScrollPositions.set(positionKey, {
+          position: readingPosition(fileContainer, scrollContainer),
+          handledRequestId: revealRequestId,
+        });
+      };
+    }
+
     if (state.latestRequestId !== revealRequestId) {
       cancelPendingReveal();
       state.latestRequestId = revealRequestId;
       state.handledRequestId = null;
+      // A panel already showing the file must also take the dialog's reading position.
+      if (saved?.handledRequestId === revealRequestId && scrollContainer) {
+        state.handledRequestId = revealRequestId;
+        state.position = saved.position;
+        state.revealedScrollTop = null;
+        state.scrollContainer = null;
+        scrollContainer.scrollTop = 0;
+      }
     }
 
     if (scrollContainer && state.scrollContainer !== scrollContainer) {
@@ -1710,6 +1742,7 @@ function FilePreviewPanelContent({
   onAttachFile,
   threadRef,
   dialog = false,
+  savePosition,
   composerDraftTarget,
   keybindings,
   availableEditors,
@@ -2024,7 +2057,13 @@ function FilePreviewPanelContent({
       ? () => downloadFile(cwd, absolutePath)
       : null;
   const positionKey = useContext(PreviewPositionKey);
-  const fileLineReveal = useFileLineReveal(relativePath, positionKey, revealLine, revealRequestId);
+  const fileLineReveal = useFileLineReveal(
+    relativePath,
+    positionKey,
+    revealLine,
+    revealRequestId,
+    savePosition,
+  );
   // Mounting the file read under the workspace mutation id refetches it after each mutation.
   useAtomMount(
     canReadFiles &&

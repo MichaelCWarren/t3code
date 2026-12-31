@@ -46,7 +46,7 @@ import { SourceControlHostSettings } from "./SourceControlHostSettings";
 import { SourceControlAccountSettings } from "./SourceControlAccountSettings";
 import { SourceControlAppSignInSettings } from "./SourceControlAppSignInSettings";
 import { SourceControlTokenSettings } from "./SourceControlTokenSettings";
-import { RedactedSensitiveText } from "./RedactedSensitiveText";
+import { RedactedSensitiveText, type RevealControl } from "./RedactedSensitiveText";
 import { SourceControlWritingSettingsSection } from "./SourceControlWritingSettings";
 import {
   SettingsPageContainer,
@@ -106,7 +106,10 @@ function authPresentation(
   return { label: resolve(msg("Status unknown")), badge: null };
 }
 
-function RedactedAccount(props: { readonly account: string | null }) {
+function RedactedAccount(props: {
+  readonly account: string | null;
+  readonly reveal: RevealControl;
+}) {
   const gt = useGT();
   return (
     <RedactedSensitiveText
@@ -114,6 +117,7 @@ function RedactedAccount(props: { readonly account: string | null }) {
       ariaLabel={gt`Toggle source control account visibility`}
       revealTooltip={gt`Click to reveal account`}
       hideTooltip={gt`Click to hide account`}
+      control={props.reveal}
     />
   );
 }
@@ -169,11 +173,13 @@ function itemSummary({
   item,
   auth,
   authAccount,
+  accountReveal,
   resolve,
 }: {
   readonly item: VcsDiscoveryItem | SourceControlProviderDiscoveryItem;
   readonly auth: SourceControlProviderAuth | null;
   readonly authAccount: string | null;
+  readonly accountReveal: RevealControl;
   readonly resolve: MessageResolver;
 }) {
   const name = sourceControlProviderName(item.kind, item.label);
@@ -208,7 +214,7 @@ function itemSummary({
               <T>
                 Authenticated as{" "}
                 <Var>
-                  <RedactedAccount account={authAccount} />
+                  <RedactedAccount account={authAccount} reveal={accountReveal} />
                 </Var>
               </T>
             </span>
@@ -278,9 +284,13 @@ function itemSummary({
 function DiscoveryItemRow({
   item,
   offered,
+<<<<<<< HEAD
   badge,
   note,
   children,
+=======
+  renderDetails,
+>>>>>>> refs/upstream-tags/v0.1.19-nightly.20261231.7071^{commit}
 }: {
   readonly item: VcsDiscoveryItem | SourceControlProviderDiscoveryItem;
   readonly badge?: ReactNode;
@@ -291,7 +301,7 @@ function DiscoveryItemRow({
     readonly disabled: boolean;
     readonly onChange: (checked: boolean) => void;
   };
-  readonly children?: ReactNode;
+  readonly renderDetails?: (accountReveal: RevealControl) => ReactNode;
 }) {
   const messages = useMessages();
   const gt = useGT();
@@ -300,8 +310,15 @@ function DiscoveryItemRow({
   const auth = isProviderDiscoveryItem(item) ? item.auth : null;
   const authStatus = auth ? authPresentation(auth, messages) : null;
   const authAccount = auth ? optionLabel(auth.account) : null;
+  // Kept as the account itself, so a different login starts hidden.
+  const [revealedAccount, setRevealedAccount] = useState<string | null>(null);
+  const accountReveal: RevealControl = {
+    revealed: authAccount !== null && revealedAccount === authAccount,
+    onRevealedChange: (revealed) => setRevealedAccount(revealed ? authAccount : null),
+  };
   const [isExpanded, setIsExpanded] = useState(false);
-  const hasDetails = children !== undefined;
+  const details = renderDetails?.(accountReveal);
+  const hasDetails = details !== undefined;
   const searchTargetId = useSettingsSearchTargetId();
   const [seenSearchTargetId, setSeenSearchTargetId] = useState<string | null>(null);
   const targetsThisRow = searchTargetId === sourceControlHostSettingsSearchId(item.kind);
@@ -337,7 +354,7 @@ function DiscoveryItemRow({
               {badge}
             </div>
             <p className="flex min-w-0 flex-wrap items-center gap-x-1 text-xs leading-normal text-muted-foreground/80">
-              {itemSummary({ item, auth, authAccount, resolve: messages })}
+              {itemSummary({ item, auth, authAccount, accountReveal, resolve: messages })}
             </p>
             {note ? (
               <p className="text-xs leading-normal text-muted-foreground/80">{note}</p>
@@ -387,7 +404,7 @@ function DiscoveryItemRow({
       {hasDetails ? (
         <Collapsible open={isExpanded} onOpenChange={setIsExpanded}>
           <CollapsibleContent>
-            <div className="px-3 pb-4 pt-1 sm:px-4">{children}</div>
+            <div className="px-3 pb-4 pt-1 sm:px-4">{details}</div>
           </CollapsibleContent>
         </Collapsible>
       ) : null}
@@ -566,7 +583,10 @@ export function SourceControlSettingsPanel() {
   const canUpdateSettings = useAtomValue(
     serverEnvironment.updateSettings.permissionAtom(environmentId),
   );
-  const hostSettingsPanel = (item: SourceControlProviderDiscoveryItem) => {
+  const hostSettingsPanel = (
+    item: SourceControlProviderDiscoveryItem,
+    accountReveal: RevealControl,
+  ) => {
     const definition = sourceControlClients.find(item.kind);
     if (!definition?.settings || environmentId === null) return undefined;
     if (projectId !== null) {
@@ -595,6 +615,7 @@ export function SourceControlSettingsPanel() {
                 definition={definition}
                 appSignIn={credentials.appSignIn}
                 account={Option.getOrNull(item.auth.account)}
+                accountReveal={accountReveal}
                 onChanged={handleScan}
               />
             ) : null}
@@ -619,6 +640,7 @@ export function SourceControlSettingsPanel() {
                 definition={definition}
                 credentials={credentials}
                 auth={item.auth}
+                accountReveal={accountReveal}
                 onSaved={handleScan}
               />
             ) : null}
@@ -734,6 +756,7 @@ export function SourceControlSettingsPanel() {
                               },
                             }),
                         },
+<<<<<<< HEAD
                       }
                     : sourceControlClients.find(item.kind)?.settings
                       ? {
@@ -749,6 +772,12 @@ export function SourceControlSettingsPanel() {
                 >
                   {hostSettingsPanel(item)}
                 </DiscoveryItemRow>
+=======
+                      }),
+                  }}
+                  renderDetails={(accountReveal) => hostSettingsPanel(item, accountReveal)}
+                />
+>>>>>>> refs/upstream-tags/v0.1.19-nightly.20261231.7071^{commit}
               ))}
             </SettingsSection>
           ) : null}

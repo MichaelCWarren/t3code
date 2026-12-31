@@ -63,7 +63,6 @@ import {
   useQuietThreadProjection,
   useQuietThreadShell,
   useReopenedRemoteTasks,
-  useServerConfigs,
 } from "~/state/entities";
 import {
   useEnvironmentConnected,
@@ -73,7 +72,7 @@ import { useLinkedThreadOpener } from "~/state/linkedThreadView";
 import { orchestrationEnvironment } from "~/state/orchestration";
 import { useEnvironmentQuery } from "~/state/query";
 import { useEnvironmentScope } from "~/state/session";
-import { threadEnvironment, threadFamilies } from "~/state/threads";
+import { environmentThreadShells, threadEnvironment, threadFamilies } from "~/state/threads";
 import { useAtomCommand } from "~/state/use-atom-command";
 import { buildThreadRouteParams } from "~/threadRoutes";
 
@@ -866,6 +865,7 @@ function SubagentRowItem(props: {
   );
 }
 
+<<<<<<< HEAD
 export function ThreadSubagentsPanel(props: {
   readonly threadRef: ScopedThreadRef;
   readonly visible: boolean;
@@ -887,6 +887,9 @@ function EnabledThreadSubagentsPanel(props: {
   readonly visible: boolean;
 }) {
   const { threadRef, visible } = props;
+=======
+export function ThreadSubagentsPanel({ threadRef }: { readonly threadRef: ScopedThreadRef }) {
+>>>>>>> refs/upstream-tags/v0.1.19-nightly.20261231.7071^{commit}
   const gt = useGT();
   const m = useMessages();
   const navigate = useNavigate();
@@ -929,7 +932,7 @@ function EnabledThreadSubagentsPanel(props: {
     shells: descendantShells,
     reopenedRemoteTaskIds: reopenedRemoteTasks,
     isThreadHidden: (targetId) => hiddenKeys.has(threadKey({ environmentId, threadId: targetId })),
-    childShellsComplete: familyReadState === "settled",
+    excludedChildIds: useAtomValue(environmentThreadShells.excludedSubagentIdsAtom(threadRef)),
     resolve: m,
   });
 
@@ -977,6 +980,7 @@ function EnabledThreadSubagentsPanel(props: {
     }
   };
 
+  if (hiddenKeys.has(threadKey(threadRef))) return null;
   if (overview.rows.length === 0) {
     const loadingEmpty =
       familyReadState === "pending" ||

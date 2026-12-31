@@ -19,7 +19,10 @@ import {
 export function useThreadWorkspace(threadRef: ScopedThreadRef) {
   const thread = useAtomValue(environmentThreadDetails.threadOutlineAtom(threadRef));
   const shell = useAtomValue(environmentThreadShells.quietThreadShellAtom(threadRef));
-  const worktreePath = useAtomValue(environmentThreadDetails.worktreePathAtom(threadRef));
+  const worktreePath =
+    useAtomValue(environmentThreadDetails.worktreePathAtom(threadRef)) ??
+    shell?.worktreePath ??
+    null;
   const draftProjectId = useAtomValue(newChatDraftAtom, (draft) =>
     draft?.threadId === threadRef.threadId ? draft.projectId : null,
   );
@@ -29,7 +32,12 @@ export function useThreadWorkspace(threadRef: ScopedThreadRef) {
   const m = useMessages();
   return {
     thread,
+<<<<<<< HEAD
     shell,
+=======
+    project,
+    worktreePath,
+>>>>>>> refs/upstream-tags/v0.1.19-nightly.20261231.7071^{commit}
     cwd: worktreePath ?? project?.workspaceRoot ?? null,
     projectName: project?.title ?? m(msg("Files")),
   };
