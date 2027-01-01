@@ -28,7 +28,11 @@ export const Story = {
   failWrites: Step.failWrites,
   advance: Step.advance,
   reconcile: Step.reconcile,
+<<<<<<< HEAD
   effectFailed: Step.effectFailed,
+=======
+  restartWhileLocked: Step.restartWhileLocked,
+>>>>>>> refs/upstream-tags/v0.1.19-nightly.20270101.7124^{commit}
   runningTurn: Step.runningTurn,
   turnStarts: Step.turnStarts,
   turnInterrupts: Step.turnInterrupts,
