@@ -476,7 +476,6 @@ const run = Effect.fn("Story.run")(function* (
         if (step.trigger === "startup") yield* orchestrator.recoverDelegatedTasks;
         return yield* settle;
       }
-<<<<<<< HEAD
       case "EffectFailed": {
         const failed = yield* sql<{ readonly effect_id: string }>`
           SELECT effect_id FROM orchestration_v2_effect_outbox
@@ -488,7 +487,7 @@ const run = Effect.fn("Story.run")(function* (
         }
         for (const row of unacknowledged) acknowledgedEffects.add(row.effect_id);
         return;
-=======
+      }
       case "RestartWhileLocked": {
         const queued: Array<readonly [StubAdapter.StubTurn, BuiltProviderEvents]> = [];
         for (const event of step.events) {
@@ -524,7 +523,6 @@ const run = Effect.fn("Story.run")(function* (
             .pipe(Effect.mapError((cause) => new StepFailed({ message: cause.message })));
         }
         return yield* settle;
->>>>>>> refs/upstream-tags/v0.1.19-nightly.20270101.7124^{commit}
       }
     }
   });

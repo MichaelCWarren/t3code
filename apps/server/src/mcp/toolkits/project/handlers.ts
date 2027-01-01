@@ -467,21 +467,6 @@ const launchesThread = McpToolAccess.startsThreads(
           };
         } else if (project !== undefined) {
           const git = yield* GitVcsDriver.GitVcsDriver;
-<<<<<<< HEAD
-          const remoteDefault = yield* git.resolvePrimaryRemoteName(project.workspaceRoot).pipe(
-            Effect.flatMap((remoteName) =>
-              git
-                .resolveDefaultBranchName(project.workspaceRoot, remoteName)
-                .pipe(
-                  Effect.map((branch) =>
-                    branch === null ? null : GitRefName.make(`${remoteName}/${branch}`),
-                  ),
-                ),
-            ),
-            Effect.orElseSucceed(() => null),
-            placed,
-          );
-=======
           const startFromOrigin =
             input.workspaceStrategy.startFromOrigin ?? projectSettings?.newWorktreesStartFromOrigin;
           const { workspaceRoot } = project;
@@ -496,8 +481,10 @@ const launchesThread = McpToolAccess.startsThreads(
                 .resolveCommit({ cwd: workspaceRoot, revision: `refs/heads/${branch}` })
                 .pipe(Effect.isSuccess));
             return GitRefName.make(startsLocal ? branch : `${remoteName}/${branch}`);
-          }).pipe(Effect.orElseSucceed(() => null));
->>>>>>> refs/upstream-tags/v0.1.19-nightly.20270101.7124^{commit}
+          }).pipe(
+            Effect.orElseSucceed(() => null),
+            placed,
+          );
           let baseRef: typeof GitRefName.Type;
           if (remoteDefault !== null) {
             baseRef = remoteDefault;

@@ -64,13 +64,10 @@ export const describeStep = (step: Step): string => {
       return `+${typeof step.by === "string" ? step.by : String(step.by)}`;
     case "Reconcile":
       return step.abortInFlightCalls ? `${step.trigger} (abort in-flight calls)` : step.trigger;
-<<<<<<< HEAD
     case "EffectFailed":
       return `${step.effectType} failed`;
-=======
     case "RestartWhileLocked":
       return `restart with ${step.events.length} provider events waiting for the database`;
->>>>>>> refs/upstream-tags/v0.1.19-nightly.20270101.7124^{commit}
   }
 };
 

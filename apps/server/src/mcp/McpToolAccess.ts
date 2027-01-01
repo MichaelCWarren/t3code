@@ -25,11 +25,8 @@ import {
 import * as ThreadManagement from "../orchestration-v2/ThreadManagementService.ts";
 import * as ProviderContinuationRequests from "@t3tools/provider-core/server/ProviderContinuationRequests";
 import * as PeerForwarding from "../peer/PeerForwarding.ts";
-<<<<<<< HEAD
 import { withThreadGitPlacement } from "../projectRuntimes/git/RuntimeGitRouter.ts";
-=======
 import { linkOnlyParameters } from "./advertisedJsonSchema.ts";
->>>>>>> refs/upstream-tags/v0.1.19-nightly.20270101.7124^{commit}
 import * as ToolFailures from "./ToolFailures.ts";
 import {
   assertFullAccessNamingLink,

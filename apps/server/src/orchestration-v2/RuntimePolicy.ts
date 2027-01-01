@@ -16,11 +16,8 @@ import { RuntimeProviderUnsupportedError } from "../projectRuntimes/sessions/err
 import { RuntimeSessions } from "../projectRuntimes/sessions/RuntimeSessions.ts";
 import * as ProviderInstanceRegistry from "../provider/ProviderInstanceRegistry.ts";
 import * as ProviderAdapter from "@t3tools/provider-core/server/ProviderAdapter";
-<<<<<<< HEAD
 import * as SourceControlHost from "@t3tools/source-control-core/server/SourceControlHost";
-=======
 import * as HostProcess from "@t3tools/shared/HostProcess";
->>>>>>> refs/upstream-tags/v0.1.19-nightly.20270101.7124^{commit}
 import * as ServerSettings from "../serverSettings.ts";
 import * as AgentSourceControlEnvironment from "../sourceControl/AgentSourceControlEnvironment.ts";
 import * as WorkspaceFolders from "../workspace/WorkspaceFolders.ts";

@@ -1901,8 +1901,12 @@ export const make = Effect.gen(function* () {
         (service, path) => service.refreshLocalStatus(path),
       ),
     ),
-    refreshPullRequestStatus: Effect.fn("VcsStatusBroadcaster.refreshPullRequestStatus")((cwd) =>
-      refreshBothPlacements((service, path) => service.refreshPullRequestStatus(path), cwd),
+    refreshPullRequestStatus: Effect.fn("VcsStatusBroadcaster.refreshPullRequestStatus")(
+      (cwd, refName) =>
+        refreshBothPlacements(
+          (service, path) => service.refreshPullRequestStatus(path, refName),
+          cwd,
+        ),
     ),
     streamStatus: (input) => routeStream((service) => service.streamStatus(input)),
   });

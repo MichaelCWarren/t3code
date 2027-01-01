@@ -6775,7 +6775,6 @@ it.layer(layerScratchPromotionTest)("turning a No project thread into a project"
     }).pipe(Effect.scoped),
   );
 
-<<<<<<< HEAD
   const directoryMoveSetup = Effect.fn(function* (name: string) {
     const projects = yield* ProjectService.ProjectService;
     const orchestrator = yield* Orchestrator.OrchestratorV2;
@@ -6852,7 +6851,9 @@ it.layer(layerScratchPromotionTest)("turning a No project thread into a project"
 
       assert.deepEqual(moved, { projectId: homeProjectId, cwd: directory });
       assert.equal((yield* shellOf(threadId))?.projectId, homeProjectId);
-=======
+    }).pipe(Effect.scoped),
+  );
+
   it.effect("moves subagents with their parent, or refuses before splitting them", () =>
     Effect.gen(function* () {
       const workspace = yield* ThreadWorkspaceService.ThreadWorkspaceService;
@@ -7010,7 +7011,6 @@ it.layer(layerScratchPromotionTest)("turning a No project thread into a project"
       assert.equal((yield* shellOf(grandchild.threadId))?.lineage.parentThreadId, child.threadId);
       const saved = (yield* tasks.list()).tasks.find((candidate) => candidate.id === task.id);
       assert.equal(saved?.projectId, newProjectId);
->>>>>>> refs/upstream-tags/v0.1.19-nightly.20270101.7124^{commit}
     }).pipe(Effect.scoped),
   );
 

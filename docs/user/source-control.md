@@ -19,8 +19,7 @@ Install Git and sign in on the machine running your agents. Enable the host in *
 
 Update all clients first. On web or desktop select a `gh` account per owner in **Source control & issues → GitHub** or per repository in project **Source control**. Saved tokens and `GH_TOKEN` override these choices. Otherwise T3 tries repository, owner, host, then active `gh` login.
 
-<<<<<<< HEAD
-A login picked for the [project](#per-project-credentials) goes ahead of these choices for agents too. Restart agent sessions after switching and verify the account before writing. Explicit provider credentials, external OpenCode, Grok Build, Copilot and Enterprise Server can use different logins. See [Copilot](./providers-copilot.md).
+A login picked for the [project](#per-project-credentials) goes ahead of these choices for agents too. Restart agent sessions after switching and verify the account before writing. Explicit provider credentials, external OpenCode, Copilot and Enterprise Server can use different logins. See [Copilot](./providers-copilot.md).
 
 ### Per-project credentials
 
@@ -30,9 +29,6 @@ Select a project at the top of **Settings → Source control & issues** and expa
 - **Bitbucket** and **GitCafe**: save the project's own credentials. A project that sets any of them uses only its own, so an environment access token never outranks a project's email and API token.
 - **GitLab**, **Forgejo / Gitea**, **Azure DevOps** and **Cursor Origin** read their CLI's login on the server, which every project shares.
 - The GitHub app sign-in belongs to the environment.
-=======
-Restart agent sessions after switching and verify the account before writing. Explicit provider credentials, external OpenCode, Copilot and Enterprise Server can use different logins. See [Copilot](./providers-copilot.md).
->>>>>>> refs/upstream-tags/v0.1.19-nightly.20270101.7124^{commit}
 
 ### Bitbucket tokens
 

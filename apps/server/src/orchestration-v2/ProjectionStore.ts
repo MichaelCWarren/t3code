@@ -10235,29 +10235,18 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
       sql
         .withTransaction(
           Effect.gen(function* () {
-<<<<<<< HEAD
-            const threadRows = yield* sql<{
-              readonly side_chat: number | null;
-              readonly project_id: ProjectId;
-              readonly worktree_path: string | null;
-              readonly run_in: string | null;
-            }>`
-          SELECT json_extract(payload_json, '$.lineage.sideChat') AS side_chat,
-            json_extract(payload_json, '$.projectId') AS project_id,
-            json_extract(payload_json, '$.worktreePath') AS worktree_path,
-            json_extract(payload_json, '$.runIn') AS run_in
-          FROM orchestration_v2_projection_threads WHERE thread_id = ${threadId} LIMIT 1`;
-=======
             const [threadRows, runRows] = yield* Effect.all(
               [
                 sql<{
                   readonly side_chat: number | null;
                   readonly project_id: ProjectId;
                   readonly worktree_path: string | null;
+                  readonly run_in: string | null;
                 }>`
           SELECT json_extract(payload_json, '$.lineage.sideChat') AS side_chat,
             json_extract(payload_json, '$.projectId') AS project_id,
-            json_extract(payload_json, '$.worktreePath') AS worktree_path
+            json_extract(payload_json, '$.worktreePath') AS worktree_path,
+            json_extract(payload_json, '$.runIn') AS run_in
           FROM orchestration_v2_projection_threads WHERE thread_id = ${threadId} LIMIT 1`,
                 sql<PayloadRow>`
           SELECT payload_json FROM orchestration_v2_projection_runs
@@ -10265,7 +10254,6 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
               ],
               { concurrency: "unbounded" },
             );
->>>>>>> refs/upstream-tags/v0.1.19-nightly.20270101.7124^{commit}
             if (threadRows[0] === undefined) {
               return yield* new ProjectionStoreThreadNotFoundError({ threadId });
             }

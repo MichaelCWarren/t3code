@@ -296,13 +296,9 @@ export const ProjectEntryKind = Schema.Literals(["file", "directory"]);
 export type ProjectEntryKind = typeof ProjectEntryKind.Type;
 
 export const ProjectSearchEntriesInput = Schema.Struct({
-<<<<<<< HEAD
-  cwd: TrimmedNonEmptyString,
+  cwd: NonBlankString,
   threadId: Schema.optional(ThreadId),
   runIn: Schema.optional(ThreadRunIn),
-=======
-  cwd: NonBlankString,
->>>>>>> refs/upstream-tags/v0.1.19-nightly.20270101.7124^{commit}
   query: TrimmedString.check(Schema.isMaxLength(256)),
   limit: PositiveInt.check(Schema.isLessThanOrEqualTo(PROJECT_SEARCH_ENTRIES_MAX_LIMIT)),
   kind: Schema.optional(ProjectEntryKind),
@@ -325,13 +321,9 @@ export const ProjectSearchEntriesResult = Schema.Struct({
 export type ProjectSearchEntriesResult = typeof ProjectSearchEntriesResult.Type;
 
 export const ProjectSearchContentsInput = Schema.Struct({
-<<<<<<< HEAD
-  cwd: TrimmedNonEmptyString,
+  cwd: NonBlankString,
   threadId: Schema.optional(ThreadId),
   runIn: Schema.optional(ThreadRunIn),
-=======
-  cwd: NonBlankString,
->>>>>>> refs/upstream-tags/v0.1.19-nightly.20270101.7124^{commit}
   // Preserve whitespace because it is significant in content queries.
   query: Schema.String.check(
     Schema.isNonEmpty(),
@@ -382,13 +374,9 @@ export type ProjectListEntriesResult = typeof ProjectListEntriesResult.Type;
 // Untracked files git ignores. Wholly ignored folders such as `node_modules`
 // are left out, so the list stays small enough to pick from.
 export const ProjectListIgnoredFilesInput = Schema.Struct({
-<<<<<<< HEAD
-  cwd: TrimmedNonEmptyString,
+  cwd: NonBlankString,
   threadId: Schema.optional(ThreadId),
   runIn: Schema.optional(ThreadRunIn),
-=======
-  cwd: NonBlankString,
->>>>>>> refs/upstream-tags/v0.1.19-nightly.20270101.7124^{commit}
   /** Case-insensitive path substring, applied before the listing cap. */
   query: Schema.optionalKey(TrimmedString.check(Schema.isMaxLength(256))),
 });

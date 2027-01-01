@@ -2138,10 +2138,7 @@ const make = Effect.gen(function* () {
       );
       // The bundle builds on commits the sender's base remote has; fetch them if missing.
       // This checkout may not track the branch yet, so try its other remotes after that one.
-<<<<<<< HEAD
-      if (!(yield* ok(repoRoot, ["bundle", "verify", bundlePath]))) {
-=======
-      const base = yield* git(repoRoot, ["bundle", "verify", input.bundlePath], {
+      const base = yield* git(repoRoot, ["bundle", "verify", bundlePath], {
         allowNonZeroExit: true,
       });
       if (base.exitCode !== 0) {
@@ -2149,7 +2146,6 @@ const make = Effect.gen(function* () {
           base.stderr.matchAll(/^error: ([0-9a-f]{64}|[0-9a-f]{40})(?:\s|$)/gm),
           (match) => match[1],
         );
->>>>>>> refs/upstream-tags/v0.1.19-nightly.20270101.7124^{commit}
         const remotes = (yield* out(repoRoot, ["remote"]))
           .split(/\r?\n/)
           .filter((name) => name !== "");

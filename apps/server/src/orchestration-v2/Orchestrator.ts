@@ -335,11 +335,8 @@ import {
   isForkableSourceRunStatus,
   ThreadForkServiceV2,
 } from "./ThreadForkService.ts";
-<<<<<<< HEAD
 import { cancelBlockingItem } from "./blockingTurnItems.ts";
-=======
 import { hasReleasableDelegationClaim } from "./remoteDelegatedTask.ts";
->>>>>>> refs/upstream-tags/v0.1.19-nightly.20270101.7124^{commit}
 import { canShareGroup, newGroupFor } from "./threadGroups.ts";
 import { planThreadDeletion } from "./ThreadDeletion.ts";
 import type * as ProviderAdapter from "@t3tools/provider-core/server/ProviderAdapter";
@@ -21461,13 +21458,10 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
           command.type === "queued-run.reorder" ||
           // A group the thread already has changes nothing; a launch claims its command id this way.
           command.type === "thread.group.set" ||
-<<<<<<< HEAD
           // A repeated status, or any update after a terminal one, is a no-op.
           command.type === "host_command.record" ||
-=======
           // A claim released before, or one that no longer matches, changes nothing.
           command.type === "thread.delegated-from.release" ||
->>>>>>> refs/upstream-tags/v0.1.19-nightly.20270101.7124^{commit}
           (command.type === "thread.delete" && command.onlyIfUnused === true),
         (_planned) =>
           new OrchestratorDispatchError({
