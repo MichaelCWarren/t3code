@@ -78,7 +78,8 @@ export type Step =
       readonly trigger: "startup" | "shutdown";
       readonly abortInFlightCalls: boolean;
     }
-  | { readonly _tag: "EffectFailed"; readonly effectType: string };
+  | { readonly _tag: "EffectFailed"; readonly effectType: string }
+  | { readonly _tag: "RestartWhileLocked"; readonly events: ReadonlyArray<ProviderEventBuilder> };
 
 /** Story steps may be grouped; the runner flattens groups so reports point at the inner step. */
 export type Steps = Step | ReadonlyArray<Step>;
@@ -193,6 +194,11 @@ export const reconcile = (
 
 /** Checks an outbox effect of `effectType` failed for good, so the story may end with it failed. */
 export const effectFailed = (effectType: string): Step => ({ _tag: "EffectFailed", effectType });
+/** Another transaction holds the database while `events` arrive and the server shuts down; then it starts again. */
+export const restartWhileLocked = (...events: ReadonlyArray<ProviderEventBuilder>): Step => ({
+  _tag: "RestartWhileLocked",
+  events,
+});
 
 /** The provider receives a turn on `threadId`, accepts it, and reports it running. */
 export const turnStarts = (

@@ -29,6 +29,7 @@ export const Story = {
   advance: Step.advance,
   reconcile: Step.reconcile,
   effectFailed: Step.effectFailed,
+  restartWhileLocked: Step.restartWhileLocked,
   runningTurn: Step.runningTurn,
   turnStarts: Step.turnStarts,
   turnInterrupts: Step.turnInterrupts,

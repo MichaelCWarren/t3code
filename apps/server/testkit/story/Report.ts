@@ -66,6 +66,8 @@ export const describeStep = (step: Step): string => {
       return step.abortInFlightCalls ? `${step.trigger} (abort in-flight calls)` : step.trigger;
     case "EffectFailed":
       return `${step.effectType} failed`;
+    case "RestartWhileLocked":
+      return `restart with ${step.events.length} provider events waiting for the database`;
   }
 };
 
